@@ -8,15 +8,16 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 - First-pass architecture map: docs/GEMRB_ARCHITECTURE.md.
 - BG2 demo extracted from ISO to external/bg2demo-game (install layout; raw unshield output in external/bg2demo). Full-game chitin.key lists 76 BIFs the demo does not ship; expected.
 - Resource layer ported (KEY, BIF/BIFC, directory sources, GemRB search order, 2DA, IDS, TLK) and tested: engine/build/resource_tests and godot/tests/resource_smoke.gd.
+- Area viewer: godot/tools/area_viewer.tscn (main scene) renders demo areas through the tile shader.
 - Images ported (palettes, BAM/BAMC V1, MOS/MOSC V1, TIS, BMP); every BAM/MOS/TIS/BMP in the demo decodes (engine/build/image_tests).
 
 ## Roadmap
 1. [x] Study GemRB, architecture map
 2. [x] Resource layer (KEY/BIF, search path, 2DA, IDS, TLK)
 3. [x] Images: palettes, BAM, MOS, TIS, BMP (PLT moves to 5, PNG/PVRZ/V2 formats to 14)
-4. [ ] Area rendering: WED tilemap, overlays, wall polygons, area animations
+4. [x] Area rendering: WED tilemap, water/lava overlays, tile animation, door tiles, wall polygons (area animations, rain/extended-night tilesets, fog and day/night tint come with ARE in 6)
 5. [ ] Actors: CRE, CharAnimations, PLT paperdolls, movement, A* pathfinding
-6. [ ] Area objects: ARE doors, containers, regions, ambients, spawns
+6. [ ] Area objects: ARE, area animations, doors, containers, regions, ambients, spawns, fog of war, day/night
 7. [ ] GameScript VM: BCS, 426 triggers, 629 actions, objects
 8. [ ] Dialogs (DLG) and journal
 9. [ ] Rules: effects (~500 opcodes), items, spells, projectiles, combat

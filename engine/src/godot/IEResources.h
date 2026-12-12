@@ -29,6 +29,7 @@ public:
 	String get_string(int strref, int flags) const;
 	int string_count() const;
 	Dictionary stats() const;
+	const ie::ResourceManager* manager() const { return rm.get(); }
 	// Images, expanded to RGBA for viewing/tools. Runtime rendering stays paletted.
 	Ref<Image> get_bam_frame(const String& resref, int frame) const;
 	Dictionary get_bam_info(const String& resref) const;

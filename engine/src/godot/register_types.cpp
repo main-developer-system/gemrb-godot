@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "IEArea.h"
 #include "IEResources.h"
 #include "Log.h"
 
@@ -24,6 +25,7 @@ static void initialize_gemrb(ModuleInitializationLevel level)
 		}
 	});
 	GDREGISTER_CLASS(IEResources);
+	GDREGISTER_CLASS(IEArea);
 }
 
 static void uninitialize_gemrb(ModuleInitializationLevel level)

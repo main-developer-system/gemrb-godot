@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Renders an area's tile map (GemRB core/TileMap + TileOverlay::Draw) in one draw call.
+//
+// All tiles of the base and overlay tilesets go into one 8-bit index atlas plus one
+// palette texture (256 colors per tile, the color key stored as alpha 0). A per-cell
+// texture holds each cell's current tile, secondary tile and overlay mask; a fragment
+// shader applies GemRB's layering rules. Animations run on the CPU with GemRB's exact
+// frame-advance algorithm and only touch the small cell texture.
+#pragma once
+
+#include "IEResources.h"
+#include "WedFile.h"
+
+#include <godot_cpp/classes/image.hpp>
+#include <godot_cpp/classes/image_texture.hpp>
+#include <godot_cpp/classes/node2d.hpp>
+#include <godot_cpp/classes/shader_material.hpp>
+
+#include <cstdint>
+#include <vector>
+
+namespace godot {
+
+class IEArea : public Node2D {
+	GDCLASS(IEArea, Node2D)
+
+public:
+	~IEArea() override;
+	bool load_area(const Ref<IEResources>& res, const String& wed_resref, bool layered_water);
+	Vector2i get_area_size() const { return Vector2i(width * 64, height * 64); }
+	int get_tile_count() const { return int(atlasTiles); }
+	PackedStringArray get_door_names() const;
+	bool set_door_open(const String& name, bool open);
+	void set_paused(bool p) { paused = p; } // GemRB freezes gameAnimation tiles while paused
+	bool is_paused() const { return paused; }
+	void set_tint(const Color& c);
+	void set_show_walls(bool show);
+	bool get_show_walls() const { return showWalls; }
+
+	void _process(double delta) override;
+	void _draw() override;
+
+protected:
+	static void _bind_methods();
+
+private:
+	// GemRB Animation::NextFrame timing state, shared by every cell with the same
+	// (frame count, fps): they all start at frame 0 together and stay in lockstep.
+	struct AnimClock {
+		uint32_t count = 1;
+		float fps = 15.0f;
+		uint64_t starttime = 0, lastTime = 0;
+		uint32_t frameIdx = 0;
+		bool pausedGap = false;
+		bool Advance(uint64_t nowMs, bool frozen); // true if the frame changed
+	};
+	struct Cell {
+		std::vector<uint16_t> frames; // atlas indices
+		int secondary = -1;           // atlas index
+		uint8_t om = 0;
+		uint8_t tileIndex = 0;        // 0 primary, 1 secondary (doors)
+		int clock = -1;
+	};
+
+	int ClockFor(uint32_t count, float fps);
+	void WriteCell(int i);
+	void UploadCells();
+
+	int width = 0, height = 0;
+	uint32_t atlasTiles = 0;
+	std::vector<Cell> cells;
+	std::vector<AnimClock> clocks;
+	std::vector<int> overlayClock;            // per overlay z: clock id, -1 if none
+	std::vector<std::vector<uint16_t>> overlayFrames;
+	std::vector<ie::WedDoor> doors;
+	std::vector<std::shared_ptr<ie::WallPolygon>> polygons;
+	size_t wallCount = 0;
+	Ref<Image> cellImage;
+	Ref<ImageTexture> cellTex, atlasTex, paletteTex;
+	Ref<ShaderMaterial> material;
+	RID tileItem;
+	bool paused = false, showWalls = false, dirty = false;
+};
+
+} // namespace godot

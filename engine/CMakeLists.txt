@@ -38,3 +38,6 @@ endif()
 
 add_executable(image_tests tests/image_tests.cpp)
 target_link_libraries(image_tests PRIVATE iecore)
+
+add_executable(wed_tests tests/wed_tests.cpp)
+target_link_libraries(wed_tests PRIVATE iecore)
