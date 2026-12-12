@@ -8,6 +8,7 @@
 // frame-advance algorithm and only touch the small cell texture.
 #pragma once
 
+#include "AreaNav.h"
 #include "IEResources.h"
 #include "WedFile.h"
 
@@ -17,6 +18,7 @@
 #include <godot_cpp/classes/shader_material.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace godot {
@@ -36,6 +38,15 @@ public:
 	void set_tint(const Color& c);
 	void set_show_walls(bool show);
 	bool get_show_walls() const { return showWalls; }
+
+	// GemRB Map actors and movement: add_actor places a creature on the search map;
+	// the area then runs game ticks (15 a second, GemRB's default) that move it.
+	bool add_actor(Node* actor, const Vector2i& pos);
+	void remove_actor(Node* actor);
+	int get_search_flags(const Vector2i& pos) const; // PathMapFlags at a navmap point
+	int get_material(const Vector2i& pos) const;     // searchmap material 0-15
+	int get_game_ticks() const { return nav ? int(nav->gameTicks) : 0; }
+	bool has_navigation() const { return bool(nav); }
 
 	void _process(double delta) override;
 	void _draw() override;
@@ -80,6 +91,10 @@ private:
 	Ref<ShaderMaterial> material;
 	RID tileItem;
 	bool paused = false, showWalls = false, dirty = false;
+	std::unique_ptr<ie::AreaNav> nav;
+	std::vector<ObjectID> actorIds;
+	uint64_t lastGameUpdate = 0;
+	void DetachActors();
 };
 
 } // namespace godot

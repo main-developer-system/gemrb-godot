@@ -2,6 +2,7 @@
 // Builds the search maps of every area in the game data and checks FindPath on random
 // walkable pairs: a path is found exactly when the two tiles are connected, every leg of
 // it is walkable in a straight line, and it ends where it was asked to.
+#include "../src/core/AreaNav.h"
 #include "../src/core/AreaProps.h"
 #include "../src/core/Common.h"
 #include "../src/core/GameData.h"
@@ -99,6 +100,44 @@ int main(int argc, char** argv)
 		std::printf("%-8s %3dx%-3d walkable %6zu regions %3d%s\n", k.ref.Str().c_str(), sz.w, sz.h, walkable.size(), ncomp,
 			    areaBad ? "  PROBLEMS" : "");
 		bad += areaBad != 0;
+
+		// ---- movement: walk actors to random reachable spots, one at a time with a
+		// second actor standing still in the area to be bumped or walked around
+		AreaNav nav(*props);
+		Movable walker, bystander;
+		walker.scriptName = "walker";
+		bystander.scriptName = "bystander";
+		for (Movable* m : { &walker, &bystander }) {
+			m->Modified[IE_MOVEMENTRATE] = 9; // BG2 default
+			m->Modified[IE_EA] = 2; // PC: can bump, bumpable
+			m->inParty = true;
+		}
+		std::uniform_int_distribution<size_t> pickW(0, walkable.size() - 1);
+		auto mainComp = comp[walkable[0].y * sz.w + walkable[0].x];
+		auto pickMain = [&]() {
+			for (;;) { auto p = walkable[pickW(rng)]; if (comp[p.y * sz.w + p.x] == mainComp) return p; }
+		};
+		nav.AddActor(&walker, pickMain().ToNavmapCenter());
+		nav.AddActor(&bystander, pickMain().ToNavmapCenter());
+		int walks = 0, arrived = 0, stuck = 0, wallHits = 0;
+		long ticks = 0;
+		for (int i = 0; i < 30; ++i) {
+			Point dest = pickMain().ToNavmapCenter();
+			walker.WalkTo(dest, 0, 0, FindPathRequestType::WalkTo);
+			++walks;
+			int t = 0;
+			while ((walker.InMove() || walker.GetRandomBackoff()) && t < 4000) {
+				nav.Tick();
+				++t;
+				if (!(nav.GetBlocked(walker.Pos) & (PathMapFlags::PASSABLE | PathMapFlags::ACTOR))) ++wallHits;
+			}
+			ticks += t;
+			if (t >= 4000) ++stuck;
+			else if (Distance(dest, &walker) <= 32) ++arrived;
+		}
+		std::printf("         walks %d, arrived %d, stopped short %d, stuck %d, ticks in a wall %d, %.1f s of game time\n",
+			    walks, arrived, walks - arrived - stuck, stuck, wallHits, ticks / 15.0);
+		if (stuck || wallHits) ++bad;
 	}
 	std::printf("areas %d (missing maps %d), paths %ld found, %ld correctly unreachable\n", areas, missing, found, unreachable);
 	std::printf("missed %ld, impossible %ld, bad legs %ld, wrong ends %ld; %.2f ms average, %.1f ms worst\n",

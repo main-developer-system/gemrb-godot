@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "IEArea.h"
 
+#include "AreaProps.h"
+#include "IEActor.h"
 #include "Images.h"
 #include "Log.h"
 
@@ -11,6 +13,7 @@
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 
+#include <algorithm>
 #include <unordered_map>
 
 using namespace godot;
@@ -218,9 +221,66 @@ bool IEArea::load_area(const Ref<IEResources>& res, const String& wed_resref, bo
 	rs->canvas_item_add_rect(tileItem, Rect2(0, 0, width * 64, height * 64), Color(1, 1, 1));
 	dirty = true;
 	UploadCells();
+
+	// GemRB AREImporter: the search/height/light maps; actors draw y-sorted above the tiles
+	DetachActors();
+	nav.reset();
+	if (auto props = ie::MakeTileProps(*res->game_data(), wedRef, ie::Size(width * 64, height * 64), true)) {
+		nav = std::make_unique<ie::AreaNav>(std::move(*props));
+		lastGameUpdate = Time::get_singleton()->get_ticks_msec();
+	}
+	set_y_sort_enabled(true);
+
 	queue_redraw();
 	set_process(true);
 	return true;
+}
+
+void IEArea::DetachActors()
+{
+	for (ObjectID id : actorIds) {
+		if (auto* a = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) {
+			if (nav) nav->RemoveActor(&a->Mover());
+		}
+	}
+	actorIds.clear();
+}
+
+bool IEArea::add_actor(Node* node, const Vector2i& pos)
+{
+	auto* actor = Object::cast_to<IEActor>(node);
+	if (!actor || !nav) return false;
+	ie::Point p(pos.x, pos.y);
+	// GemRB Map::AddActor / MoveTo: settle on the nearest free spot
+	if (!(nav->GetBlockedInRadius(p, unsigned(actor->get_circle_size())) & ie::PathMapFlags::PASSABLE)) {
+		nav->AdjustPositionNavmap(p);
+	}
+	nav->AddActor(&actor->Mover(), p);
+	actorIds.push_back(ObjectID(actor->get_instance_id()));
+	if (actor->get_parent() != this) {
+		if (actor->get_parent()) actor->get_parent()->remove_child(actor);
+		add_child(actor);
+	}
+	actor->SyncPosition();
+	return true;
+}
+
+void IEArea::remove_actor(Node* node)
+{
+	auto* actor = Object::cast_to<IEActor>(node);
+	if (!actor || !nav) return;
+	nav->RemoveActor(&actor->Mover());
+	actorIds.erase(std::remove(actorIds.begin(), actorIds.end(), ObjectID(actor->get_instance_id())), actorIds.end());
+}
+
+int IEArea::get_search_flags(const Vector2i& pos) const
+{
+	return nav ? int(nav->GetBlocked(ie::Point(pos.x, pos.y))) : 0;
+}
+
+int IEArea::get_material(const Vector2i& pos) const
+{
+	return nav ? int(nav->tileProps.QueryMaterial(ie::SearchmapPoint(ie::Point(pos.x, pos.y)))) : 0;
 }
 
 void IEArea::WriteCell(int i)
@@ -258,6 +318,20 @@ void IEArea::_process(double)
 {
 	if (cells.empty()) return;
 	uint64_t now = Time::get_singleton()->get_ticks_msec();
+
+	// GemRB Interface::Main: a game update every 1000 / ticksPerSec ms ("Maximum Frame Rate"
+	// 30 halved: 15 a second); lastGameUpdate is set to now, so a late frame does not catch up
+	if (nav) {
+		static const uint64_t oneTick = 1000 / 15;
+		if (now - lastGameUpdate >= oneTick) {
+			if (!paused) nav->Tick();
+			lastGameUpdate = now;
+			for (ObjectID id : actorIds) {
+				if (auto* a = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) a->SyncPosition();
+			}
+		}
+	}
+
 	std::vector<bool> changed(clocks.size(), false);
 	bool any = false;
 	for (size_t i = 0; i < clocks.size(); ++i) {
@@ -340,11 +414,18 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("set_tint", "color"), &IEArea::set_tint);
 	ClassDB::bind_method(D_METHOD("set_show_walls", "show"), &IEArea::set_show_walls);
 	ClassDB::bind_method(D_METHOD("get_show_walls"), &IEArea::get_show_walls);
+	ClassDB::bind_method(D_METHOD("add_actor", "actor", "pos"), &IEArea::add_actor);
+	ClassDB::bind_method(D_METHOD("remove_actor", "actor"), &IEArea::remove_actor);
+	ClassDB::bind_method(D_METHOD("get_search_flags", "pos"), &IEArea::get_search_flags);
+	ClassDB::bind_method(D_METHOD("get_material", "pos"), &IEArea::get_material);
+	ClassDB::bind_method(D_METHOD("get_game_ticks"), &IEArea::get_game_ticks);
+	ClassDB::bind_method(D_METHOD("has_navigation"), &IEArea::has_navigation);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_walls"), "set_show_walls", "get_show_walls");
 }
 
 IEArea::~IEArea()
 {
+	DetachActors();
 	if (tileItem.is_valid()) RenderingServer::get_singleton()->free_rid(tileItem);
 }

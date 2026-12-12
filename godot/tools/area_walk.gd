@@ -1,0 +1,177 @@
+# Walking test bed: creatures on an area, moved by GemRB's pathfinder and Movable::DoStep.
+# Mouse: left-click a creature to select it (shift adds), left-click ground to walk the
+#        selection there, right-drag pans, wheel zooms.
+# Keys: R toggles running, Space pauses the game, P shows paths, S shows the search map
+#       under the cursor, PgUp/PgDn change area.
+# Args after "--": area=AR0602 shot=path.png demo=1 (walk everyone to a spot, then screenshot)
+extends Node2D
+
+const CANDIDATES := ["aerie", "jaheira", "minsc", "imoen", "yoshimo", "anomen"]
+var res := IEResources.new()
+var area := IEArea.new()
+var cam := Camera2D.new()
+var label := Label.new()
+var overlay := Node2D.new()
+var party: Array[IEActor] = []
+var selected: Array[IEActor] = []
+var areas: PackedStringArray = ["AR0602", "AR0603", "AR0604", "AR0605", "AR0601", "AR0606", "AR0607", "AR0714"]
+var index := 0
+var running := false
+var show_paths := true
+var shot := ""
+var demo := false
+var frames := 0
+var party_refs: PackedStringArray = []
+var start_ms := 0
+
+func _ready() -> void:
+	var root := ProjectSettings.globalize_path("res://").path_join("..")
+	res.open(root.path_join("external/bg2demo-game"), root.path_join("gemrb/gemrb"), "bg2")
+	add_child(area)
+	add_child(overlay)
+	overlay.z_index = 1
+	overlay.draw.connect(_draw_overlay)
+	add_child(cam)
+	var ui := CanvasLayer.new()
+	add_child(ui)
+	ui.add_child(label)
+	label.position = Vector2(8, 8)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_constant_override("outline_size", 4)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("area="):
+			var want := a.substr(5).to_upper()
+			index = areas.find(want)
+			if index < 0: areas.insert(0, want); index = 0
+		if a.begins_with("shot="): shot = a.substr(5)
+		if a == "demo=1": demo = true
+	# the party: known NPCs if the data has them, else the first creatures that load
+	var probe := IEActor.new()
+	for c in CANDIDATES:
+		if probe.load_creature(res, c): party_refs.append(c)
+	if party_refs.size() < 4:
+		for c in res.list_resources(0x3F1):
+			if party_refs.size() >= 4: break
+			if not party_refs.has(c) and probe.load_creature(res, c) and probe.get_speed() > 0: party_refs.append(c)
+	probe.free()
+	_load()
+
+func _load() -> void:
+	for a in party: a.queue_free()
+	party.clear()
+	selected.clear()
+	var ok := area.load_area(res, areas[index], true)
+	var sz := area.get_area_size()
+	cam.position = sz / 2
+	cam.zoom = Vector2.ONE
+	# stand the party near the middle; add_actor moves each onto free ground
+	var start := Vector2i(sz / 2)
+	for i in party_refs.size():
+		var a := IEActor.new()
+		if not a.load_creature(res, party_refs[i]): a.free(); continue
+		area.add_actor(a, start + Vector2i((i % 3) * 40, (i / 3) * 36))
+		party.append(a)
+	if not party.is_empty():
+		cam.position = Vector2(party[0].get_map_position())
+		selected = party.duplicate()
+	_update_label()
+	print(label.text)
+	start_ms = Time.get_ticks_msec()
+	if demo: _demo_walk()
+
+func _demo_walk() -> void:
+	# walk everyone to a spot ~600 px away that is walkable, so the paths show
+	var from := party[0].get_map_position()
+	var best := from
+	for dy in range(-600, 601, 60):
+		for dx in range(-800, 801, 60):
+			var p := from + Vector2i(dx, dy)
+			if area.get_search_flags(p) & 1 and Vector2(p - from).length() > Vector2(best - from).length():
+				best = p
+	for a in party:
+		a.walk_to(best, false)
+		print(a.get_creature_name(), " walking ", a.get_map_position(), " -> ", best, " path nodes ", a.get_path_points().size())
+
+func _update_label() -> void:
+	var names := []
+	for a in selected: names.append(a.get_creature_name())
+	label.text = "%s  %s  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), R run, P paths, Space pause" % [
+		areas[index], "" if area.has_navigation() else "NO SEARCH MAP", area.get_game_ticks(),
+		"RUN" if running else "walk", ", ".join(names)]
+
+func _process(delta: float) -> void:
+	var v := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	cam.position += v * 900.0 * delta / cam.zoom.x
+	overlay.queue_redraw()
+	if Engine.get_process_frames() % 10 == 0: _update_label()
+	if shot != "":
+		frames += 1
+		var ms := Time.get_ticks_msec()
+		if demo and not area.paused:
+			cam.position = Vector2(party[0].get_map_position())
+		if demo and area.get_game_ticks() >= 60 and not area.paused:
+			area.paused = true # freeze the walk so the picture is one consistent tick
+			frames = 0
+		if (demo and area.paused and frames == 20) or (not demo and frames == 30):
+			_update_label()
+			overlay.queue_redraw()
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(shot)
+			print("saved ", shot)
+			for a in party: print(a.get_creature_name(), " at ", a.get_map_position(), " node ", a.position, " zoom ", cam.zoom, " cam ", cam.position, " ticks ", area.get_game_ticks(), " moving ", a.is_moving(), " stance ", a.stance)
+			get_tree().quit()
+
+# GemRB Selectable::DrawCircle: an ellipse 16x12 px per circle size unit, green when selected
+func _draw_overlay() -> void:
+	for a in party:
+		var r := float(max(1, a.get_circle_size() - 1) * 4 if a.get_circle_size() > 1 else 3)
+		var c := Vector2(a.get_map_position())
+		var col := Color(0, 1, 0, 0.9) if selected.has(a) else Color(1, 1, 1, 0.25)
+		_ellipse(c, r * 4.0, r * 3.0, col)
+		if show_paths and a.is_moving():
+			var pts := a.get_path_points()
+			var prev := c
+			for p in pts:
+				overlay.draw_line(prev, p, Color(1, 1, 0, 0.7), 1.5)
+				overlay.draw_circle(p, 2.5, Color(1, 1, 0, 0.9))
+				prev = p
+
+func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 33:
+		var t := TAU * i / 32.0
+		pts.append(c + Vector2(cos(t) * rx, sin(t) * ry))
+	overlay.draw_polyline(pts, col, 1.5)
+
+func _actor_at(p: Vector2) -> IEActor:
+	for a in party:
+		var d := p - Vector2(a.get_map_position())
+		if (d.x / 20.0) ** 2 + ((d.y + 30.0) / 45.0) ** 2 <= 1.0: return a
+	return null
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		cam.position -= e.relative / cam.zoom.x
+	elif e is InputEventMouseButton and e.pressed:
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP: cam.zoom *= 1.1
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam.zoom /= 1.1
+		elif e.button_index == MOUSE_BUTTON_LEFT:
+			var p := get_global_mouse_position()
+			var hit := _actor_at(p)
+			if hit:
+				if not e.shift_pressed: selected.clear()
+				if not selected.has(hit): selected.append(hit)
+			else:
+				for a in selected: a.walk_to(Vector2i(p), running)
+			_update_label()
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_SPACE: area.paused = not area.paused; IEActor.set_game_paused(area.paused)
+			KEY_R: running = not running
+			KEY_P: show_paths = not show_paths
+			KEY_S:
+				var p := Vector2i(get_global_mouse_position())
+				print("search flags at ", p, ": ", area.get_search_flags(p), " material ", area.get_material(p))
+			KEY_PAGEDOWN: index = (index + 1) % areas.size(); _load()
+			KEY_PAGEUP: index = (index - 1 + areas.size()) % areas.size(); _load()
+		_update_label()

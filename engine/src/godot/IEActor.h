@@ -10,6 +10,7 @@
 
 #include "CharAnimations.h"
 #include "CreFile.h"
+#include "Movable.h"
 #include "IEResources.h"
 
 #include <godot_cpp/classes/image_texture.hpp>
@@ -31,9 +32,19 @@ public:
 	// Builds an animation directly from an animation id and the 7 color stats.
 	bool set_animation(const Ref<IEResources>& res, int anim_id, const PackedInt32Array& colors, int armour);
 	void set_stance(int stance);
-	int get_stance() const { return stance; }
+	int get_stance() const { return mover.GetStance(); }
 	void set_orientation(int o);
-	int get_orientation() const { return face; }
+	int get_orientation() const { return mover.GetOrientation(); }
+	// movement (GemRB Actor::WalkTo with IF_RUNNING for run); needs the actor on an IEArea
+	void walk_to(const Vector2i& dest, bool run);
+	void stop() { mover.Stop(); }
+	bool is_moving() const { return mover.InMove(); }
+	Vector2i get_map_position() const { return Vector2i(mover.Pos.x, mover.Pos.y); }
+	PackedVector2Array get_path_points() const;
+	int get_circle_size() const { return mover.circleSize; }
+	int get_speed() const { return mover.GetSpeed(); }
+	ie::Movable& Mover() { return mover; }
+	void SyncPosition() { set_position(Vector2(mover.Pos.x, mover.Pos.y)); }
 	void set_tint(const Color& c) { tint = c; }
 	Color get_tint() const { return tint; }
 	String get_creature_name() const { return name; }
@@ -73,8 +84,7 @@ private:
 	std::unique_ptr<ie::CreData> cre;
 	uint32_t colorStats[7] = {};
 	String name;
-	int stance = IE_ANI_AWAKE;
-	int face = 0;
+	ie::Movable mover; // the Movable half of a GemRB Actor: Pos, stance, orientation, path
 	Color tint = Color(1, 1, 1, 1);
 	// GemRB Actor::currentStance: the parts to draw this frame, in z order
 	std::vector<std::pair<std::shared_ptr<ie::Animation>, std::shared_ptr<ie::Palette>>> current, currentShadow;

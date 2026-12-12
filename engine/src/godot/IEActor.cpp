@@ -134,6 +134,9 @@ bool IEActor::load_creature(const Ref<IEResources>& r, const String& cre_resref)
 	PackedInt32Array colors;
 	for (int i = 0; i < 7; ++i) colors.push_back(int32_t(cre->BaseStats[IE_COLORS + i]));
 	// TODO(stage 9): IE_ARMOR_TYPE and the weapon/shield/helmet refs come from equipping
+	// the stats movement reads (GemRB Actor::Modified; no effects applied yet)
+	for (int i = 0; i < MAX_STATS; ++i) mover.Modified[i] = cre->BaseStats[i];
+	mover.scriptName = ie::ieVariable(cre->ScriptName);
 	return set_animation(r, int(cre->BaseStats[IE_ANIMATION_ID]), colors, int(cre->BaseStats[IE_ARMOR_TYPE]));
 }
 
@@ -151,6 +154,30 @@ bool IEActor::set_animation(const Ref<IEResources>& r, int anim_id, const Packed
 		return false;
 	}
 	anims->SetColors(colorStats);
+	// GemRB Actor::SetAnimationID, the movement half:
+	// bird animations (circle size 0 in avatars.2da) are not hindered by the searchmap
+	mover.Modified[IE_DONOTJUMP] = anims->GetCircleSize() != 0 ? 0 : DNJ_BIRD;
+	mover.circleSize = anims->GetCircleSize(); // Actor::SetCircleSize -> Selectable::SetCircle
+	// default speed and per-animation overrides (BG2 has no RESDATA_INI)
+	mover.Modified[IE_MOVEMENTRATE] = 9; // just a fallback
+	ie::Table2DA::index_t row = ie::Table2DA::npos;
+	if (auto extspeed = gd->LoadTable(ie::ResRef("moverate"), true)) {
+		const std::string animHex = std::format("{:#04x}", uint32_t(anim_id) & 0xffff);
+		row = extspeed->FindTableValue(0, animHex);
+		if (row != ie::Table2DA::npos) {
+			mover.Modified[IE_MOVEMENTRATE] = uint32_t(extspeed->QueryFieldSigned(row, 1));
+		}
+	} else {
+		ie::Log(ie::MESSAGE, "Actor", "No moverate.2da found, using animation ({:#x}) for speed fallback!", anim_id);
+	}
+	if (row == ie::Table2DA::npos) {
+		const auto* walk = anims->GetAnimation(IE_ANI_WALK, ie::S);
+		if (walk && walk->at(0)) {
+			mover.Modified[IE_MOVEMENTRATE] = walk->at(0)->GetFrameCount();
+		} else {
+			ie::Log(ie::WARNING, "Actor", "Unable to determine movement rate for animation {:#x}!", anim_id);
+		}
+	}
 	set_process(true);
 	Advance();
 	return !current.empty();
@@ -159,10 +186,24 @@ bool IEActor::set_animation(const Ref<IEResources>& r, int anim_id, const Packed
 void IEActor::set_stance(int s)
 {
 	if (s < 0 || s >= MAX_ANIMS) return;
-	stance = s;
+	mover.SetStanceDirect(unsigned(s));
 }
 
-void IEActor::set_orientation(int o) { face = o & (MAX_ORIENT - 1); }
+void IEActor::set_orientation(int o) { mover.SetOrientation(ie::orient_t(o & (MAX_ORIENT - 1)), false); }
+
+void IEActor::walk_to(const Vector2i& dest, bool run)
+{
+	if (!mover.area) return;
+	mover.WalkTo(ie::Point(dest.x, dest.y), run ? IF_RUNNING : 0, 0, ie::FindPathRequestType::WalkTo);
+}
+
+PackedVector2Array IEActor::get_path_points() const
+{
+	PackedVector2Array out;
+	const ie::Path& p = mover.GetPath();
+	for (size_t i = p.currentStep; i < p.Size(); ++i) out.push_back(Vector2(p.nodes[i].point.x, p.nodes[i].point.y));
+	return out;
+}
 
 int IEActor::get_animation_id() const { return anims ? int(anims->GetAnimationID()) : -1; }
 
@@ -205,6 +246,8 @@ void IEActor::Advance()
 	currentShadow.clear();
 	if (!anims) return;
 	anims->PulseRGBModifiers();
+	const int stance = mover.GetStance();
+	const int face = mover.GetOrientation();
 	auto face_o = ie::orient_t(face);
 	const auto* stanceAnim = anims->GetAnimation(uint8_t(stance), face_o);
 	if (!stanceAnim) return;
@@ -232,7 +275,7 @@ void IEActor::Advance()
 	// GemRB Actor::HandleActorStance (the animation half): a finished one-shot
 	// animation switches to the next stance.
 	if (anims->autoSwitchOnEnd && first->endReached) {
-		stance = anims->nextStanceID;
+		mover.SetStanceDirect(anims->nextStanceID);
 		anims->autoSwitchOnEnd = false;
 	}
 }
@@ -324,6 +367,13 @@ void IEActor::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_anim_area"), &IEActor::get_anim_area);
 	ClassDB::bind_static_method("IEActor", D_METHOD("set_game_paused", "paused"), &IEActor::set_game_paused);
 	ClassDB::bind_static_method("IEActor", D_METHOD("is_game_paused"), &IEActor::is_game_paused);
+	ClassDB::bind_method(D_METHOD("walk_to", "dest", "run"), &IEActor::walk_to, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("stop"), &IEActor::stop);
+	ClassDB::bind_method(D_METHOD("is_moving"), &IEActor::is_moving);
+	ClassDB::bind_method(D_METHOD("get_map_position"), &IEActor::get_map_position);
+	ClassDB::bind_method(D_METHOD("get_path_points"), &IEActor::get_path_points);
+	ClassDB::bind_method(D_METHOD("get_circle_size"), &IEActor::get_circle_size);
+	ClassDB::bind_method(D_METHOD("get_speed"), &IEActor::get_speed);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "stance"), "set_stance", "get_stance");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "orientation"), "set_orientation", "get_orientation");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "tint"), "set_tint", "get_tint");
