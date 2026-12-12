@@ -35,3 +35,6 @@ if(GEMRB_BUILD_EXTENSION)
 		OUTPUT_NAME "gemrb"
 		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../godot/bin)
 endif()
+
+add_executable(image_tests tests/image_tests.cpp)
+target_link_libraries(image_tests PRIVATE iecore)

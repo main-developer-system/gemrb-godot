@@ -2,10 +2,13 @@
 #include "IEResources.h"
 
 #include "Log.h"
+#include "Images.h"
 #include "Tables.h"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/rect2i.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
 using namespace godot;
@@ -110,8 +113,90 @@ Dictionary IEResources::stats() const
 	return d;
 }
 
+static Ref<Image> ToGodot(const ie::Image& im)
+{
+	if (im.width <= 0 || im.height <= 0) return Ref<Image>();
+	auto rgba = im.ToRGBA();
+	PackedByteArray data;
+	data.resize(int64_t(rgba.size()));
+	std::memcpy(data.ptrw(), rgba.data(), rgba.size());
+	return Image::create_from_data(im.width, im.height, false, Image::FORMAT_RGBA8, data);
+}
+
+Ref<Image> IEResources::get_bam_frame(const String& resref, int frame) const
+{
+	if (!rm) return Ref<Image>();
+	auto s = rm->Get(ie::ResRef(Std(resref)), ie::RES_BAM);
+	ie::BamFile b;
+	if (!s || !b.Open(*s)) return Ref<Image>();
+	return ToGodot(b.GetFrame(size_t(frame)));
+}
+
+Dictionary IEResources::get_bam_info(const String& resref) const
+{
+	Dictionary d;
+	if (!rm) return d;
+	auto s = rm->Get(ie::ResRef(Std(resref)), ie::RES_BAM);
+	ie::BamFile b;
+	if (!s || !b.Open(*s)) return d;
+	Array frames, cycles;
+	for (size_t i = 0; i < b.FrameCount(); ++i) {
+		const auto& f = b.FrameInfo(i);
+		frames.push_back(Rect2i(f.x, f.y, f.w, f.h));
+	}
+	for (size_t c = 0; c < b.CycleCount(); ++c) {
+		PackedInt32Array seq;
+		for (size_t n = 0; n < b.CycleSize(c); ++n) seq.push_back(b.CycleFrame(c, n));
+		cycles.push_back(seq);
+	}
+	d["frames"] = frames; // Rect2i(xpos, ypos, w, h)
+	d["cycles"] = cycles;
+	d["color_key"] = int(b.ColorKey());
+	return d;
+}
+
+Ref<Image> IEResources::get_mos(const String& resref) const
+{
+	if (!rm) return Ref<Image>();
+	auto s = rm->Get(ie::ResRef(Std(resref)), ie::RES_MOS);
+	ie::MosFile m;
+	if (!s || !m.Open(*s)) return Ref<Image>();
+	return ToGodot(m.GetImage());
+}
+
+Ref<Image> IEResources::get_tis_tile(const String& resref, int tile) const
+{
+	if (!rm) return Ref<Image>();
+	ie::TisFile t;
+	if (!t.Open(rm->Get(ie::ResRef(Std(resref)), ie::RES_TIS))) return Ref<Image>();
+	return ToGodot(t.GetTile(uint32_t(tile)));
+}
+
+int IEResources::get_tis_count(const String& resref) const
+{
+	if (!rm) return 0;
+	ie::TisFile t;
+	if (!t.Open(rm->Get(ie::ResRef(Std(resref)), ie::RES_TIS))) return 0;
+	return int(t.TileCount());
+}
+
+Ref<Image> IEResources::get_bmp(const String& resref) const
+{
+	if (!rm) return Ref<Image>();
+	auto s = rm->Get(ie::ResRef(Std(resref)), ie::RES_BMP);
+	ie::BmpFile b;
+	if (!s || !b.Open(*s)) return Ref<Image>();
+	return ToGodot(b.GetImage());
+}
+
 void IEResources::_bind_methods()
 {
+	ClassDB::bind_method(D_METHOD("get_bam_frame", "resref", "frame"), &IEResources::get_bam_frame);
+	ClassDB::bind_method(D_METHOD("get_bam_info", "resref"), &IEResources::get_bam_info);
+	ClassDB::bind_method(D_METHOD("get_mos", "resref"), &IEResources::get_mos);
+	ClassDB::bind_method(D_METHOD("get_tis_tile", "resref", "tile"), &IEResources::get_tis_tile);
+	ClassDB::bind_method(D_METHOD("get_tis_count", "resref"), &IEResources::get_tis_count);
+	ClassDB::bind_method(D_METHOD("get_bmp", "resref"), &IEResources::get_bmp);
 	ClassDB::bind_method(D_METHOD("open", "game_path", "gemrb_data_path", "game_type"), &IEResources::open);
 	ClassDB::bind_method(D_METHOD("exists", "resref", "type"), &IEResources::exists);
 	ClassDB::bind_method(D_METHOD("get_bytes", "resref", "type"), &IEResources::get_bytes);

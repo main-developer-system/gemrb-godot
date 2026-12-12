@@ -6,6 +6,7 @@
 #include "ResourceManager.h"
 #include "TlkFile.h"
 
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
@@ -28,6 +29,13 @@ public:
 	String get_string(int strref, int flags) const;
 	int string_count() const;
 	Dictionary stats() const;
+	// Images, expanded to RGBA for viewing/tools. Runtime rendering stays paletted.
+	Ref<Image> get_bam_frame(const String& resref, int frame) const;
+	Dictionary get_bam_info(const String& resref) const;
+	Ref<Image> get_mos(const String& resref) const;
+	Ref<Image> get_tis_tile(const String& resref, int tile) const;
+	int get_tis_count(const String& resref) const;
+	Ref<Image> get_bmp(const String& resref) const;
 
 protected:
 	static void _bind_methods();

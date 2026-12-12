@@ -8,4 +8,20 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 - First-pass architecture map: docs/GEMRB_ARCHITECTURE.md.
 - BG2 demo extracted from ISO to external/bg2demo-game (install layout; raw unshield output in external/bg2demo). Full-game chitin.key lists 76 BIFs the demo does not ship; expected.
 - Resource layer ported (KEY, BIF/BIFC, directory sources, GemRB search order, 2DA, IDS, TLK) and tested: engine/build/resource_tests and godot/tests/resource_smoke.gd.
-- Next: image formats (BAM, MOS, TIS, palettes) and WED, toward rendering a static demo area.
+- Images ported (palettes, BAM/BAMC V1, MOS/MOSC V1, TIS, BMP); every BAM/MOS/TIS/BMP in the demo decodes (engine/build/image_tests).
+
+## Roadmap
+1. [x] Study GemRB, architecture map
+2. [x] Resource layer (KEY/BIF, search path, 2DA, IDS, TLK)
+3. [x] Images: palettes, BAM, MOS, TIS, BMP (PLT moves to 5, PNG/PVRZ/V2 formats to 14)
+4. [ ] Area rendering: WED tilemap, overlays, wall polygons, area animations
+5. [ ] Actors: CRE, CharAnimations, PLT paperdolls, movement, A* pathfinding
+6. [ ] Area objects: ARE doors, containers, regions, ambients, spawns
+7. [ ] GameScript VM: BCS, 426 triggers, 629 actions, objects
+8. [ ] Dialogs (DLG) and journal
+9. [ ] Rules: effects (~500 opcodes), items, spells, projectiles, combat
+10. [ ] GUI toolkit + CHU layouts, fonts, text system
+11. [ ] Port GUI scripts (menus, chargen, inventory, level-up...) to C++
+12. [ ] Audio: ACM/WAV/OGG, ambients, MUS music, reverb
+13. [ ] Movies (MVE/BIK), saving/loading (GAM/SAV), world map
+14. [ ] Other game types (BG1, IWD, IWD2, PST, EE incl. PVRZ/BAM V2/MOS V2), parity testing

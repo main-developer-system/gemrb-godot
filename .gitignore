@@ -6,3 +6,4 @@ godot/.godot/
 godot/bin/
 thirdparty/godot-cpp/
 *.uid
+docs/screens/
