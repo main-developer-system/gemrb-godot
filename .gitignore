@@ -1,3 +1,8 @@
 gemrb/
 .claude/settings.local.json
 external/
+engine/build/
+godot/.godot/
+godot/bin/
+thirdparty/godot-cpp/
+*.uid

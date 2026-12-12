@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+cmake_minimum_required(VERSION 3.20)
+project(gemrb_godot LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+if(NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(ZLIB REQUIRED)
+find_library(ICONV_LIB iconv)
+
+# Engine core: plain C++, no Godot dependency, so it can be unit-tested headless.
+file(GLOB CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp)
+add_library(iecore STATIC ${CORE_SOURCES})
+target_include_directories(iecore PUBLIC src/core)
+target_link_libraries(iecore PUBLIC ZLIB::ZLIB ${ICONV_LIB})
+target_compile_options(iecore PRIVATE -Wall -Wextra)
+
+add_executable(resource_tests tests/resource_tests.cpp)
+target_link_libraries(resource_tests PRIVATE iecore)
+
+# Godot extension.
+option(GEMRB_BUILD_EXTENSION "Build the Godot GDExtension" ON)
+if(GEMRB_BUILD_EXTENSION)
+	set(GODOTCPP_API_VERSION "4.7" CACHE STRING "" FORCE)
+	add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/godot-cpp ${CMAKE_BINARY_DIR}/godot-cpp)
+	file(GLOB EXT_SOURCES CONFIGURE_DEPENDS src/godot/*.cpp)
+	add_library(gemrb SHARED ${EXT_SOURCES})
+	target_link_libraries(gemrb PRIVATE iecore godot::cpp)
+	set_target_properties(gemrb PROPERTIES
+		PREFIX "lib"
+		OUTPUT_NAME "gemrb"
+		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../godot/bin)
+endif()
