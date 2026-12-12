@@ -9,6 +9,7 @@
 
 #include "DataStream.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -18,12 +19,36 @@ namespace ie {
 
 struct Color {
 	uint8_t r = 0, g = 0, b = 0, a = 0;
+	constexpr Color() noexcept = default;
+	constexpr Color(uint8_t r_, uint8_t g_, uint8_t b_, uint8_t a_) noexcept : r(r_), g(g_), b(b_), a(a_) {}
 	bool operator==(const Color& o) const { return r == o.r && g == o.g && b == o.b && a == o.a; }
 };
 constexpr Color ColorGreen { 0, 0xff, 0, 0xff }; // GemRB ColorGreen, the classic IE key
 
+// GemRB core/Palette. GemRB compares palettes by a hash of their colors; we compare
+// the colors. `version` grows on every change so GPU copies know when to re-upload.
 struct Palette {
-	std::array<Color, 256> colors {};
+	using Colors = std::array<Color, 256>;
+	Colors colors {};
+	uint32_t version = 0;
+
+	bool operator==(const Palette& o) const noexcept { return colors == o.colors; }
+	bool operator!=(const Palette& o) const noexcept { return !(*this == o); }
+	Colors::const_iterator cbegin() const noexcept { return colors.cbegin(); }
+	Colors::const_iterator cend() const noexcept { return colors.cend(); }
+	const Color& operator[](size_t pos) const { return colors[pos]; }
+	const Color* ColorData() const { return colors.data(); }
+	const Color& GetColorAt(size_t pos) const { return colors[pos]; }
+	template<class It>
+	void CopyColors(size_t offset, It begin, It end) { std::copy(begin, end, colors.begin() + offset); ++version; }
+	void CopyColors(const Colors& c) { colors = c; ++version; }
+	void SetColor(size_t i, const Color& c) { colors[i] = c; ++version; }
+	void TranslucentShadowColor(bool enable)
+	{
+		Color s = colors[1];
+		s.a = enable ? 128 : 255;
+		if (!(s == colors[1])) SetColor(1, s);
+	}
 };
 
 // A decoded image. Either paletted (indices + palette) or RGBA8.

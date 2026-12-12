@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(gemrb_godot LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -41,3 +41,6 @@ target_link_libraries(image_tests PRIVATE iecore)
 
 add_executable(wed_tests tests/wed_tests.cpp)
 target_link_libraries(wed_tests PRIVATE iecore)
+
+add_executable(anim_tests tests/anim_tests.cpp)
+target_link_libraries(anim_tests PRIVATE iecore)

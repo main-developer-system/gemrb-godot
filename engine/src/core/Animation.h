@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// GemRB core/Animation + core/AnimationFactory, for BAM-based animations.
+//
+// A Sprite is GemRB's Sprite2D reduced to what a BAM frame needs: which frame of
+// which factory, its Frame region (x/y are the anchor, as in GemRB) and the mirror
+// flag. Pixels stay in the factory, decoded on demand, so animations are cheap to
+// copy and mirror exactly like GemRB's Holder<Sprite2D> vectors.
+#pragma once
+
+#include "Common.h"
+#include "Images.h"
+
+#include <memory>
+#include <mutex>
+#include <vector>
+
+namespace ie {
+
+class AnimationFactory;
+
+enum class BlitFlags : uint32_t { NONE = 0, MIRRORX = 0x10, MIRRORY = 0x20 };
+
+struct Sprite {
+	const AnimationFactory* factory = nullptr; // kept alive by Animation::owner
+	uint16_t frame = 0;                         // index into the BAM frame table
+	Region Frame;                               // x/y = anchor, w/h = size
+	uint32_t renderFlags = 0;                   // BlitFlags bits
+	std::shared_ptr<Sprite> copy() const { return std::make_shared<Sprite>(*this); }
+	const std::shared_ptr<const Palette>& GetPalette() const;
+};
+
+constexpr float ANI_DEFAULT_FRAMERATE = 15.0f;
+
+class Animation {
+public:
+	using index_t = uint16_t;
+	using frame_t = std::shared_ptr<Sprite>;
+	enum Flags : uint8_t {
+		None = 0, Active = 1, BlendBlack = 2, Unused = 4, Once = 8, Sync = 16, RandStart = 32, AnimMask = 0xc4,
+	};
+
+	bool endReached = false;
+	index_t frameIdx = 0;
+	Point pos;
+	float fps = ANI_DEFAULT_FRAMERATE;
+	bool playReversed = false;
+	bool gameAnimation = false; // affected by pausing
+	bool paused = false;
+	Region animArea;
+	uint8_t flags = None;
+	std::shared_ptr<const AnimationFactory> owner;
+
+	Animation(std::vector<frame_t> frames, float customFPS) noexcept;
+	frame_t CurrentFrame() const;
+	frame_t LastFrame();
+	frame_t NextFrame();
+	frame_t GetSyncedNextFrame(const Animation& master);
+	frame_t GetFrame(index_t i) const;
+	void MirrorAnimation(BlitFlags bf);
+	void SetFrame(index_t index);
+	index_t GetFrameCount() const { return index_t(frames.size()); }
+	index_t GetCurrentFrameIndex() const;
+	void AddAnimArea(const Animation* slave);
+	bool IsActive() const { return !paused; }
+
+	// GemRB Interface::IsFreezed: game animations stop while the game is paused.
+	static void SetFreezed(bool f);
+	static bool IsFreezed();
+
+private:
+	std::vector<frame_t> frames;
+	tick_t starttime = 0;
+	tick_t lastTime = 0;
+};
+
+// GemRB AnimationFactory: a loaded BAM, handing out cycles as Animations.
+class AnimationFactory : public std::enable_shared_from_this<AnimationFactory> {
+public:
+	using index_t = uint16_t;
+	AnimationFactory(std::string resRef, std::unique_ptr<DataStream> data, float fps);
+	bool Valid() const { return ok; }
+	const std::string& ResRefName() const { return resRef; }
+
+	std::shared_ptr<Animation> GetCycle(index_t cycle) const;
+	std::shared_ptr<Sprite> GetFrame(index_t index, index_t cycle = 0) const;
+	std::shared_ptr<Sprite> GetFrameWithoutCycle(index_t index) const;
+	index_t GetCycleCount() const { return index_t(bam.CycleCount()); }
+	index_t GetCycleSize(index_t idx) const { return bam.CycleSize(idx); }
+	index_t GetFrameCount() const { return index_t(bam.FrameCount()); }
+	const std::shared_ptr<const Palette>& GetPalette() const { return bam.GetPalette(); }
+	uint8_t ColorKey() const { return bam.ColorKey(); }
+	// Decoded 8-bit pixels of a frame, cached after the first call.
+	const Image& FrameImage(index_t index) const;
+
+private:
+	std::string resRef;
+	std::unique_ptr<DataStream> data;
+	BamFile bam;
+	bool ok = false;
+	float fps;
+	mutable std::mutex cacheLock;
+	mutable std::vector<std::unique_ptr<Image>> decoded;
+};
+
+} // namespace ie
