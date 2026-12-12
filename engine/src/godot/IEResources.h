@@ -3,6 +3,7 @@
 // in C++ (iecore); this class exists for tools, tests and debugging from GDScript.
 #pragma once
 
+#include "GameData.h"
 #include "ResourceManager.h"
 #include "TlkFile.h"
 
@@ -10,6 +11,7 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 #include <memory>
@@ -28,8 +30,12 @@ public:
 	Dictionary load_ids(const String& resref) const; // {symbol: value}
 	String get_string(int strref, int flags) const;
 	int string_count() const;
+	// Every resource of a type that can actually be opened (key entries in absent BIFs skipped).
+	PackedStringArray list_resources(int type) const;
 	Dictionary stats() const;
 	const ie::ResourceManager* manager() const { return rm.get(); }
+	ie::GameData* game_data() const { return gd.get(); }
+	const ie::TlkFile* strings() const { return tlk.get(); }
 	// Images, expanded to RGBA for viewing/tools. Runtime rendering stays paletted.
 	Ref<Image> get_bam_frame(const String& resref, int frame) const;
 	Dictionary get_bam_info(const String& resref) const;
@@ -44,6 +50,7 @@ protected:
 private:
 	std::unique_ptr<ie::ResourceManager> rm;
 	std::unique_ptr<ie::TlkFile> tlk;
+	std::unique_ptr<ie::GameData> gd;
 };
 
 } // namespace godot

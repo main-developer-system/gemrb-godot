@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "IEResources.h"
 
+#include <algorithm>
+
 #include "Log.h"
 #include "Images.h"
 #include "Tables.h"
@@ -28,6 +30,7 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 		return false;
 	}
 	std::string enc = cfg.gameType.size() > 2 && cfg.gameType.compare(cfg.gameType.size() - 2, 2, "ee") == 0 ? "UTF-8" : "ISO-8859-1";
+	gd = std::make_unique<ie::GameData>(*rm, cfg.gamePath, cfg.gameType);
 	tlk = std::make_unique<ie::TlkFile>();
 	std::string tlkPath = ie::ResolveCasePath(cfg.gamePath, "dialog.tlk");
 	if (tlkPath.empty() || !tlk->Open(ie::DataStream::OpenFile(tlkPath), enc)) tlk.reset();
@@ -189,8 +192,24 @@ Ref<Image> IEResources::get_bmp(const String& resref) const
 	return ToGodot(b.GetImage());
 }
 
+PackedStringArray IEResources::list_resources(int type) const
+{
+	PackedStringArray out;
+	if (!rm || !rm->Key()) return out;
+	std::vector<std::string> names;
+	for (const auto& [k, loc] : rm->Key()->Resources()) {
+		if (k.type != uint16_t(type)) continue;
+		if (!rm->Get(k.ref, k.type)) continue;
+		names.push_back(k.ref.Str());
+	}
+	std::sort(names.begin(), names.end());
+	for (const auto& n : names) out.push_back(String(n.c_str()));
+	return out;
+}
+
 void IEResources::_bind_methods()
 {
+	ClassDB::bind_method(D_METHOD("list_resources", "type"), &IEResources::list_resources);
 	ClassDB::bind_method(D_METHOD("get_bam_frame", "resref", "frame"), &IEResources::get_bam_frame);
 	ClassDB::bind_method(D_METHOD("get_bam_info", "resref"), &IEResources::get_bam_info);
 	ClassDB::bind_method(D_METHOD("get_mos", "resref"), &IEResources::get_mos);

@@ -44,3 +44,6 @@ target_link_libraries(wed_tests PRIVATE iecore)
 
 add_executable(anim_tests tests/anim_tests.cpp)
 target_link_libraries(anim_tests PRIVATE iecore)
+
+add_executable(cre_tests tests/cre_tests.cpp)
+target_link_libraries(cre_tests PRIVATE iecore)

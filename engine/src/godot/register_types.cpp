@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "IEActor.h"
 #include "IEArea.h"
 #include "IEResources.h"
 #include "Log.h"
@@ -26,11 +27,13 @@ static void initialize_gemrb(ModuleInitializationLevel level)
 	});
 	GDREGISTER_CLASS(IEResources);
 	GDREGISTER_CLASS(IEArea);
+	GDREGISTER_CLASS(IEActor);
 }
 
 static void uninitialize_gemrb(ModuleInitializationLevel level)
 {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
+	IEActor::release_shared();
 	ie::SetLogSink(nullptr);
 }
 
