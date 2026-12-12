@@ -153,36 +153,34 @@ void WedFile::ReadWallPolygons(bool pst)
 		uint32_t n = h.n;
 		if (n < 3) continue; // "danger, danger"
 		str->Seek(verticesOffset + size_t(h.first) * 4);
-		uint8_t flags = h.flags & ~(WF_BASELINE | WF_HOVER);
-		auto poly = std::make_shared<WallPolygon>();
-		auto readPoint = [&](Point16& p) {
+		ieDword flags = h.flags & ~(WF_BASELINE | WF_HOVER);
+		auto readPoint = [&](Point& p) {
 			int16_t x, y;
 			str->ReadLE(x);
 			str->ReadLE(y);
 			p.x = x;
 			p.y = y;
 		};
+		Point base0, base1;
 		if (h.flags & WF_HOVER) {
 			n -= 2;
-			readPoint(poly->base0);
-			readPoint(poly->base1);
+			readPoint(base0);
+			readPoint(base1);
 			flags |= WF_BASELINE;
 		}
-		poly->points.resize(n);
-		for (auto& p : poly->points) readPoint(p);
+		std::vector<Point> points(n);
+		for (auto& p : points) readPoint(p);
 		if (!(flags & WF_BASELINE) && (h.flags & WF_BASELINE)) {
-			poly->base0 = poly->points[0];
-			poly->base1 = poly->points[1];
+			base0 = points[0];
+			base1 = points[1];
 			flags |= WF_BASELINE;
 		}
 		if (h.w <= 0 || h.h <= 0) continue; // PST AR0600 has a 0-height polygon
-		poly->bboxX = h.x;
-		poly->bboxY = h.y;
-		poly->bboxW = h.w;
-		poly->bboxH = h.h;
-		poly->hasBaseline = (flags & WF_BASELINE) != 0;
+		Region rgn(h.x, h.y, h.w, h.h);
+		auto poly = std::make_shared<WallPolygon>(std::move(points), &rgn);
+		if (flags & WF_BASELINE) poly->SetBaseline(base0, base1);
 		if (pst) flags |= WF_COVERANIMS;
-		poly->flags = flags;
+		poly->SetPolygonFlag(flags);
 		polygonTable[i] = std::move(poly);
 	}
 }

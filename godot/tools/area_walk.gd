@@ -2,8 +2,10 @@
 # Mouse: left-click a creature to select it (shift adds), left-click ground to walk the
 #        selection there, right-drag pans, wheel zooms.
 # Keys: R toggles running, Space pauses the game, P shows paths, S shows the search map
-#       under the cursor, PgUp/PgDn change area.
-# Args after "--": area=AR0602 shot=path.png demo=1 (walk everyone to a spot, then screenshot)
+#       under the cursor, W shows wall polygons, H/Shift+H moves the clock an hour,
+#       PgUp/PgDn change area.
+# Args after "--": area=AR0602 hour=12 shot=path.png demo=1 (walk everyone to a spot,
+#       then screenshot) at=X,Y (centre the camera there for the screenshot)
 extends Node2D
 
 const CANDIDATES := ["aerie", "jaheira", "minsc", "imoen", "yoshimo", "anomen"]
@@ -23,6 +25,9 @@ var demo := false
 var frames := 0
 var party_refs: PackedStringArray = []
 var start_ms := 0
+var hour := 12
+var shot_at := Vector2.INF
+var place_at := Vector2i(-1, -1)
 
 func _ready() -> void:
 	var root := ProjectSettings.globalize_path("res://").path_join("..")
@@ -45,6 +50,14 @@ func _ready() -> void:
 			if index < 0: areas.insert(0, want); index = 0
 		if a.begins_with("shot="): shot = a.substr(5)
 		if a == "demo=1": demo = true
+		if a == "walls=1": area.show_walls = true
+		if a.begins_with("place="):
+			var pxy := a.substr(6).split(",")
+			place_at = Vector2i(int(pxy[0]), int(pxy[1]))
+		if a.begins_with("hour="): hour = int(a.substr(5))
+		if a.begins_with("at="):
+			var xy := a.substr(3).split(",")
+			shot_at = Vector2(float(xy[0]), float(xy[1]))
 	# the party: known NPCs if the data has them, else the first creatures that load
 	var probe := IEActor.new()
 	for c in CANDIDATES:
@@ -60,12 +73,16 @@ func _load() -> void:
 	for a in party: a.queue_free()
 	party.clear()
 	selected.clear()
-	var ok := area.load_area(res, areas[index], true)
+	# the full area (GemRB AREImporter): tiles, its creatures, animations and doors
+	var ok := area.load_are(res, areas[index])
+	if not ok: ok = area.load_area(res, areas[index], true)
+	area.set_hour(hour)
+	print(areas[index], " ", area.get_are_info())
 	var sz := area.get_area_size()
 	cam.position = sz / 2
 	cam.zoom = Vector2.ONE
 	# stand the party near the middle; add_actor moves each onto free ground
-	var start := Vector2i(sz / 2)
+	var start := Vector2i(sz / 2) if place_at.x < 0 else place_at
 	for i in party_refs.size():
 		var a := IEActor.new()
 		if not a.load_creature(res, party_refs[i]): a.free(); continue
@@ -74,6 +91,7 @@ func _load() -> void:
 	if not party.is_empty():
 		cam.position = Vector2(party[0].get_map_position())
 		selected = party.duplicate()
+	if shot_at != Vector2.INF: cam.position = shot_at
 	_update_label()
 	print(label.text)
 	start_ms = Time.get_ticks_msec()
@@ -95,8 +113,8 @@ func _demo_walk() -> void:
 func _update_label() -> void:
 	var names := []
 	for a in selected: names.append(a.get_creature_name())
-	label.text = "%s  %s  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), R run, P paths, Space pause" % [
-		areas[index], "" if area.has_navigation() else "NO SEARCH MAP", area.get_game_ticks(),
+	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), R run, P paths, W walls, H hour, Space pause" % [
+		areas[index], "" if area.has_navigation() else "NO SEARCH MAP", area.get_hour(), area.get_game_ticks(),
 		"RUN" if running else "walk", ", ".join(names)]
 
 func _process(delta: float) -> void:
@@ -107,7 +125,7 @@ func _process(delta: float) -> void:
 	if shot != "":
 		frames += 1
 		var ms := Time.get_ticks_msec()
-		if demo and not area.paused:
+		if demo and not area.paused and shot_at == Vector2.INF:
 			cam.position = Vector2(party[0].get_map_position())
 		if demo and area.get_game_ticks() >= 60 and not area.paused:
 			area.paused = true # freeze the walk so the picture is one consistent tick
@@ -118,6 +136,8 @@ func _process(delta: float) -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(shot)
 			print("saved ", shot)
+			for a in area.get_area_actors():
+				if a.is_behind_wall(): print("behind a wall: ", a.get_creature_name(), " at ", a.get_map_position())
 			for a in party: print(a.get_creature_name(), " at ", a.get_map_position(), " node ", a.position, " zoom ", cam.zoom, " cam ", cam.position, " ticks ", area.get_game_ticks(), " moving ", a.is_moving(), " stance ", a.stance)
 			get_tree().quit()
 
@@ -168,6 +188,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.keycode:
 			KEY_SPACE: area.paused = not area.paused; IEActor.set_game_paused(area.paused)
 			KEY_R: running = not running
+			KEY_W: area.show_walls = not area.show_walls
+			KEY_H:
+				hour = (hour + (23 if e.shift_pressed else 1)) % 24
+				area.set_hour(hour)
 			KEY_P: show_paths = not show_paths
 			KEY_S:
 				var p := Vector2i(get_global_mouse_position())

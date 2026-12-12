@@ -5,6 +5,7 @@
 #pragma once
 
 #include "DataStream.h"
+#include "Polygon.h"
 #include "ResRef.h"
 
 #include <cstdint>
@@ -14,24 +15,6 @@
 
 namespace ie {
 
-// GemRB core/Polygon.h wall polygon flags.
-enum WallFlags : uint8_t {
-	WF_BASELINE = 1,
-	WF_DITHER = 2,
-	WF_HOVER = 4, // only on disk, converted to a baseline on load
-	WF_COVERANIMS = 8,
-	WF_DISABLED = 0x80,
-};
-
-struct Point16 { int x = 0, y = 0; };
-
-struct WallPolygon {
-	std::vector<Point16> points;
-	int bboxX = 0, bboxY = 0, bboxW = 0, bboxH = 0;
-	uint8_t flags = 0;
-	bool hasBaseline = false;
-	Point16 base0, base1;
-};
 
 // One cell of an overlay's grid (GemRB Tile): animation frames are TIS tile indices.
 struct TileCell {

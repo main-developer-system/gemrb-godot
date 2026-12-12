@@ -11,6 +11,7 @@
 #include "CharAnimations.h"
 #include "CreFile.h"
 #include "Movable.h"
+#include "GameSprite.h"
 #include "IEResources.h"
 
 #include <godot_cpp/classes/image_texture.hpp>
@@ -29,6 +30,10 @@ public:
 	~IEActor() override;
 	// Loads a CRE (GemRB CREImporter + Actor::SetAnimationID); false if it cannot be shown.
 	bool load_creature(const Ref<IEResources>& res, const String& cre_resref);
+	bool LoadCreData(const Ref<IEResources>& res, std::unique_ptr<ie::CreData> data);
+	bool HasCreature() const { return cre != nullptr; }
+	// GemRB Actor::appearance: the hours (bits 0-23) the creature is on the map
+	uint32_t appearance = 0xffffff;
 	// Builds an animation directly from an animation id and the 7 color stats.
 	bool set_animation(const Ref<IEResources>& res, int anim_id, const PackedInt32Array& colors, int armour);
 	void set_stance(int stance);
@@ -52,30 +57,30 @@ public:
 	String get_animation_info() const;
 	Dictionary get_stats() const;
 	Rect2 get_anim_area() const;
-	Ref<Image> get_part_palette(int part) const; // debugging
 	// GemRB Interface::IsFreezed: game animations stop while paused.
 	static void set_game_paused(bool p) { ie::Animation::SetFreezed(p); }
 	static bool is_game_paused() { return ie::Animation::IsFreezed(); }
 
 	static void release_shared();
 	void _process(double delta) override;
+
+	// Drawing driven by the area (GemRB Map::DrawMap): Advance is UpdateDrawingState,
+	// then the area sets the wall stencil and light before Redraw.
+	void SetAreaDriven(bool on) { set_process(!on); }
+	void Advance();
+	void Redraw();
+	ie::Region DrawingRegion() const; // GemRB Actor::UpdateDrawingRegion (map pixels)
+	StencilTexture& WallStencil() { return wallStencil; }
+	void SetDrawTint(const Color& c) { drawTint = c; }
+	bool is_behind_wall() const { return wallStencil.channel != ie::StencilChannel::None; }
+	bool IsBird() const { return mover.Modified[IE_DONOTJUMP] & DNJ_BIRD; }
 	void _notification(int what);
 
 protected:
 	static void _bind_methods();
 
 private:
-	struct PartDraw {
-		RID item;
-		Ref<ShaderMaterial> material;
-		Ref<ImageTexture> palTex;
-		const ie::Palette* palSrc = nullptr;
-		uint32_t palVersion = ~0u;
-		uint8_t key = 0;
-	};
-	void Advance();
-	void Redraw();
-	PartDraw& Part(size_t i);
+	GameSprite& Part(size_t i);
 	void FreeParts();
 
 	Ref<IEResources> res;
@@ -88,7 +93,9 @@ private:
 	Color tint = Color(1, 1, 1, 1);
 	// GemRB Actor::currentStance: the parts to draw this frame, in z order
 	std::vector<std::pair<std::shared_ptr<ie::Animation>, std::shared_ptr<ie::Palette>>> current, currentShadow;
-	std::vector<PartDraw> parts;
+	std::vector<std::unique_ptr<GameSprite>> parts;
+	StencilTexture wallStencil;
+	Color drawTint = Color(1, 1, 1, 1); // GemRB: lighting and global tint, set by the area
 };
 
 } // namespace godot

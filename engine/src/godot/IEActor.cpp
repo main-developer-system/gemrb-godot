@@ -14,107 +14,23 @@
 using namespace godot;
 
 namespace {
-// GemRB BlitGameSpriteWithPalette with COLOR_MOD/ALPHA_MOD: palette lookup, color key
-// discarded, then the tint multiplies (modulate carries the tint).
-const char* kActorShader = R"(
-shader_type canvas_item;
-render_mode unshaded;
-uniform sampler2D pal : filter_nearest;
-uniform int key = 0;
-varying vec4 tint; // the modulate; fragment COLOR already holds texture * modulate
-void vertex() { tint = COLOR; }
-void fragment() {
-	int i = int(texture(TEXTURE, UV).r * 255.0 + 0.5);
-	if (i == key) discard;
-	vec4 c = texelFetch(pal, ivec2(i, 0), 0);
-	COLOR = c * tint;
-}
-)";
-
-Ref<Shader>* gShader = nullptr;
-Ref<Shader>& SharedShader()
-{
-	if (!gShader) gShader = new Ref<Shader>();
-	Ref<Shader>& s = *gShader;
-	if (s.is_null()) {
-		s.instantiate();
-		s->set_code(kActorShader);
-	}
-	return s;
-}
-
-// Frame textures shared by every actor: key = (factory, frame). The factory is kept
-// alive with its textures.
-struct FrameKey {
-	const ie::AnimationFactory* f;
-	uint16_t frame;
-	bool operator<(const FrameKey& o) const { return f < o.f || (f == o.f && frame < o.frame); }
-};
-std::map<FrameKey, Ref<ImageTexture>>* gFrames = nullptr;
-std::map<FrameKey, Ref<ImageTexture>>& FrameCache()
-{
-	if (!gFrames) gFrames = new std::map<FrameKey, Ref<ImageTexture>>();
-	return *gFrames;
-}
-Ref<ImageTexture> FrameTexture(const ie::Sprite& s)
-{
-	auto& cache = FrameCache();
-	FrameKey k { s.factory, s.frame };
-	auto it = cache.find(k);
-	if (it != cache.end()) return it->second;
-	const ie::Image& img = s.factory->FrameImage(s.frame);
-	Ref<ImageTexture> tex;
-	if (img.width > 0 && img.height > 0 && img.paletted) {
-		PackedByteArray px;
-		px.resize(int64_t(img.pixels.size()));
-		memcpy(px.ptrw(), img.pixels.data(), img.pixels.size());
-		tex = ImageTexture::create_from_image(Image::create_from_data(img.width, img.height, false, Image::FORMAT_R8, px));
-	}
-	cache[k] = tex;
-	return tex;
-}
-
 std::string Std(const String& s) { return std::string(s.utf8().get_data()); }
 } // namespace
 
 IEActor::~IEActor() { FreeParts(); }
 
 // Godot resources must go before the engine shuts down, not at static destruction.
-void IEActor::release_shared()
-{
-	delete gFrames;
-	gFrames = nullptr;
-	delete gShader;
-	gShader = nullptr;
-}
+void IEActor::release_shared() { GameSprite::ReleaseShared(); }
 
-void IEActor::FreeParts()
-{
-	RenderingServer* rs = RenderingServer::get_singleton();
-	if (!rs) return;
-	for (auto& p : parts) {
-		if (p.item.is_valid()) rs->free_rid(p.item);
-	}
-	parts.clear();
-}
+void IEActor::FreeParts() { parts.clear(); }
 
-IEActor::PartDraw& IEActor::Part(size_t i)
+GameSprite& IEActor::Part(size_t i)
 {
-	RenderingServer* rs = RenderingServer::get_singleton();
 	while (parts.size() <= i) {
-		PartDraw p;
-		p.item = rs->canvas_item_create();
-		rs->canvas_item_set_parent(p.item, get_canvas_item());
-		p.material.instantiate();
-		p.material->set_shader(SharedShader());
-		rs->canvas_item_set_material(p.item, p.material->get_rid());
-		rs->canvas_item_set_default_texture_filter(p.item, RenderingServer::CANVAS_ITEM_TEXTURE_FILTER_NEAREST);
-		Ref<Image> img = Image::create_empty(256, 1, false, Image::FORMAT_RGBA8);
-		p.palTex = ImageTexture::create_from_image(img);
-		p.material->set_shader_parameter("pal", p.palTex);
-		parts.push_back(p);
+		parts.push_back(std::make_unique<GameSprite>());
+		parts.back()->Create(get_canvas_item());
 	}
-	return parts[i];
+	return *parts[i];
 }
 
 bool IEActor::load_creature(const Ref<IEResources>& r, const String& cre_resref)
@@ -125,6 +41,12 @@ bool IEActor::load_creature(const Ref<IEResources>& r, const String& cre_resref)
 	auto data = std::make_unique<ie::CreData>();
 	ie::CreFile f;
 	if (!f.Open(*s, *r->game_data(), *data)) return false;
+	return LoadCreData(r, std::move(data));
+}
+
+bool IEActor::LoadCreData(const Ref<IEResources>& r, std::unique_ptr<ie::CreData> data)
+{
+	if (!data || r.is_null() || !r->game_data()) return false;
 	cre = std::move(data);
 	name = String();
 	if (const ie::TlkFile* tlk = r->strings()) {
@@ -280,50 +202,42 @@ void IEActor::Advance()
 	}
 }
 
+ie::Region IEActor::DrawingRegion() const
+{
+	const ie::Point& pos = mover.Pos;
+	ie::Region box(pos, ie::Size());
+	auto expand = [&](const auto& list) {
+		for (const auto& part : list) {
+			auto frame = part.first->CurrentFrame();
+			if (!frame) continue;
+			ie::Region r = frame->Frame;
+			r.x = pos.x - r.x;
+			r.y = pos.y - r.y;
+			box.ExpandToRegion(r);
+		}
+	};
+	expand(current);
+	expand(currentShadow);
+	return box;
+}
+
 // GemRB Actor::Draw -> DrawActorSprite (shadow first, then the actor)
 void IEActor::Redraw()
 {
-	RenderingServer* rs = RenderingServer::get_singleton();
-	for (auto& p : parts) rs->canvas_item_clear(p.item);
+	for (auto& p : parts) p->Clear();
 	size_t slot = 0;
 	bool translucent = gd && gd->GetVar("Translucent Shadows", 0) != 0;
-	Color mod = tint;
+	// DrawActorSprite: without lockPalette, COLOR_MOD (and ALPHA_MOD) apply the tint
+	Color mod = (anims && anims->lockPalette) ? Color(1, 1, 1, 1) : drawTint * tint;
+	if (mod.a <= 0.0f) return;
 	auto drawList = [&](auto& list) {
 		for (auto& [anim, palette] : list) {
 			auto frame = anim->CurrentFrame();
 			if (!frame) continue;
-			Ref<ImageTexture> tex = FrameTexture(*frame);
-			if (tex.is_null()) continue;
-			PartDraw& p = Part(slot++);
-			std::shared_ptr<const ie::Palette> pal = palette;
+			GameSprite& p = Part(slot++);
 			if (palette) palette->TranslucentShadowColor(translucent);
-			else pal = frame->GetPalette();
-			if (pal && (pal.get() != p.palSrc || pal->version != p.palVersion)) {
-				PackedByteArray bytes;
-				bytes.resize(256 * 4);
-				uint8_t* w = bytes.ptrw();
-				for (int i = 0; i < 256; ++i) {
-					const ie::Color& c = pal->colors[i];
-					w[i * 4] = c.r;
-					w[i * 4 + 1] = c.g;
-					w[i * 4 + 2] = c.b;
-					// BAM palettes already map a stored alpha of 0 to 255 (BAMImporter);
-					// paperdoll palettes leave entries 0, 2 and 3 fully transparent.
-					w[i * 4 + 3] = c.a;
-				}
-				p.palTex->update(Image::create_from_data(256, 1, false, Image::FORMAT_RGBA8, bytes));
-				p.palSrc = pal.get();
-				p.palVersion = pal->version;
-			}
-			if (p.key != frame->factory->ColorKey()) {
-				p.key = frame->factory->ColorKey();
-				p.material->set_shader_parameter("key", int(p.key));
-			}
-			const ie::Region& fr = frame->Frame;
-			bool mirror = frame->renderFlags & uint32_t(ie::BlitFlags::MIRRORX);
-			Rect2 r(Vector2(-fr.x, -fr.y), Vector2(fr.w, fr.h));
-			if (mirror) r = Rect2(Vector2(-fr.x + fr.w, -fr.y), Vector2(-fr.w, fr.h));
-			rs->canvas_item_add_texture_rect(p.item, r, tex->get_rid(), false, mod);
+			p.SetStencil(&wallStencil);
+			p.Draw(*frame, palette, Vector2(), mod);
 		}
 	};
 	drawList(currentShadow);
@@ -339,19 +253,12 @@ void IEActor::_process(double)
 void IEActor::_notification(int what)
 {
 	if (what == NOTIFICATION_EXIT_TREE) {
-		for (auto& p : parts) RenderingServer::get_singleton()->canvas_item_clear(p.item);
+		for (auto& p : parts) p->Clear();
 	}
-}
-
-Ref<Image> IEActor::get_part_palette(int i) const
-{
-	if (i < 0 || size_t(i) >= parts.size()) return Ref<Image>();
-	return parts[i].palTex->get_image();
 }
 
 void IEActor::_bind_methods()
 {
-	ClassDB::bind_method(D_METHOD("get_part_palette", "part"), &IEActor::get_part_palette);
 	ClassDB::bind_method(D_METHOD("load_creature", "res", "cre_resref"), &IEActor::load_creature);
 	ClassDB::bind_method(D_METHOD("set_animation", "res", "anim_id", "colors", "armour"), &IEActor::set_animation);
 	ClassDB::bind_method(D_METHOD("set_stance", "stance"), &IEActor::set_stance);
@@ -374,6 +281,7 @@ void IEActor::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_path_points"), &IEActor::get_path_points);
 	ClassDB::bind_method(D_METHOD("get_circle_size"), &IEActor::get_circle_size);
 	ClassDB::bind_method(D_METHOD("get_speed"), &IEActor::get_speed);
+	ClassDB::bind_method(D_METHOD("is_behind_wall"), &IEActor::is_behind_wall);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "stance"), "set_stance", "get_stance");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "orientation"), "set_orientation", "get_orientation");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "tint"), "set_tint", "get_tint");

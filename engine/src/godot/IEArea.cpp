@@ -184,6 +184,7 @@ bool IEArea::load_area(const Ref<IEResources>& res, const String& wed_resref, bo
 	doors = wed.Doors();
 	polygons = wed.Polygons();
 	wallCount = wed.WallPolygonCount();
+	walls = ie::AreaWalls(polygons, wed.WallGroups(), ie::Size(width * 64, height * 64));
 
 	// Upload textures.
 	int atlasRows = int((atlasTiles + kAtlasCols - 1) / kAtlasCols);
@@ -223,6 +224,7 @@ bool IEArea::load_area(const Ref<IEResources>& res, const String& wed_resref, bo
 	UploadCells();
 
 	// GemRB AREImporter: the search/height/light maps; actors draw y-sorted above the tiles
+	ClearAreObjects();
 	DetachActors();
 	nav.reset();
 	if (auto props = ie::MakeTileProps(*res->game_data(), wedRef, ie::Size(width * 64, height * 64), true)) {
@@ -230,8 +232,7 @@ bool IEArea::load_area(const Ref<IEResources>& res, const String& wed_resref, bo
 		lastGameUpdate = Time::get_singleton()->get_ticks_msec();
 	}
 	set_y_sort_enabled(true);
-
-	queue_redraw();
+	DrawWallDebug();
 	set_process(true);
 	return true;
 }
@@ -246,13 +247,14 @@ void IEArea::DetachActors()
 	actorIds.clear();
 }
 
-bool IEArea::add_actor(Node* node, const Vector2i& pos)
+bool IEArea::add_actor(Node* node, const Vector2i& pos, bool adjust)
 {
 	auto* actor = Object::cast_to<IEActor>(node);
 	if (!actor || !nav) return false;
 	ie::Point p(pos.x, pos.y);
-	// GemRB Map::AddActor / MoveTo: settle on the nearest free spot
-	if (!(nav->GetBlockedInRadius(p, unsigned(actor->get_circle_size())) & ie::PathMapFlags::PASSABLE)) {
+	// GemRB Map::AddActor / MoveTo: settle on the nearest free spot (the ARE loader
+	// places its creatures exactly where the file says)
+	if (adjust && !(nav->GetBlockedInRadius(p, unsigned(actor->get_circle_size())) & ie::PathMapFlags::PASSABLE)) {
 		nav->AdjustPositionNavmap(p);
 	}
 	nav->AddActor(&actor->Mover(), p);
@@ -262,6 +264,7 @@ bool IEArea::add_actor(Node* node, const Vector2i& pos)
 		add_child(actor);
 	}
 	actor->SyncPosition();
+	actor->SetAreaDriven(true);
 	return true;
 }
 
@@ -270,6 +273,7 @@ void IEArea::remove_actor(Node* node)
 	auto* actor = Object::cast_to<IEActor>(node);
 	if (!actor || !nav) return;
 	nav->RemoveActor(&actor->Mover());
+	actor->SetAreaDriven(false);
 	actorIds.erase(std::remove(actorIds.begin(), actorIds.end(), ObjectID(actor->get_instance_id())), actorIds.end());
 }
 
@@ -281,6 +285,12 @@ int IEArea::get_search_flags(const Vector2i& pos) const
 int IEArea::get_material(const Vector2i& pos) const
 {
 	return nav ? int(nav->tileProps.QueryMaterial(ie::SearchmapPoint(ie::Point(pos.x, pos.y)))) : 0;
+}
+
+Color IEArea::get_lighting(const Vector2i& pos) const
+{
+	ie::Color c = GetLighting(ie::Point(pos.x, pos.y));
+	return Color(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, c.a / 255.0f);
 }
 
 void IEArea::WriteCell(int i)
@@ -324,13 +334,19 @@ void IEArea::_process(double)
 	if (nav) {
 		static const uint64_t oneTick = 1000 / 15;
 		if (now - lastGameUpdate >= oneTick) {
-			if (!paused) nav->Tick();
+			if (!paused) {
+				nav->Tick();
+				++gameTime; // GemRB Game::AdvanceTime(1) once per game update
+			}
 			lastGameUpdate = now;
 			for (ObjectID id : actorIds) {
 				if (auto* a = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) a->SyncPosition();
 			}
 		}
 	}
+
+	DrawAnimations();
+	DrawActors();
 
 	std::vector<bool> changed(clocks.size(), false);
 	bool any = false;
@@ -348,20 +364,33 @@ void IEArea::_process(double)
 	UploadCells();
 }
 
-void IEArea::_draw()
+void IEArea::_draw() {}
+
+// Debug view of WED wall polygons (GemRB debug flag DEBUG_SHOW_WALLS draws these), on
+// their own canvas item above everything else in the area.
+void IEArea::DrawWallDebug()
 {
+	RenderingServer* rs = RenderingServer::get_singleton();
+	if (!debugItem.is_valid()) {
+		debugItem = rs->canvas_item_create();
+		rs->canvas_item_set_parent(debugItem, get_canvas_item());
+		rs->canvas_item_set_z_index(debugItem, 1);
+	}
+	rs->canvas_item_clear(debugItem);
 	if (cells.empty() || !showWalls) return;
-	// Debug view of WED wall polygons (GemRB debug flag DEBUG_SHOW_WALLS draws these).
 	for (size_t i = 0; i < polygons.size(); ++i) {
 		const auto& wp = polygons[i];
 		if (!wp) continue;
 		PackedVector2Array pts;
-		for (const auto& v : wp->points) pts.push_back(Vector2(v.x, v.y));
+		for (const auto& v : wp->vertices) pts.push_back(Vector2(v.x, v.y));
 		pts.push_back(pts[0]);
 		// door polygons come after the wall polygons in the table
-		Color col = i >= wallCount ? Color(1, 0.4, 0.1) : (wp->flags & ie::WF_DITHER ? Color(0.6, 0.6, 1.0) : Color(0.2, 0.9, 1.0));
-		draw_polyline(pts, col, 2.0);
-		if (wp->hasBaseline) draw_line(Vector2(wp->base0.x, wp->base0.y), Vector2(wp->base1.x, wp->base1.y), Color(1, 1, 0), 2.0);
+		Color col = i >= wallCount ? Color(1, 0.4, 0.1) : (wp->wallFlag & WF_DITHER ? Color(0.6, 0.6, 1.0) : Color(0.2, 0.9, 1.0));
+		if (wp->wallFlag & WF_DISABLED) col = Color(0.5, 0.5, 0.5);
+		rs->canvas_item_add_polyline(debugItem, pts, PackedColorArray({ col }), 2.0);
+		if (wp->wallFlag & WF_BASELINE) {
+			rs->canvas_item_add_line(debugItem, Vector2(wp->base0.x, wp->base0.y), Vector2(wp->base1.x, wp->base1.y), Color(1, 1, 0), 2.0);
+		}
 	}
 }
 
@@ -399,7 +428,7 @@ void IEArea::set_tint(const Color& c)
 void IEArea::set_show_walls(bool show)
 {
 	showWalls = show;
-	queue_redraw();
+	DrawWallDebug();
 }
 
 void IEArea::_bind_methods()
@@ -414,10 +443,19 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("set_tint", "color"), &IEArea::set_tint);
 	ClassDB::bind_method(D_METHOD("set_show_walls", "show"), &IEArea::set_show_walls);
 	ClassDB::bind_method(D_METHOD("get_show_walls"), &IEArea::get_show_walls);
-	ClassDB::bind_method(D_METHOD("add_actor", "actor", "pos"), &IEArea::add_actor);
+	ClassDB::bind_method(D_METHOD("add_actor", "actor", "pos", "adjust"), &IEArea::add_actor, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("load_are", "resources", "are_resref"), &IEArea::load_are);
+	ClassDB::bind_method(D_METHOD("get_are_name"), &IEArea::get_are_name);
+	ClassDB::bind_method(D_METHOD("get_area_actors"), &IEArea::get_area_actors);
+	ClassDB::bind_method(D_METHOD("get_are_info"), &IEArea::get_are_info);
+	ClassDB::bind_method(D_METHOD("set_game_time", "ticks"), &IEArea::set_game_time);
+	ClassDB::bind_method(D_METHOD("get_game_time"), &IEArea::get_game_time);
+	ClassDB::bind_method(D_METHOD("set_hour", "hour"), &IEArea::set_hour);
+	ClassDB::bind_method(D_METHOD("get_hour"), &IEArea::get_hour);
 	ClassDB::bind_method(D_METHOD("remove_actor", "actor"), &IEArea::remove_actor);
 	ClassDB::bind_method(D_METHOD("get_search_flags", "pos"), &IEArea::get_search_flags);
 	ClassDB::bind_method(D_METHOD("get_material", "pos"), &IEArea::get_material);
+	ClassDB::bind_method(D_METHOD("get_lighting", "pos"), &IEArea::get_lighting);
 	ClassDB::bind_method(D_METHOD("get_game_ticks"), &IEArea::get_game_ticks);
 	ClassDB::bind_method(D_METHOD("has_navigation"), &IEArea::has_navigation);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
@@ -426,6 +464,277 @@ void IEArea::_bind_methods()
 
 IEArea::~IEArea()
 {
+	ClearAreObjects();
 	DetachActors();
 	if (tileItem.is_valid()) RenderingServer::get_singleton()->free_rid(tileItem);
+	if (debugItem.is_valid()) RenderingServer::get_singleton()->free_rid(debugItem);
+}
+
+// ---- ARE objects ----
+
+void IEArea::ClearAreObjects()
+{
+	RenderingServer* rs = RenderingServer::get_singleton();
+	for (auto& a : anims) {
+		a->sprites.clear();
+		if (a->group.is_valid() && rs) rs->free_rid(a->group);
+	}
+	anims.clear();
+	for (ObjectID id : areActors) {
+		if (auto* a = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) {
+			remove_actor(a);
+			a->queue_free();
+		}
+	}
+	areActors.clear();
+	are.reset();
+	areName = String();
+}
+
+bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
+{
+	const ie::ResourceManager* rm = res.is_valid() ? res->manager() : nullptr;
+	if (!rm || !res->game_data()) return false;
+	ie::GameData& gd = *res->game_data();
+	const ie::ResRef areRef(std::string(are_resref.utf8().get_data()));
+	auto data = std::make_unique<ie::AreData>();
+	if (!ie::AreFile().Open(rm->Get(areRef, ie::RES_ARE), gd, *data)) return false;
+	// GemRB: the tile map (BG1 has no layered water; the ini feature decides)
+	const bool layered = !gd.HasFeature("HasNoLayeredWaterTiles");
+	if (!load_area(res, String(data->wed.Str().c_str()), layered)) return false;
+	resources = res;
+	are = std::move(data);
+	areName = are_resref.to_lower();
+
+	// GetActor: creatures stand exactly where the area puts them
+	for (auto& ac : are->actors) {
+		if (!ac.cre) continue;
+		IEActor* actor = memnew(IEActor);
+		// a creature whose animation is missing still exists (GemRB keeps it; it is
+		// just not drawn), so only a failed CRE drops it
+		actor->LoadCreData(res, std::move(ac.cre));
+		if (!actor->HasCreature()) {
+			memdelete(actor);
+			continue;
+		}
+		// AF_NAME_OVERRIDE copies the area's name into the script name
+		if (ac.flags & AF_NAME_OVERRIDE) actor->Mover().scriptName = ie::ieVariable(ac.name);
+		actor->appearance = ac.schedule;
+		actor->Mover().Destination = ac.destination;
+		actor->set_orientation(int(ie::ClampToOrientation(int(ac.orientation))));
+		if (!add_actor(actor, Vector2i(ac.pos.x, ac.pos.y), false)) {
+			memdelete(actor);
+			continue;
+		}
+		areActors.push_back(ObjectID(actor->get_instance_id()));
+	}
+
+	// GetAreaAnimation + Map::AddAnimation (kept in height order)
+	for (const auto& def : are->animations) {
+		auto a = std::make_unique<AreaAnim>();
+		a->def = def;
+		a->flags = def.flags;
+		InitAnimation(*a);
+		if (a->cycles.empty()) continue;
+		auto it = anims.begin();
+		while (it != anims.end() && (*it)->GetHeight() < a->GetHeight()) ++it;
+		anims.insert(it, std::move(a));
+	}
+
+	// doors: GetMap ends with SetDoorOpen(IsOpen()) on every door
+	for (const auto& d : are->doors) {
+		set_door_open(String(d.shortName.Str().c_str()), (d.flags & DOOR_OPEN) != 0);
+	}
+	return true;
+}
+
+// GemRB AreaAnimation::InitAnimation (and the random start of GetAreaAnimation)
+void IEArea::InitAnimation(AreaAnim& a)
+{
+	ie::GameData& gd = *resources->game_data();
+	auto af = gd.GetFactory(a.def.bam);
+	if (!af) {
+		ie::Log(ie::LogLevel::Error, "Map", "Cannot load animation: " + a.def.bam.Str());
+		return;
+	}
+	const auto animCount = af->GetCycleCount();
+	if (!animCount) {
+		ie::Log(ie::LogLevel::Error, "Map", "Will not load empty animation: " + a.def.bam.Str());
+		return;
+	}
+	uint16_t frame = a.def.frame;
+	if (a.def.startFrameRange && (a.flags & ie::A_ANI_RANDOM_START)) {
+		frame = ie::RAND<uint16_t>(0, uint16_t(a.def.startFrameRange - 1));
+	}
+	auto piece = [&](uint16_t cycle) -> std::shared_ptr<ie::Animation> {
+		auto anim = af->GetCycle(cycle);
+		if (!anim) anim = af->GetCycle(0);
+		if (!anim) return nullptr;
+		anim->gameAnimation = true;
+		anim->SetFrame(frame); // sanity check it first
+		anim->flags = uint8_t(a.flags & ~uint32_t(ie::Animation::AnimMask));
+		anim->pos = a.def.pos;
+		if (a.flags & ie::A_ANI_MIRROR) anim->MirrorAnimation(ie::BlitFlags::MIRRORX);
+		return anim;
+	};
+	if (a.flags & ie::A_ANI_ALLCYCLES) {
+		for (uint16_t i = 0; i < animCount; ++i) {
+			if (auto p = piece(i)) a.cycles.push_back(std::move(p));
+		}
+	} else if (auto p = piece(a.def.sequence)) {
+		a.cycles.push_back(std::move(p));
+	}
+	if (a.flags & ie::A_ANI_PALETTE) a.palette = gd.GetPalette(a.def.palette);
+
+	RenderingServer* rs = RenderingServer::get_singleton();
+	a.group = rs->canvas_item_create();
+	rs->canvas_item_set_parent(a.group, get_canvas_item());
+	// sorts with the creatures by Pos.y + height (GemRB SelectObject)
+	rs->canvas_item_set_transform(a.group, Transform2D(0, Vector2(a.def.pos.x, a.def.pos.y + a.GetHeight())));
+	for (size_t i = 0; i < a.cycles.size(); ++i) {
+		a.sprites.push_back(std::make_unique<GameSprite>());
+		a.sprites.back()->Create(a.group, (a.flags & ie::A_ANI_BLEND) != 0);
+	}
+}
+
+ie::Region IEArea::AreaAnim::DrawingRegion() const
+{
+	ie::Region r(def.pos, ie::Size());
+	for (const auto& anim : cycles) {
+		ie::Region animRgn = anim->animArea;
+		animRgn.x += def.pos.x;
+		animRgn.y += def.pos.y;
+		r.ExpandToRegion(animRgn);
+	}
+	return r;
+}
+
+const ie::Color* IEArea::GlobalTint() const
+{
+	if (!are) return nullptr;
+	return ie::GlobalTint(are->areaType, are->areaFlags, gameTime);
+}
+
+// GemRB Map::GetLighting
+ie::Color IEArea::GetLighting(const ie::Point& p) const
+{
+	if (!nav) return ie::Color(255, 255, 255, 255);
+	return nav->tileProps.QueryLighting(ie::SearchmapPoint(p));
+}
+
+static Color ToGodot(const ie::Color& c) { return Color(c.r / 255.0f, c.g / 255.0f, c.b / 255.0f, c.a / 255.0f); }
+
+// GemRB Map::DrawMap, the area animation half (GetNextAreaAnimation, DrawAreaAnimation)
+void IEArea::DrawAnimations()
+{
+	const ie::Color* globalTint = GlobalTint();
+	RenderingServer* rs = RenderingServer::get_singleton();
+	const AreaAnim* master = nullptr; // the first Sync animation, for syncing purposes
+	for (auto& ap : anims) {
+		AreaAnim& a = *ap;
+		const bool visible = (a.flags & ie::A_ANI_ACTIVE) && ie::GameTime::Schedule(a.def.appearance, gameTime);
+		// TODO(fog of war): GemRB also skips animations nobody has explored yet
+		rs->canvas_item_set_visible(a.group, visible);
+		if (!visible) continue;
+
+		// SetDrawingStencilForAreaAnimation: the walls in front of Pos + height
+		ie::Point p = a.def.pos;
+		p.y += a.def.height;
+		const bool behind = walls.UpdateStencil(a.stencil.stencil, a.DrawingRegion(), p);
+		a.stencil.channel = (behind && !(a.flags & ie::A_ANI_NO_WALL)) ? ie::StencilChannel::Green : ie::StencilChannel::None;
+		a.stencil.dither = false;
+		if (a.stencil.channel != ie::StencilChannel::None) a.stencil.Upload();
+
+		// COLOR_MOD | BLENDED; lighting only with the (misnamed) NoShadow flag
+		ie::Color tint(255, 255, 255, 255);
+		if (a.flags & ie::A_ANI_NO_SHADOW) tint = GetLighting(a.def.pos);
+		bool colorMod = true;
+		ie::ApplyGlobalTint(globalTint, tint, colorMod);
+		// AreaAnimation::Draw: transparency becomes ALPHA_MOD
+		tint.a = a.def.transparency ? uint8_t(255 - a.def.transparency) : 255;
+		const Color mod = ToGodot(tint);
+		const Vector2 offset(0, -a.GetHeight());
+		for (size_t i = a.cycles.size(); i-- > 0;) { // drawn last cycle first
+			GameSprite& s = *a.sprites[a.cycles.size() - 1 - i];
+			s.Clear();
+			auto frame = a.cycles[i]->CurrentFrame();
+			if (!frame) continue;
+			s.SetStencil(&a.stencil);
+			s.Draw(*frame, a.palette, offset, mod);
+		}
+
+		// AreaAnimation::Update
+		auto& first = *a.cycles[0];
+		if (master && (first.flags & ie::Animation::Sync)) {
+			first.GetSyncedNextFrame(*master->cycles[0]);
+		} else {
+			first.NextFrame();
+		}
+		for (size_t i = 1; i < a.cycles.size(); ++i) {
+			if (a.cycles[i]->flags & ie::Animation::Sync) a.cycles[i]->GetSyncedNextFrame(first);
+			else a.cycles[i]->NextFrame();
+		}
+		if (!master && (a.flags & ie::A_ANI_SYNC)) master = &a;
+	}
+}
+
+// GemRB Map::DrawMap, the actor half: UpdateDrawingState, the wall stencil
+// (SetDrawingStencilForScriptable), the light and global tint, then Draw.
+void IEArea::DrawActors()
+{
+	const ie::Color* globalTint = GlobalTint();
+	for (ObjectID id : actorIds) {
+		auto* actor = Object::cast_to<IEActor>(ObjectDB::get_instance(id));
+		if (!actor) continue;
+		// SetPriority: creatures out of their schedule are neither drawn nor run
+		const bool scheduled = ie::GameTime::Schedule(actor->appearance, gameTime);
+		actor->set_visible(scheduled);
+		if (!scheduled) continue;
+		actor->Advance();
+		StencilTexture& st = actor->WallStencil();
+		st.channel = ie::StencilChannel::None;
+		if (!actor->IsBird()) { // birds are never occluded
+			const ie::Point& pos = actor->Mover().Pos;
+			if (walls.UpdateStencil(st.stencil, actor->DrawingRegion(), pos)) {
+				// STENCIL_DITHER with the red channel (GemRB's default; selected or
+				// hovered creatures use alpha, which dithers the same pixels)
+				st.channel = ie::StencilChannel::Red;
+				st.dither = true;
+				st.Upload();
+			}
+		}
+		ie::Color tint = GetLighting(actor->Mover().Pos);
+		bool colorMod = false; // the actor's flags have no COLOR_MOD yet
+		ie::ApplyGlobalTint(globalTint, tint, colorMod);
+		tint.a = 255; // TODO(stage 9): 255 - IE_TRANSLUCENT, invisibility, blur
+		actor->SetDrawTint(ToGodot(tint));
+		actor->Redraw();
+	}
+}
+
+Array IEArea::get_area_actors() const
+{
+	Array out;
+	for (ObjectID id : areActors) {
+		if (Object* o = ObjectDB::get_instance(id)) out.push_back(o);
+	}
+	return out;
+}
+
+Dictionary IEArea::get_are_info() const
+{
+	Dictionary d;
+	if (!are) return d;
+	d["wed"] = String(are->wed.Str().c_str());
+	d["area_type"] = int(are->areaType);
+	d["area_flags"] = int(are->areaFlags);
+	d["actors"] = int(areActors.size());
+	d["animations"] = int(anims.size());
+	d["doors"] = int(are->doors.size());
+	d["containers"] = int(are->containers.size());
+	d["regions"] = int(are->regions.size());
+	d["ambients"] = int(are->ambients.size());
+	d["spawns"] = int(are->spawns.size());
+	d["entrances"] = int(are->entrances.size());
+	return d;
 }

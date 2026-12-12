@@ -8,7 +8,11 @@
 // frame-advance algorithm and only touch the small cell texture.
 #pragma once
 
+#include "AreFile.h"
 #include "AreaNav.h"
+#include "AreaWalls.h"
+#include "GameSprite.h"
+#include "GameTime.h"
 #include "IEResources.h"
 #include "WedFile.h"
 
@@ -29,6 +33,17 @@ class IEArea : public Node2D {
 public:
 	~IEArea() override;
 	bool load_area(const Ref<IEResources>& res, const String& wed_resref, bool layered_water);
+	// GemRB AREImporter::GetMap: the WED, then the area's creatures, animations, doors
+	// and the rest of its objects. Returns false if the ARE or its WED is missing.
+	bool load_are(const Ref<IEResources>& res, const String& are_resref);
+	String get_are_name() const { return areName; }
+	Array get_area_actors() const; // the IEActors the ARE placed
+	Dictionary get_are_info() const; // counts and header values, for tools
+	// game time in ticks (GemRB Game::GameTime): schedules and the day/night tint read it
+	void set_game_time(int ticks) { gameTime = unsigned(ticks); }
+	int get_game_time() const { return int(gameTime); }
+	void set_hour(int hour) { gameTime = unsigned(((hour % 24) + 24) % 24) * ie::GameTime::hour_size + ie::GameTime::hour_size / 2; }
+	int get_hour() const { return ie::GameTime::GetHour(gameTime); }
 	Vector2i get_area_size() const { return Vector2i(width * 64, height * 64); }
 	int get_tile_count() const { return int(atlasTiles); }
 	PackedStringArray get_door_names() const;
@@ -41,10 +56,11 @@ public:
 
 	// GemRB Map actors and movement: add_actor places a creature on the search map;
 	// the area then runs game ticks (15 a second, GemRB's default) that move it.
-	bool add_actor(Node* actor, const Vector2i& pos);
+	bool add_actor(Node* actor, const Vector2i& pos, bool adjust = true);
 	void remove_actor(Node* actor);
 	int get_search_flags(const Vector2i& pos) const; // PathMapFlags at a navmap point
 	int get_material(const Vector2i& pos) const;     // searchmap material 0-15
+	Color get_lighting(const Vector2i& pos) const;   // GemRB Map::GetLighting
 	int get_game_ticks() const { return nav ? int(nav->gameTicks) : 0; }
 	bool has_navigation() const { return bool(nav); }
 
@@ -73,6 +89,26 @@ private:
 		int clock = -1;
 	};
 
+	// GemRB AreaAnimation: the cycles it shows, drawn as one y-sorted group
+	struct AreaAnim {
+		ie::AreAnimation def;
+		uint32_t flags = 0; // AreaAnimation::flags (StaticSequence and friends change it)
+		std::vector<std::shared_ptr<ie::Animation>> cycles;
+		std::shared_ptr<const ie::Palette> palette;
+		RID group;
+		std::vector<std::unique_ptr<GameSprite>> sprites;
+		StencilTexture stencil;
+		int GetHeight() const { return (flags & ie::A_ANI_BACKGROUND) ? -9999 : def.height; }
+		ie::Region DrawingRegion() const;
+	};
+	void InitAnimation(AreaAnim& a);
+	void DrawAnimations();
+	void DrawActors();
+	void ClearAreObjects();
+	void DrawWallDebug();
+	const ie::Color* GlobalTint() const;
+	ie::Color GetLighting(const ie::Point& p) const;
+
 	int ClockFor(uint32_t count, float fps);
 	void WriteCell(int i);
 	void UploadCells();
@@ -89,9 +125,16 @@ private:
 	Ref<Image> cellImage;
 	Ref<ImageTexture> cellTex, atlasTex, paletteTex;
 	Ref<ShaderMaterial> material;
-	RID tileItem;
+	RID tileItem, debugItem;
 	bool paused = false, showWalls = false, dirty = false;
 	std::unique_ptr<ie::AreaNav> nav;
+	ie::AreaWalls walls;
+	std::unique_ptr<ie::AreData> are;
+	String areName;
+	std::vector<std::unique_ptr<AreaAnim>> anims;
+	std::vector<ObjectID> areActors;
+	unsigned gameTime = 0;
+	Ref<IEResources> resources;
 	std::vector<ObjectID> actorIds;
 	uint64_t lastGameUpdate = 0;
 	void DetachActors();

@@ -50,3 +50,5 @@ target_link_libraries(cre_tests PRIVATE iecore)
 
 add_executable(path_tests tests/path_tests.cpp)
 target_link_libraries(path_tests PRIVATE iecore)
+add_executable(are_tests tests/are_tests.cpp)
+target_link_libraries(are_tests PRIVATE iecore)
