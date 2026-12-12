@@ -8,6 +8,7 @@
 #include "Animation.h"
 #include "GameData.h"
 #include "Orientation.h"
+#include "ie_types.h"
 
 #include <array>
 #include <memory>
@@ -143,8 +144,6 @@ struct AvatarStruct {
 struct EquipResRefData;
 
 using AnimRef = FixedString<2>;
-using ieDword = uint32_t;
-using ieByte = uint8_t;
 
 // GemRB core/Palette.h
 struct RGBModifier {

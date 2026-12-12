@@ -16,6 +16,8 @@ LogSink gSink = [](LogLevel l, const std::string& owner, const std::string& msg)
 void SetLogSink(LogSink sink) { gSink = std::move(sink); }
 void SetLogLevel(LogLevel maxLevel) { gMax = maxLevel; }
 
+bool LogLevelEnabled(LogLevel level) { return int(level) <= int(gMax) && gSink; }
+
 void Log(LogLevel level, const std::string& owner, const std::string& msg)
 {
 	if (int(level) > int(gMax) || !gSink) return;

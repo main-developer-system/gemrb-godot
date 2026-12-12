@@ -18,6 +18,10 @@
 #include <string_view>
 #include <type_traits>
 
+#include "EnumFlags.h"
+#include "Platform.h"
+#include "Region.h"
+
 namespace ie {
 
 // ---- time (GemRB globals.h) -------------------------------------------------
@@ -94,40 +98,41 @@ std::enable_if_t<sizeof(NUM_T) < sizeof(short), NUM_T> RAND(NUM_T min = 0, NUM_T
 }
 inline bool RandomFlip() noexcept { return RNG::getInstance().rand(0, 1); }
 
-// ---- geometry (GemRB Region.h) ----------------------------------------------
-struct Point {
-	int x = 0, y = 0;
-	Point() = default;
-	Point(int x_, int y_) : x(x_), y(y_) {}
-	bool operator==(const Point& o) const { return x == o.x && y == o.y; }
-	bool operator!=(const Point& o) const { return !(*this == o); }
-	Point operator+(const Point& o) const { return { x + o.x, y + o.y }; }
-	Point operator-(const Point& o) const { return { x - o.x, y - o.y }; }
-};
-struct Region {
-	int x = 0, y = 0, w = 0, h = 0;
-	Region() = default;
-	Region(int x_, int y_, int w_, int h_) : x(x_), y(y_), w(w_), h(h_) {}
-	bool IsEmpty() const { return w <= 0 || h <= 0; }
-	// GemRB Region::ExpandToRegion
-	void ExpandToRegion(const Region& r)
-	{
-		if (r.IsEmpty()) return;
-		if (IsEmpty()) { *this = r; return; }
-		int x2 = std::max(x + w, r.x + r.w), y2 = std::max(y + h, r.y + r.h);
-		x = std::min(x, r.x);
-		y = std::min(y, r.y);
-		w = x2 - x;
-		h = y2 - y;
-	}
-};
+template<typename T, std::enable_if_t<std::is_scalar<T>::value, bool> = true>
+inline T Clamp(const T& n, const T& lower, const T& upper)
+{
+	return std::max(lower, std::min(n, upper));
+}
 
+// like static_cast, but clamps to the range DST supports
+template<typename DST, typename SRC>
+inline DST Clamp(const SRC& n)
+{
+	static_assert(sizeof(DST) <= sizeof(SRC), "Clamping a SRC smaller than DST has no effect.");
+	return static_cast<DST>(Clamp<SRC>(n, std::numeric_limits<DST>::min(), std::numeric_limits<DST>::max()));
+}
+
+template<typename T, std::enable_if_t<std::is_base_of<BasePoint, T>::value, bool> = true>
+inline T Clamp(const T& p, const T& lower, const T& upper)
+{
+	T ret;
+	ret.x = std::max(lower.x, std::min(p.x, upper.x));
+	ret.y = std::max(lower.y, std::min(p.y, upper.y));
+	return ret;
+}
+
+// WARNING: fast, not overflow safe (GemRB globals.h)
 template<typename T>
-constexpr const T& Clamp(const T& v, const T& lo, const T& hi) { return std::max(lo, std::min(v, hi)); }
+inline T CeilDiv(T dividend, T divisor)
+{
+	static_assert(std::is_integral<T>::value, "Only integral types allowed");
+	if (std::is_unsigned<T>::value || divisor >= 0) {
+		return (dividend + divisor - 1) / divisor;
+	}
+	return (dividend - divisor - 1) / divisor;
+}
 
 // ---- EnumArray (GemRB EnumIndex.h) ------------------------------------------
-template<typename E>
-constexpr auto UnderType(E e) noexcept { return static_cast<std::underlying_type_t<E>>(e); }
 // for (E e : EnumIterator<E>()) visits every value below E::count.
 template<typename E>
 struct EnumIterator {
