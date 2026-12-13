@@ -31,6 +31,7 @@ var hour := 12
 var shot_at := Vector2.INF
 var place_at := Vector2i(-1, -1)
 var toggle_doors: PackedStringArray = []
+var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
 	var root := ProjectSettings.globalize_path("res://").path_join("..")
@@ -55,6 +56,7 @@ func _ready() -> void:
 		if a == "demo=1": demo = true
 		if a == "walls=1": area.show_walls = true
 		if a == "objects=1": area.show_objects = true
+		if a.begins_with("areatype="): force_type = a.substr(9)
 		if a.begins_with("toggle="): toggle_doors.append(a.substr(7))
 		if a.begins_with("place="):
 			var pxy := a.substr(6).split(",")
@@ -98,6 +100,9 @@ func _load() -> void:
 		cam.position = Vector2(party[0].get_map_position())
 		selected = party.duplicate()
 	if shot_at != Vector2.INF: cam.position = shot_at
+	if force_type != "":
+		var tf := force_type.split(",")
+		area.set_area_type(int(tf[0]), int(tf[1]) if tf.size() > 1 else 0)
 	for dn in toggle_doors:
 		print("toggle ", dn, " -> ", area.set_door_open(dn, not area.is_door_open(dn)), " open ", area.is_door_open(dn))
 	_update_label()

@@ -68,6 +68,9 @@ public:
 	void set_paused(bool p) { paused = p; } // GemRB freezes gameAnimation tiles while paused
 	bool is_paused() const { return paused; }
 	void set_tint(const Color& c);
+	// debug: overwrite the ARE header's area type / flags (the demo has no outdoor
+	// day/night area, so this is how the night and dusk tints are checked)
+	void set_area_type(int type, int flags);
 	void set_show_walls(bool show);
 	bool get_show_walls() const { return showWalls; }
 
@@ -126,6 +129,9 @@ private:
 	void DrawWallDebug();
 	void DrawObjectDebug();
 	const ie::Color* GlobalTint() const;
+	void UpdateTileTint();
+	Color tileTint = Color(1, 1, 1);
+	int tileGrey = 0;
 	ie::Color GetLighting(const ie::Point& p) const;
 
 	int ClockFor(uint32_t count, float fps);

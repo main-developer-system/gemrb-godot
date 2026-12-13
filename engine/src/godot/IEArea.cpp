@@ -31,7 +31,9 @@ uniform sampler2D pal : filter_nearest;     // RGBA8, row = tile, alpha 0 = colo
 uniform sampler2D cells : filter_nearest;   // RGBAF: shown tile, secondary tile, overlay mask
 uniform int ov_tile[8];                     // current frame of overlay z's single tile, -1 none
 uniform bool layered = true;                // GFFlags::LAYERED_WATER_TILES (all but BG1)
-uniform vec4 tint : source_color = vec4(1.0);
+uniform vec4 tint : source_color = vec4(1.0);  // debug tint (set_tint)
+uniform vec4 global_tint : source_color = vec4(1.0); // Game::GetGlobalTint, COLOR_MOD
+uniform int grey_mode = 0;                  // BlitRGBA u_greyMode: 1 grey (time stop), 2 sepia (dream)
 uniform vec2 area_px;
 
 vec4 tile_px(int idx, ivec2 local) {
@@ -57,7 +59,12 @@ void fragment() {
 			if (top.a > 0.0) col = mix(col, top.rgb, top.a);
 		}
 	}
-	COLOR = vec4(col * tint.rgb, 1.0);
+	col *= global_tint.rgb * tint.rgb;
+	if (grey_mode != 0) {
+		float grey = (col.r + col.g + col.b) * 0.333333;
+		col = grey_mode == 1 ? vec3(grey) : vec3(grey + 21.0 / 256.0, grey, max(0.0, grey - 32.0 / 256.0));
+	}
+	COLOR = vec4(col, 1.0);
 }
 )";
 } // namespace
@@ -347,6 +354,7 @@ void IEArea::_process(double)
 		}
 	}
 
+	UpdateTileTint();
 	DrawAnimations();
 	DrawActors();
 
@@ -523,6 +531,28 @@ void IEArea::DrawObjectDebug()
 	}
 }
 
+// GemRB TileOverlay::Draw blits every tile with the global tint (COLOR_MOD), and
+// Map::DrawMap asks for SEPIA in dream areas (GREY under time stop, stage 10)
+void IEArea::UpdateTileTint()
+{
+	if (!material.is_valid()) return;
+	const ie::Color* gt = GlobalTint();
+	const Color want = gt ? Color(gt->r / 255.0f, gt->g / 255.0f, gt->b / 255.0f) : Color(1, 1, 1);
+	const int grey = (are && (are->areaFlags & ie::AREA_FLAG_DREAM)) ? 2 : 0;
+	if (want == tileTint && grey == tileGrey) return;
+	tileTint = want;
+	tileGrey = grey;
+	material->set_shader_parameter("global_tint", want);
+	material->set_shader_parameter("grey_mode", grey);
+}
+
+void IEArea::set_area_type(int type, int flags)
+{
+	if (!are) return;
+	are->areaType = uint16_t(type);
+	are->areaFlags = uint32_t(flags);
+}
+
 void IEArea::set_tint(const Color& c)
 {
 	if (material.is_valid()) material->set_shader_parameter("tint", c);
@@ -549,6 +579,7 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("set_paused", "paused"), &IEArea::set_paused);
 	ClassDB::bind_method(D_METHOD("is_paused"), &IEArea::is_paused);
 	ClassDB::bind_method(D_METHOD("set_tint", "color"), &IEArea::set_tint);
+	ClassDB::bind_method(D_METHOD("set_area_type", "type", "flags"), &IEArea::set_area_type);
 	ClassDB::bind_method(D_METHOD("set_show_walls", "show"), &IEArea::set_show_walls);
 	ClassDB::bind_method(D_METHOD("get_show_walls"), &IEArea::get_show_walls);
 	ClassDB::bind_method(D_METHOD("add_actor", "actor", "pos", "adjust"), &IEArea::add_actor, DEFVAL(true));
