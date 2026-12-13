@@ -83,6 +83,20 @@ std::shared_ptr<const Table2DA> GameData::LoadTable(const ResRef& name, bool sil
 	return t;
 }
 
+std::shared_ptr<IdsTable> GameData::LoadSymbol(const ResRef& name)
+{
+	std::lock_guard<std::mutex> g(lock);
+	auto it = symbols.find(name.Key());
+	if (it != symbols.end()) return it->second;
+	std::shared_ptr<IdsTable> t;
+	if (auto s = rm.Get(name, RES_IDS)) {
+		t = std::make_shared<IdsTable>();
+		if (!t->Open(*s)) t.reset();
+	}
+	symbols[name.Key()] = t;
+	return t;
+}
+
 std::shared_ptr<const AnimationFactory> GameData::GetFactory(const ResRef& ref, bool silent)
 {
 	{

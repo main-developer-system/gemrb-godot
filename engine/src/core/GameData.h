@@ -4,6 +4,8 @@
 // palette bitmaps (Palette16/32/256), animfps.2da and resdata.ini.
 #pragma once
 
+#include <map>
+
 #include "Animation.h"
 #include "IniFile.h"
 #include "ResourceManager.h"
@@ -29,6 +31,9 @@ public:
 
 	// GemRB GameData::LoadTable (cached; nullptr if missing).
 	std::shared_ptr<const Table2DA> LoadTable(const ResRef& name, bool silent = false);
+	// Interface::LoadSymbol + GetSymbol: an IDS table, cached; mutable because the script
+	// engine adds gemact/gemtrig symbols to it, as GemRB does
+	std::shared_ptr<IdsTable> LoadSymbol(const ResRef& name);
 	// GemRB GetFactoryResourceAs<AnimationFactory>(ref, IE_BAM_CLASS_ID): cached.
 	std::shared_ptr<const AnimationFactory> GetFactory(const ResRef& ref, bool silent = false);
 	bool Exists(const ResRef& ref, uint16_t type, bool silent = false) const;
@@ -65,6 +70,7 @@ private:
 	std::vector<ColorPal<256>> palettes256;
 	std::mutex lock;
 	std::unordered_map<uint64_t, std::shared_ptr<const Table2DA>> tables;
+	std::unordered_map<uint64_t, std::shared_ptr<IdsTable>> symbols;
 	std::unordered_map<uint64_t, std::shared_ptr<const AnimationFactory>> factories;
 	std::unordered_map<uint64_t, std::shared_ptr<const Palette>> paletteCache;
 	std::unordered_map<std::string, int> vars;
