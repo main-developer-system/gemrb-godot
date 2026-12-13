@@ -2,7 +2,12 @@
 // Reads every ARE file in the game data and checks that what it points to is sane:
 // each object lies on the map, polygons have three or more points, every door
 // names a WED door, every actor's creature loads and every animation's BAM exists.
+// Then every door is closed and opened on the area's search map: its impeded cells
+// block exactly while it is in that state, and its wall polygons switch with it.
 #include "../src/core/AreFile.h"
+#include "../src/core/AreaNav.h"
+#include "../src/core/AreaProps.h"
+#include "../src/core/Door.h"
 #include "../src/core/GameData.h"
 #include "../src/core/Log.h"
 #include "../src/core/ResourceManager.h"
@@ -26,7 +31,7 @@ int main(int argc, char** argv)
 
 	int files = 0, failed = 0, noWed = 0, problems = 0;
 	long regions = 0, containers = 0, items = 0, doors = 0, actors = 0, actorsBad = 0, anims = 0, animsBad = 0,
-	     ambients = 0, spawns = 0, entrances = 0, vars = 0, notes = 0;
+	     ambients = 0, spawns = 0, entrances = 0, vars = 0, notes = 0, doorToggles = 0;
 	auto problem = [&](const ResRef& are, const std::string& what) {
 		if (++problems <= 40) std::printf("  %s: %s\n", are.Str().c_str(), what.c_str());
 	};
@@ -77,6 +82,45 @@ int main(int argc, char** argv)
 			if (!gd.Exists(an.bam, RES_BAM, true)) ++animsBad;
 			if (!onMap(an.pos)) problem(k.ref, "animation " + an.name + " off map");
 		}
+		// doors on the search map (GemRB Door::SetDoorOpen / UpdateDoor)
+		if (auto props = MakeTileProps(gd, a.wed, Size(map.w, map.h), true)) {
+			AreaNav nav(std::move(*props));
+			const auto& polys = w.Polygons();
+			for (const auto& d : a.doors) {
+				const WedDoor* wd = nullptr;
+				for (const auto& x : w.Doors()) if (x.name == d.shortName) wd = &x;
+				if (!wd) continue;
+				WallPolygonGroup ow, cw;
+				for (int i : wd->openPolys) ow.push_back(polys[size_t(i)]);
+				for (int i : wd->closedPolys) cw.push_back(polys[size_t(i)]);
+				Door door(d, wd->closed, wd->cells, DoorTrigger(d.open, ow, d.closed, cw), false);
+				door.SetMap(&nav);
+				auto doorBits = [&](const std::vector<SearchmapPoint>& pts, bool want) {
+					for (const auto& p : pts) {
+						bool has = bool(nav.tileProps.QuerySearchMap(p) & PathMapFlags::DOOR_IMPASSABLE);
+						if (has != want) return false;
+					}
+					return true;
+				};
+				for (bool open : { false, true, false }) {
+					++doorToggles;
+					door.SetDoorOpen(open, false);
+					if (bool(door.IsOpen()) != open) problem(k.ref, "door " + d.longName + " did not change state");
+					if (!doorBits(open ? d.openImpeded : d.closedImpeded, true)) problem(k.ref, "door " + d.longName + " does not block its cells");
+					// cells shared by both states stay blocked; the rest must be free
+					std::vector<SearchmapPoint> other;
+					for (const auto& p : open ? d.closedImpeded : d.openImpeded) {
+						bool shared = false;
+						for (const auto& q : open ? d.openImpeded : d.closedImpeded) shared = shared || q == p;
+						if (!shared) other.push_back(p);
+					}
+					if (!doorBits(other, false)) problem(k.ref, "door " + d.longName + " still blocks the other state's cells");
+					for (const auto& wp : ow) if (bool(wp->wallFlag & WF_DISABLED) == open) problem(k.ref, "door " + d.longName + " open walls wrong");
+					for (const auto& wp : cw) if (bool(wp->wallFlag & WF_DISABLED) != open) problem(k.ref, "door " + d.longName + " closed walls wrong");
+					if (door.TileState() != uint8_t(open ? !wd->closed : wd->closed)) problem(k.ref, "door " + d.longName + " tile state wrong");
+				}
+			}
+		}
 		ambients += long(a.ambients.size());
 		spawns += long(a.spawns.size());
 		entrances += long(a.entrances.size());
@@ -87,6 +131,7 @@ int main(int argc, char** argv)
 	std::printf("regions %ld, containers %ld (items %ld), doors %ld, actors %ld (%ld creature missing), animations %ld (%ld BAM missing)\n",
 		    regions, containers, items, doors, actors, actorsBad, anims, animsBad);
 	std::printf("ambients %ld, spawns %ld, entrances %ld, variables %ld, notes %ld\n", ambients, spawns, entrances, vars, notes);
+	std::printf("door toggles checked on the search map: %ld\n", doorToggles);
 	std::printf("problems: %d\n", problems);
 	return failed || problems ? 1 : 0;
 }

@@ -337,6 +337,8 @@ void IEArea::_process(double)
 			if (!paused) {
 				nav->Tick();
 				++gameTime; // GemRB Game::AdvanceTime(1) once per game update
+				nav->gameTime = gameTime;
+				for (auto& d : areDoors) ++d->Ticks; // Scriptable::Update
 			}
 			lastGameUpdate = now;
 			for (ObjectID id : actorIds) {
@@ -401,9 +403,32 @@ PackedStringArray IEArea::get_door_names() const
 	return out;
 }
 
+void IEArea::ApplyDoorTiles(const ie::Door& d)
+{
+	// GemRB Door::ToggleTiles: every door cell shows the door's tile index
+	for (uint16_t cell : d.Tiles()) {
+		if (cell >= cells.size()) continue;
+		cells[cell].tileIndex = d.TileState();
+		WriteCell(cell);
+	}
+	dirty = true;
+	UploadCells();
+}
+
 bool IEArea::set_door_open(const String& name, bool open)
 {
 	ie::ResRef ref(std::string(name.utf8().get_data()));
+	for (auto& d : areDoors) {
+		if (d->ID != ref) continue;
+		const bool ok = d->SetDoorOpen(open, true);
+		ApplyDoorTiles(*d);
+		for (ObjectID id : actorIds) { // pushed creatures
+			if (auto* a = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) a->SyncPosition();
+		}
+		DrawObjectDebug();
+		return ok;
+	}
+	// a WED without its ARE: just the tiles
 	for (const auto& d : doors) {
 		if (d.name != ref) continue;
 		// GemRB Door::ToggleTiles: open shows !closedIndex, closed shows closedIndex.
@@ -418,6 +443,84 @@ bool IEArea::set_door_open(const String& name, bool open)
 		return true;
 	}
 	return false;
+}
+
+bool IEArea::is_door_open(const String& name) const
+{
+	ie::ResRef ref(std::string(name.utf8().get_data()));
+	for (const auto& d : areDoors) {
+		if (d->ID == ref) return d->IsOpen() != 0;
+	}
+	return false;
+}
+
+String IEArea::get_door_at(const Vector2i& pos) const
+{
+	for (const auto& d : areDoors) {
+		if (d->Visible() && d->HitTest(ie::Point(pos.x, pos.y))) return String(d->ID.Str().c_str());
+	}
+	return String();
+}
+
+Array IEArea::get_doors() const
+{
+	Array out;
+	for (const auto& d : areDoors) {
+		Dictionary e;
+		e["name"] = String(d->ID.Str().c_str());
+		e["script_name"] = String(d->scriptName.c_str());
+		e["open"] = d->IsOpen() != 0;
+		e["pos"] = Vector2i(d->Pos.x, d->Pos.y);
+		e["secret"] = (d->Flags & DOOR_SECRET) != 0;
+		e["locked"] = (d->Flags & DOOR_LOCKED) != 0;
+		out.push_back(e);
+	}
+	return out;
+}
+
+void IEArea::set_show_objects(bool show)
+{
+	showObjects = show;
+	DrawObjectDebug();
+}
+
+// Outlines of the area's doors (open or closed polygon by state), containers and
+// regions, in the spirit of GemRB's DEBUG_SHOW_DOORS / CONTAINERS / INFOPOINTS.
+void IEArea::DrawObjectDebug()
+{
+	RenderingServer* rs = RenderingServer::get_singleton();
+	if (!objectItem.is_valid()) {
+		objectItem = rs->canvas_item_create();
+		rs->canvas_item_set_parent(objectItem, get_canvas_item());
+		rs->canvas_item_set_z_index(objectItem, 1);
+	}
+	rs->canvas_item_clear(objectItem);
+	if (!showObjects || !are) return;
+	auto outline = [&](const std::shared_ptr<ie::Gem_Polygon>& poly, const ie::Region& box, const Color& col) {
+		PackedVector2Array pts;
+		if (poly) {
+			for (const auto& v : poly->vertices) pts.push_back(Vector2(v.x, v.y));
+		} else {
+			pts.push_back(Vector2(box.x, box.y));
+			pts.push_back(Vector2(box.x + box.w, box.y));
+			pts.push_back(Vector2(box.x + box.w, box.y + box.h));
+			pts.push_back(Vector2(box.x, box.y + box.h));
+		}
+		if (pts.is_empty()) return;
+		pts.push_back(pts[0]);
+		rs->canvas_item_add_polyline(objectItem, pts, PackedColorArray({ col }), 2.0);
+	};
+	for (const auto& r : are->regions) {
+		// trap (0), info (1), travel (2) regions
+		Color col = r.type == 2 ? Color(0.2, 0.6, 1.0) : (r.type == 0 ? Color(1, 0.2, 0.2) : Color(1, 1, 0.3));
+		outline(r.poly, r.bbox, col);
+	}
+	for (const auto& ct : are->containers) outline(ct.poly, ct.bbox, Color(0.3, 1.0, 0.3));
+	for (const auto& d : areDoors) {
+		if (!d->Visible() && !(d->Flags & DOOR_SECRET)) continue;
+		Color col = (d->Flags & DOOR_SECRET) ? Color(1, 0, 1) : Color(1, 0.6, 0.1);
+		outline(d->IsOpen() ? d->OpenTriggerArea() : d->ClosedTriggerArea(), d->IsOpen() ? d->OpenBBox : d->ClosedBBox, col);
+	}
 }
 
 void IEArea::set_tint(const Color& c)
@@ -438,6 +541,11 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_tile_count"), &IEArea::get_tile_count);
 	ClassDB::bind_method(D_METHOD("get_door_names"), &IEArea::get_door_names);
 	ClassDB::bind_method(D_METHOD("set_door_open", "name", "open"), &IEArea::set_door_open);
+	ClassDB::bind_method(D_METHOD("is_door_open", "name"), &IEArea::is_door_open);
+	ClassDB::bind_method(D_METHOD("get_door_at", "pos"), &IEArea::get_door_at);
+	ClassDB::bind_method(D_METHOD("get_doors"), &IEArea::get_doors);
+	ClassDB::bind_method(D_METHOD("set_show_objects", "show"), &IEArea::set_show_objects);
+	ClassDB::bind_method(D_METHOD("get_show_objects"), &IEArea::get_show_objects);
 	ClassDB::bind_method(D_METHOD("set_paused", "paused"), &IEArea::set_paused);
 	ClassDB::bind_method(D_METHOD("is_paused"), &IEArea::is_paused);
 	ClassDB::bind_method(D_METHOD("set_tint", "color"), &IEArea::set_tint);
@@ -460,6 +568,7 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("has_navigation"), &IEArea::has_navigation);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_walls"), "set_show_walls", "get_show_walls");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_objects"), "set_show_objects", "get_show_objects");
 }
 
 IEArea::~IEArea()
@@ -468,6 +577,7 @@ IEArea::~IEArea()
 	DetachActors();
 	if (tileItem.is_valid()) RenderingServer::get_singleton()->free_rid(tileItem);
 	if (debugItem.is_valid()) RenderingServer::get_singleton()->free_rid(debugItem);
+	if (objectItem.is_valid()) RenderingServer::get_singleton()->free_rid(objectItem);
 }
 
 // ---- ARE objects ----
@@ -487,6 +597,7 @@ void IEArea::ClearAreObjects()
 		}
 	}
 	areActors.clear();
+	areDoors.clear();
 	are.reset();
 	areName = String();
 }
@@ -500,7 +611,7 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 	auto data = std::make_unique<ie::AreData>();
 	if (!ie::AreFile().Open(rm->Get(areRef, ie::RES_ARE), gd, *data)) return false;
 	// GemRB: the tile map (BG1 has no layered water; the ini feature decides)
-	const bool layered = !gd.HasFeature("HasNoLayeredWaterTiles");
+	const bool layered = gd.HasFeature("LayeredWaterTiles");
 	if (!load_area(res, String(data->wed.Str().c_str()), layered)) return false;
 	resources = res;
 	are = std::move(data);
@@ -519,7 +630,7 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		}
 		// AF_NAME_OVERRIDE copies the area's name into the script name
 		if (ac.flags & AF_NAME_OVERRIDE) actor->Mover().scriptName = ie::ieVariable(ac.name);
-		actor->appearance = ac.schedule;
+		actor->Mover().appearance = ac.schedule;
 		actor->Mover().Destination = ac.destination;
 		actor->set_orientation(int(ie::ClampToOrientation(int(ac.orientation))));
 		if (!add_actor(actor, Vector2i(ac.pos.x, ac.pos.y), false)) {
@@ -534,6 +645,10 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		auto a = std::make_unique<AreaAnim>();
 		a->def = def;
 		a->flags = def.flags;
+		if (gd.HasFeature("ImplicitAreaAnimBackground")) {
+			a->def.height += -9999; // ANI_PRI_BACKGROUND
+			a->flags |= ie::A_ANI_NO_WALL;
+		}
 		InitAnimation(*a);
 		if (a->cycles.empty()) continue;
 		auto it = anims.begin();
@@ -541,10 +656,31 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		anims.insert(it, std::move(a));
 	}
 
-	// doors: GetMap ends with SetDoorOpen(IsOpen()) on every door
+	// GetDoor: each ARE door animates the WED door of the same name
+	const bool reverseDoor = gd.HasFeature("ReverseDoor");
 	for (const auto& d : are->doors) {
-		set_door_open(String(d.shortName.Str().c_str()), (d.flags & DOOR_OPEN) != 0);
+		const ie::WedDoor* wd = nullptr;
+		for (const auto& w : doors) {
+			if (w.name == d.shortName) wd = &w;
+		}
+		bool baseClosed = wd ? wd->closed : false;
+		if (reverseDoor) baseClosed = !baseClosed;
+		ie::WallPolygonGroup openWalls, closedWalls;
+		if (wd) {
+			for (int i : wd->openPolys) openWalls.push_back(polygons[size_t(i)]);
+			for (int i : wd->closedPolys) closedWalls.push_back(polygons[size_t(i)]);
+		}
+		ie::DoorTrigger dt(d.open, std::move(openWalls), d.closed, std::move(closedWalls));
+		auto door = std::make_unique<ie::Door>(d, baseClosed, wd ? wd->cells : std::vector<uint16_t>(), std::move(dt), reverseDoor);
+		door->SetMap(nav.get());
+		areDoors.push_back(std::move(door));
 	}
+	// setting up doors at the end, so actors can be bumped if needed
+	for (auto& d : areDoors) {
+		d->SetDoorOpen(d->IsOpen(), false);
+		ApplyDoorTiles(*d);
+	}
+	DrawObjectDebug();
 	return true;
 }
 
@@ -687,7 +823,7 @@ void IEArea::DrawActors()
 		auto* actor = Object::cast_to<IEActor>(ObjectDB::get_instance(id));
 		if (!actor) continue;
 		// SetPriority: creatures out of their schedule are neither drawn nor run
-		const bool scheduled = ie::GameTime::Schedule(actor->appearance, gameTime);
+		const bool scheduled = actor->Mover().Schedule(gameTime, true);
 		actor->set_visible(scheduled);
 		if (!scheduled) continue;
 		actor->Advance();

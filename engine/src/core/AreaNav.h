@@ -21,6 +21,7 @@ public:
 	TileProps tileProps;
 	std::vector<Movable*> actors;
 	ieDword gameTicks = 0; // Game::Ticks
+	ieDword gameTime = 0; // Game::GameTime (schedules)
 	int combatCounter = 0; // Game::CombatCounter
 	bool cutSceneMode = false; // Interface::InCutSceneMode
 
@@ -36,6 +37,10 @@ public:
 	bool IsWalkableTo(const Point& s, const Point& d, bool actorsAreBlocking, const Movable* caller) const;
 	void AdjustPositionNavmap(Point& goal, const Size& radius = Size()) const;
 	Movable* GetActor(const Point& p, const Movable* checker) const; // GA_NO_DEAD | GA_NO_UNSCHEDULED | GA_NO_SELF
+	// Map::GetActorsInRect
+	std::vector<Movable*> GetActorsInRect(const Region& rgn, int excludeFlags) const;
+	// Map::JumpActors: actors marked DNJ_JUMP (by a door) move to the nearest free spot
+	void JumpActors(bool jump);
 	void ClearSearchMapFor(const Movable* actor);
 	void BlockSearchMapFor(const Movable* actor);
 	PathNode GetLineEnd(const Point& p, int steps, orient_t orient) const;

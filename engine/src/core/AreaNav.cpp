@@ -87,9 +87,41 @@ Movable* AreaNav::GetActor(const Point& p, const Movable* checker) const
 	for (auto* actor : actors) {
 		if (!actor->IsOver(p)) continue;
 		if (actor == checker || !actor->TraversabilityAlive()) continue;
+		if (!actor->ValidTarget(GA_NO_UNSCHEDULED)) continue;
 		return actor;
 	}
 	return nullptr;
+}
+
+std::vector<Movable*> AreaNav::GetActorsInRect(const Region& rgn, int excludeFlags) const
+{
+	std::vector<Movable*> actorlist;
+	actorlist.reserve(actors.size());
+	for (auto* actor : actors) {
+		if (!actor->ValidTarget(excludeFlags)) continue;
+		// imagine drawing a tiny box inside the circle, but not over the center
+		if (!rgn.PointInside(actor->Pos) && !actor->IsOver(rgn.origin)) continue;
+		actorlist.push_back(actor);
+	}
+	return actorlist;
+}
+
+void AreaNav::JumpActors(bool jump)
+{
+	for (auto* actor : actors) {
+		if (actor->Modified[IE_DONOTJUMP] & DNJ_JUMP) {
+			if (jump && !(actor->GetStat(IE_DONOTJUMP) & DNJ_BIRD)) {
+				ClearSearchMapFor(actor);
+				// GemRB adjusts Pos in place; SetPos also keeps SMPos in step. As in GemRB
+				// the footprint is painted again only when the actor next moves.
+				Point p = actor->Pos;
+				AdjustPositionNavmap(p);
+				actor->SetPos(p);
+				actor->ImpedeBumping();
+			}
+			actor->Modified[IE_DONOTJUMP] = 0; // SetBase: no effects yet, base is modified
+		}
+	}
 }
 
 // PathFinder::ClearSearchMapFor(actors, actor, tileProps)

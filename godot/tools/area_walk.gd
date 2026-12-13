@@ -2,10 +2,12 @@
 # Mouse: left-click a creature to select it (shift adds), left-click ground to walk the
 #        selection there, right-drag pans, wheel zooms.
 # Keys: R toggles running, Space pauses the game, P shows paths, S shows the search map
-#       under the cursor, W shows wall polygons, H/Shift+H moves the clock an hour,
-#       PgUp/PgDn change area.
+#       under the cursor, W shows wall polygons, O shows door/container/region outlines,
+#       H/Shift+H moves the clock an hour, PgUp/PgDn change area. Clicking a door opens
+#       or closes it.
 # Args after "--": area=AR0602 hour=12 shot=path.png demo=1 (walk everyone to a spot,
 #       then screenshot) at=X,Y (centre the camera there for the screenshot)
+#       place=X,Y (where the party starts) walls=1 objects=1 toggle=DOORNAME
 extends Node2D
 
 const CANDIDATES := ["aerie", "jaheira", "minsc", "imoen", "yoshimo", "anomen"]
@@ -28,6 +30,7 @@ var start_ms := 0
 var hour := 12
 var shot_at := Vector2.INF
 var place_at := Vector2i(-1, -1)
+var toggle_doors: PackedStringArray = []
 
 func _ready() -> void:
 	var root := ProjectSettings.globalize_path("res://").path_join("..")
@@ -51,6 +54,8 @@ func _ready() -> void:
 		if a.begins_with("shot="): shot = a.substr(5)
 		if a == "demo=1": demo = true
 		if a == "walls=1": area.show_walls = true
+		if a == "objects=1": area.show_objects = true
+		if a.begins_with("toggle="): toggle_doors.append(a.substr(7))
 		if a.begins_with("place="):
 			var pxy := a.substr(6).split(",")
 			place_at = Vector2i(int(pxy[0]), int(pxy[1]))
@@ -78,6 +83,7 @@ func _load() -> void:
 	if not ok: ok = area.load_area(res, areas[index], true)
 	area.set_hour(hour)
 	print(areas[index], " ", area.get_are_info())
+	for d in area.get_doors(): print("  door ", d)
 	var sz := area.get_area_size()
 	cam.position = sz / 2
 	cam.zoom = Vector2.ONE
@@ -92,6 +98,8 @@ func _load() -> void:
 		cam.position = Vector2(party[0].get_map_position())
 		selected = party.duplicate()
 	if shot_at != Vector2.INF: cam.position = shot_at
+	for dn in toggle_doors:
+		print("toggle ", dn, " -> ", area.set_door_open(dn, not area.is_door_open(dn)), " open ", area.is_door_open(dn))
 	_update_label()
 	print(label.text)
 	start_ms = Time.get_ticks_msec()
@@ -113,7 +121,7 @@ func _demo_walk() -> void:
 func _update_label() -> void:
 	var names := []
 	for a in selected: names.append(a.get_creature_name())
-	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), R run, P paths, W walls, H hour, Space pause" % [
+	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), click door: open/close, R run, P paths, W walls, O objects, H hour, Space pause" % [
 		areas[index], "" if area.has_navigation() else "NO SEARCH MAP", area.get_hour(), area.get_game_ticks(),
 		"RUN" if running else "walk", ", ".join(names)]
 
@@ -178,7 +186,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.button_index == MOUSE_BUTTON_LEFT:
 			var p := get_global_mouse_position()
 			var hit := _actor_at(p)
-			if hit:
+			var door := area.get_door_at(Vector2i(p))
+			if hit == null and door != "":
+				area.set_door_open(door, not area.is_door_open(door))
+			elif hit:
 				if not e.shift_pressed: selected.clear()
 				if not selected.has(hit): selected.append(hit)
 			else:
@@ -189,6 +200,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_SPACE: area.paused = not area.paused; IEActor.set_game_paused(area.paused)
 			KEY_R: running = not running
 			KEY_W: area.show_walls = not area.show_walls
+			KEY_O: area.show_objects = not area.show_objects
 			KEY_H:
 				hour = (hour + (23 if e.shift_pressed else 1)) % 24
 				area.set_hour(hour)

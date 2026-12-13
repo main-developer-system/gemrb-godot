@@ -11,6 +11,7 @@
 #include "AreFile.h"
 #include "AreaNav.h"
 #include "AreaWalls.h"
+#include "Door.h"
 #include "GameSprite.h"
 #include "GameTime.h"
 #include "IEResources.h"
@@ -40,14 +41,30 @@ public:
 	Array get_area_actors() const; // the IEActors the ARE placed
 	Dictionary get_are_info() const; // counts and header values, for tools
 	// game time in ticks (GemRB Game::GameTime): schedules and the day/night tint read it
-	void set_game_time(int ticks) { gameTime = unsigned(ticks); }
+	void set_game_time(int ticks)
+	{
+		gameTime = unsigned(ticks);
+		if (nav) nav->gameTime = gameTime;
+	}
 	int get_game_time() const { return int(gameTime); }
-	void set_hour(int hour) { gameTime = unsigned(((hour % 24) + 24) % 24) * ie::GameTime::hour_size + ie::GameTime::hour_size / 2; }
+	void set_hour(int hour)
+	{
+		gameTime = unsigned(((hour % 24) + 24) % 24) * ie::GameTime::hour_size + ie::GameTime::hour_size / 2;
+		if (nav) nav->gameTime = gameTime;
+	}
 	int get_hour() const { return ie::GameTime::GetHour(gameTime); }
 	Vector2i get_area_size() const { return Vector2i(width * 64, height * 64); }
 	int get_tile_count() const { return int(atlasTiles); }
 	PackedStringArray get_door_names() const;
+	// GemRB Door::SetDoorOpen as in play: creatures in the way are pushed aside, and a
+	// door they block does not close (returns false then)
 	bool set_door_open(const String& name, bool open);
+	bool is_door_open(const String& name) const;
+	String get_door_at(const Vector2i& pos) const; // Door::HitTest; "" if none
+	Array get_doors() const; // {name, open, pos, secret, locked} per ARE door
+	// debug outlines of doors, containers and regions (GemRB DEBUG_SHOW_DOORS etc.)
+	void set_show_objects(bool show);
+	bool get_show_objects() const { return showObjects; }
 	void set_paused(bool p) { paused = p; } // GemRB freezes gameAnimation tiles while paused
 	bool is_paused() const { return paused; }
 	void set_tint(const Color& c);
@@ -105,7 +122,9 @@ private:
 	void DrawAnimations();
 	void DrawActors();
 	void ClearAreObjects();
+	void ApplyDoorTiles(const ie::Door& d);
 	void DrawWallDebug();
+	void DrawObjectDebug();
 	const ie::Color* GlobalTint() const;
 	ie::Color GetLighting(const ie::Point& p) const;
 
@@ -125,7 +144,7 @@ private:
 	Ref<Image> cellImage;
 	Ref<ImageTexture> cellTex, atlasTex, paletteTex;
 	Ref<ShaderMaterial> material;
-	RID tileItem, debugItem;
+	RID tileItem, debugItem, objectItem;
 	bool paused = false, showWalls = false, dirty = false;
 	std::unique_ptr<ie::AreaNav> nav;
 	ie::AreaWalls walls;
@@ -133,6 +152,8 @@ private:
 	String areName;
 	std::vector<std::unique_ptr<AreaAnim>> anims;
 	std::vector<ObjectID> areActors;
+	std::vector<std::unique_ptr<ie::Door>> areDoors;
+	bool showObjects = false;
 	unsigned gameTime = 0;
 	Ref<IEResources> resources;
 	std::vector<ObjectID> actorIds;

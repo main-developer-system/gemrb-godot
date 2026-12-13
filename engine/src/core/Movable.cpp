@@ -6,6 +6,7 @@
 
 #include "AreaNav.h"
 #include "Common.h"
+#include "GameTime.h"
 #include "Geometry.h"
 
 #include <cassert>
@@ -886,6 +887,26 @@ float_t Feet2Pixels(int feet, float_t angle)
 	float_t cos2 = std::pow(std::cos(angle) / 16, 2);
 	float_t r = std::sqrt(1 / (cos2 + sin2));
 	return r * feet;
+}
+
+bool Movable::Schedule(ieDword gametime, bool checkhide) const
+{
+	if (checkhide && !(InternalFlags & IF_VISIBLE)) {
+		return false;
+	}
+	return GameTime::Schedule(appearance, gametime);
+}
+
+bool Movable::ValidTarget(int gaFlags, const Movable* checker) const
+{
+	if ((gaFlags & GA_NO_SELF) && checker && checker == this) return false;
+	if ((gaFlags & GA_NO_UNSCHEDULED) && !inParty) {
+		if (Modified[IE_AVATARREMOVAL]) return false;
+		if (area && !Schedule(area->gameTime, true)) return false;
+	}
+	// TODO(stage 9): GA_NO_DEAD also checks the STATE_DEAD stat
+	if ((gaFlags & GA_NO_DEAD) && (InternalFlags & IF_REALLYDIED)) return false;
+	return true;
 }
 
 }

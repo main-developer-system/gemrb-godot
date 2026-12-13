@@ -37,6 +37,14 @@ class AreaNav;
 #define IF_REALLYDIED 8
 #define IF_NORETICLE  16
 #define IF_RUNNING    128
+#define IF_USEDSAVE   0x400
+#define IF_ACTIVE     0x10000
+#define IF_VISIBLE    0x40000
+#define DNJ_JUMP      4
+// Actor.h GetActor/ValidTarget flags used here
+#define GA_NO_DEAD        32
+#define GA_NO_SELF        2048
+#define GA_NO_UNSCHEDULED 16384
 
 // GemRB MovementState, see the long comment in GemRB's Movable.h
 enum class MovementState {
@@ -57,7 +65,8 @@ public:
 	Point Pos;
 	SearchmapPoint SMPos;
 	int circleSize = 1;
-	ieDword InternalFlags = 0;
+	ieDword InternalFlags = IF_VISIBLE | IF_USEDSAVE | IF_ACTIVE; // Scriptable(ST_ACTOR, startActive)
+	ieDword appearance = 0xffffff; // Actor::appearance: the hours it is on the map
 	ieDword Ticks = 0; // Scriptable::Ticks, advanced once per game tick
 	std::array<ieDword, MAX_STATS> Modified {}; // Actor::Modified (no effects yet: the base stats)
 	bool inParty = false; // Actor::IsInExtendedParty
@@ -83,6 +92,10 @@ public:
 	// Actor::ValidTarget(GA_ONLY_BUMPABLE) and (GA_CAN_BUMP); combatCounter is Game::CombatCounter
 	bool IsBumpable() const;
 	bool CanBump() const;
+	// Actor::Schedule
+	bool Schedule(ieDword gametime, bool checkhide) const;
+	// Actor::ValidTarget for GA_NO_DEAD, GA_NO_UNSCHEDULED and GA_NO_SELF
+	bool ValidTarget(int gaFlags, const Movable* checker = nullptr) const;
 	// Selectable::IsOver
 	bool IsOver(const Point& p) const;
 	int CircleSize2Radius() const { return ie::CircleSize2Radius(circleSize); }
