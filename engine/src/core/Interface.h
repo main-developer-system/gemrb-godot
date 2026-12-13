@@ -36,6 +36,8 @@ public:
 		bool efficientOr = false;       // EfficientORTrigger
 		bool clearingActionOverride = true; // ClearingActionOverride
 		bool cutsceneAreaScripts = false;   // CutsceneAreascripts
+		bool areaOverride = false;          // AreaOverride
+		bool charNameIsGabber = false;      // CharnameIsGabber
 	} features;
 
 	struct TimeConstants {

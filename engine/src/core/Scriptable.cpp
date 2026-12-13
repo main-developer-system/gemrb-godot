@@ -235,7 +235,7 @@ void Scriptable::ExecuteScript(int scriptCount)
 
 	// don't touch if we're on autopilot for everything but the party, except for Edwin
 	if (UnselectableTimer && (UnselectableType & 1) == 0) {
-		if (!act || !act->inParty || act->GetLongName() != "Edwin") return;
+		if (!act || !act->InParty || act->GetLongName() != "Edwin") return;
 	}
 
 	// don't run if the final dialog action queue is still playing out (we're already out of dialog!)
@@ -250,13 +250,13 @@ void Scriptable::ExecuteScript(int scriptCount)
 
 	if (act) {
 		Game* game = core->GetGame();
-		if (act->inParty && game->nextBored > 100 && CurrentAction && act->ValidTarget(GA_SELECT)) {
+		if (act->InParty && game->nextBored > 100 && CurrentAction && act->ValidTarget(GA_SELECT)) {
 			// GemRB also counts the bard song and shaman dance modal states here (stage 10)
 			game->nextBored = 0;
 		}
 
 		// if party AI is disabled, don't run non-override scripts
-		if (act->inParty && !(game->ControlStatus & CS_PARTY_AI)) scriptCount = 1;
+		if (act->InParty && !(game->ControlStatus & CS_PARTY_AI)) scriptCount = 1;
 
 		// hardcoded action overrides like charm, confusion, panic and berserking
 		if (act->OverrideActions()) {
@@ -597,6 +597,39 @@ bool Actor::OverrideActions()
 void Actor::IdleActions(bool /*nonidle*/)
 {
 	// bored and idle sounds, looking around, the cleric/druid "follows" (stage 9)
+}
+
+int Actor::GetXPLevel(int /*modified*/) const
+{
+	ReportUnported("Actor::GetXPLevel (multiclass)");
+	return int(GetStat(IE_LEVEL));
+}
+
+int Actor::GetTotalAC() const
+{
+	ReportUnported("Actor::AC.GetTotal");
+	return int(GetStat(IE_ARMORCLASS));
+}
+
+ieDword Actor::GetActiveClass() const
+{
+	if (!(Modified[IE_MC_FLAGS] & MC_WAS_ANY)) {
+		return Modified[IE_CLASS];
+	}
+	ReportUnported("Actor::GetActiveClass (dual-classed)");
+	return Modified[IE_CLASS];
+}
+
+int Actor::GetClassLevel(const char* which) const
+{
+	ReportUnported((std::string("Actor::Get") + which + "Level").c_str());
+	return 0;
+}
+
+ieDword Actor::GetClassMask() const
+{
+	ReportUnported("Actor::GetClassMask");
+	return 0;
 }
 
 std::string Actor::dump() const

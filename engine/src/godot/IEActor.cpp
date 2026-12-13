@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "Interface.h"
 #include "IEActor.h"
 
 #include "Log.h"
@@ -17,7 +18,13 @@ namespace {
 std::string Std(const String& s) { return std::string(s.utf8().get_data()); }
 } // namespace
 
-IEActor::~IEActor() { FreeParts(); }
+IEActor::~IEActor()
+{
+	// the game keeps no pointers to a destroyed creature
+	std::erase(ie::core->GetGame()->PCs, &mover);
+	std::erase(ie::core->GetGame()->selected, &mover);
+	FreeParts();
+}
 
 // Godot resources must go before the engine shuts down, not at static destruction.
 void IEActor::release_shared() { GameSprite::ReleaseShared(); }
@@ -73,6 +80,7 @@ bool IEActor::set_animation(const Ref<IEResources>& r, int anim_id, const Packed
 	gd = r->game_data();
 	for (int i = 0; i < 7; ++i) colorStats[i] = i < colors.size() ? uint32_t(colors[i]) : 0;
 	// GemRB Actor::SetAnimationID
+	mover.anims = nullptr;
 	anims = std::make_unique<ie::CharAnimations>(*gd, uint32_t(anim_id) & 0xffff, uint32_t(armour));
 	if (anims->ResRefBase.IsEmpty()) {
 		anims.reset();
@@ -80,6 +88,7 @@ bool IEActor::set_animation(const Ref<IEResources>& r, int anim_id, const Packed
 		return false;
 	}
 	anims->SetColors(colorStats);
+	mover.anims = anims.get();
 	// GemRB Actor::SetAnimationID, the movement half:
 	// bird animations (circle size 0 in avatars.2da) are not hindered by the searchmap
 	mover.Modified[IE_DONOTJUMP] = anims->GetCircleSize() != 0 ? 0 : DNJ_BIRD;

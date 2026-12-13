@@ -17,6 +17,8 @@ void Interface::Init(GameData& gd)
 	features.efficientOr = gd.HasFeature("EfficientORTrigger");
 	features.clearingActionOverride = gd.HasFeature("ClearingActionOverride");
 	features.cutsceneAreaScripts = gd.HasFeature("CutsceneAreascripts");
+	features.areaOverride = gd.HasFeature("AreaOverride");
+	features.charNameIsGabber = gd.HasFeature("CharNameIsGabber");
 }
 
 } // namespace ie

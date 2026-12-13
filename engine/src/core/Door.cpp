@@ -28,13 +28,17 @@ void DoorTrigger::SetState(bool open)
 }
 
 Door::Door(const AreDoor& d, bool baseClosed, std::vector<uint16_t> tiles_, DoorTrigger trigger, bool reverse)
-	: ID(d.shortName), scriptName(d.longName), Flags(d.flags), OpenBBox(d.openBBox), ClosedBBox(d.closedBBox),
-	  open_ib(d.openImpeded), closed_ib(d.closedImpeded), KeyResRef(d.key), Script(d.script), Dialog(d.dialog),
+	: Scriptable(ST_DOOR), ID(d.shortName), Flags(d.flags), OpenBBox(d.openBBox), ClosedBBox(d.closedBBox),
+	  open_ib(d.openImpeded), closed_ib(d.closedImpeded), KeyResRef(d.key),
 	  Cursor(d.cursor), LockedStrRef(d.lockedStrRef), NameStrRef(d.nameStrRef), DiscoveryDiff(d.discoveryDiff),
 	  LockDifficulty(d.lockDifficulty), hp(d.hp), ac(d.ac), TrapDetectionDiff(d.trapDetect), TrapRemovalDiff(d.trapRemoval),
 	  Trapped(d.trapped), TrapDetected(d.trapDetected), TrapLaunch(d.trapLaunch), LinkedInfo(d.linkedInfo),
 	  tiles(std::move(tiles_)), doorTrigger(std::move(trigger)), closedIndex(baseClosed), reverseDoor(reverse)
 {
+	// AREImporter::GetDoor: the long name is the script name
+	SetScriptName(ieVariable(d.longName));
+	SetScript(d.script, 0);
+	SetDialog(d.dialog);
 	toOpen[0] = d.toOpen[0];
 	toOpen[1] = d.toOpen[1];
 	// GetDoor: the area's sounds, else the defaults (DEF_OPEN/DEF_CLOSE, or the hidden
@@ -175,6 +179,16 @@ bool Door::HitTest(const Point& p) const
 bool Door::Visible() const
 {
 	return (!(Flags & DOOR_SECRET) || (Flags & DOOR_FOUND)) && !(Flags & DOOR_HIDDEN);
+}
+
+} // namespace ie
+
+namespace ie {
+
+std::string Door::dump() const
+{
+	return std::format("Debugdump of Door {} ({}):\nDoor Open: {}\nDoor Locked: {}\nDoor Trapped: {}\n", GetScriptName().view(),
+			   ID.Str(), IsOpen() ? "Yes" : "No", (Flags & DOOR_LOCKED) ? "Yes" : "No", Trapped ? "Yes" : "No");
 }
 
 } // namespace ie

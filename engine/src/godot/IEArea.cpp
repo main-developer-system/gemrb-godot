@@ -234,6 +234,7 @@ bool IEArea::load_area(const Ref<IEResources>& res, const String& wed_resref, bo
 	// GemRB AREImporter: the search/height/light maps; actors draw y-sorted above the tiles
 	ClearAreObjects();
 	DetachActors();
+	areDoors.clear();
 	nav.reset();
 	if (auto props = ie::MakeTileProps(*res->game_data(), wedRef, ie::Size(width * 64, height * 64), true)) {
 		nav = std::make_unique<ie::Map>(std::move(*props));
@@ -346,7 +347,6 @@ void IEArea::_process(double)
 				nav->Tick();
 				++gameTime; // GemRB Game::AdvanceTime(1) once per game update
 				ie::core->GetGame()->GameTime = gameTime;
-				for (auto& d : areDoors) ++d->Ticks; // Scriptable::Update
 				UpdateFog(); // GlobalTimer::Update: map->UpdateFog() every game update
 			}
 			lastGameUpdate = now;
@@ -478,7 +478,7 @@ Array IEArea::get_doors() const
 	for (const auto& d : areDoors) {
 		Dictionary e;
 		e["name"] = String(d->ID.Str().c_str());
-		e["script_name"] = String(d->scriptName.c_str());
+		e["script_name"] = String(d->GetScriptName().c_str());
 		e["open"] = d->IsOpen() != 0;
 		e["pos"] = Vector2i(d->Pos.x, d->Pos.y);
 		e["secret"] = (d->Flags & DOOR_SECRET) != 0;
@@ -583,7 +583,10 @@ void IEArea::join_party(Node* node)
 	auto* actor = Object::cast_to<IEActor>(node);
 	if (!actor) return;
 	actor->Mover().Modified[IE_EXPLORE] = 1;
-	actor->Mover().inParty = true;
+	// Game::JoinParty: the next party slot
+	ie::Game* game = ie::core->GetGame();
+	if (game->InParty(&actor->Mover()) < 0) game->PCs.push_back(&actor->Mover());
+	actor->Mover().InParty = ie::ieByte(game->InParty(&actor->Mover()) + 1);
 	actor->Mover().Modified[IE_EA] = EA_PC; // Game::JoinParty: SetBase(IE_EA, EA_PC)
 	UpdateFog();
 }
@@ -753,6 +756,7 @@ void IEArea::ClearAreObjects()
 	}
 	areActors.clear();
 	areDoors.clear();
+	if (nav) nav->GetTileMap()->ClearDoors();
 	if (nav) nav->fog = nullptr;
 	fog.reset();
 	fogMesh.Clear();
@@ -839,7 +843,7 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		ie::DoorTrigger dt(d.open, std::move(openWalls), d.closed, std::move(closedWalls));
 		auto door = std::make_unique<ie::Door>(d, baseClosed, wd ? wd->cells : std::vector<uint16_t>(), std::move(dt), reverseDoor);
 		door->SetMap(nav.get());
-		areDoors.push_back(std::move(door));
+		areDoors.push_back(nav->GetTileMap()->AddDoor(std::move(door)));
 	}
 	// setting up doors at the end, so actors can be bumped if needed
 	for (auto& d : areDoors) {

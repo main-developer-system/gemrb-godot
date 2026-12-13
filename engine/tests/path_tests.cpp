@@ -111,7 +111,7 @@ int main(int argc, char** argv)
 		for (Movable* m : { &walker, &bystander }) {
 			m->Modified[IE_MOVEMENTRATE] = 9; // BG2 default
 			m->Modified[IE_EA] = 2; // PC: can bump, bumpable
-			m->inParty = true;
+			m->InParty = true;
 		}
 		std::uniform_int_distribution<size_t> pickW(0, walkable.size() - 1);
 		auto mainComp = comp[walkable[0].y * sz.w + walkable[0].x];

@@ -13,9 +13,10 @@ namespace ie {
 Map::Map(TileProps props)
 	: tileProps(std::move(props)), traversabilityCache(&tileProps, &cacheActors)
 {
+	core->GetGame()->AddMap(this);
 }
 
-void Map::AddActor(Movable* actor, const Point& pos)
+void Map::AddActor(Actor* actor, const Point& pos)
 {
 	actor->area = this;
 	actor->SetPos(pos);
@@ -28,7 +29,7 @@ void Map::AddActor(Movable* actor, const Point& pos)
 	}
 }
 
-void Map::RemoveActor(Movable* actor)
+void Map::RemoveActor(Actor* actor)
 {
 	ClearSearchMapFor(actor);
 	actors.erase(std::remove(actors.begin(), actors.end(), actor), actors.end());
@@ -61,6 +62,97 @@ void Map::Tick()
 			actor->DoStep(walkScale, time);
 		}
 	}
+
+	// Check if we need to start some door scripts
+	for (const auto& door : TMap->GetDoors()) {
+		door->Update();
+	}
+}
+
+static inline bool MustSave(const Actor* actor)
+{
+	if (actor->Persistent()) {
+		return false;
+	}
+	// check for familiars, summons?
+	return true;
+}
+
+int Map::GetActorCount(bool any) const
+{
+	if (any) {
+		return int(actors.size());
+	}
+	int ret = 0;
+	for (const Actor* actor : actors) {
+		if (MustSave(actor)) ret++;
+	}
+	return ret;
+}
+
+Actor* Map::GetActor(int index, bool any) const
+{
+	if (any) {
+		return actors[size_t(index)];
+	}
+	for (auto actor : actors) {
+		if (!MustSave(actor)) continue;
+		if (!index--) return actor;
+	}
+	return nullptr;
+}
+
+Actor* Map::GetActor(const ieVariable& name, int flags) const
+{
+	// if there is more than one match, return the most recently created actor
+	// since they always get added at the end, we can just reverse the search order
+	// fixes pst ar1500 1500cs6 cutscene not displaying text properly
+	for (auto iter = actors.rbegin(); iter != actors.rend(); ++iter) {
+		Actor* actor = *iter;
+		if (actor->GetScriptName() == name) {
+			// there can be more with the same scripting name, see bg2/ar0014.baf
+			if (!actor->ValidTarget(flags)) continue;
+			return actor;
+		}
+	}
+	return nullptr;
+}
+
+Actor* Map::GetActorByGlobalID(ieDword objectID) const
+{
+	if (!objectID) return nullptr;
+	for (const auto& actor : actors) {
+		if (actor->GetGlobalID() == objectID) return actor;
+	}
+	return nullptr;
+}
+
+Scriptable* Map::GetScriptableByGlobalID(ieDword objectID)
+{
+	if (!objectID) return nullptr;
+	Scriptable* scr = GetActorByGlobalID(objectID);
+	if (scr) return scr;
+	// info points and containers come with their classes
+	for (const auto& door : TMap->GetDoors()) {
+		if (door->GetGlobalID() == objectID) return door.get();
+	}
+	// GemRB returns the map itself last; the area scriptable arrives with the area script
+	return nullptr;
+}
+
+Map::~Map()
+{
+	core->GetGame()->RemoveMap(this);
+}
+
+bool Map::IsVisibleLOS(const Point& s, const Point& d) const
+{
+	return PathFinder::IsVisibleLOS(tileProps, s, d);
+}
+
+bool Map::IsVisibleLOS(const SearchmapPoint& s, const SearchmapPoint& d) const
+{
+	return PathFinder::IsVisibleLOS(tileProps, s, d);
 }
 
 bool Map::IsExplored(const Point& p) const

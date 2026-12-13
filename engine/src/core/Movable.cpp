@@ -753,9 +753,9 @@ void Movable::MoveTo(const Point& Des)
 	}
 }
 
-void Movable::Stop()
+void Movable::Stop(int flags)
 {
-	// GemRB Scriptable::Stop also clears the action queue (stage 11)
+	Scriptable::Stop(flags);
 	ClearPath(true);
 }
 
@@ -864,7 +864,7 @@ void Movable::WalkTo(const Point& Des, ieDword flags, int MinDistance, FindPathR
 
 // ---- Core.cpp
 
-unsigned int Distance(const Point& p, const Movable* b)
+unsigned int Distance(const Point& p, const Scriptable* b)
 {
 	long x = p.x - b->Pos.x;
 	long y = p.y - b->Pos.y;
@@ -872,14 +872,38 @@ unsigned int Distance(const Point& p, const Movable* b)
 }
 
 constexpr int DistanceFactor = 4; // ignore angle, go for the bigger size between [3, 4]
-unsigned int PersonalDistance(const Point& p, const Movable* b)
+unsigned int PersonalDistance(const Point& p, const Scriptable* b)
 {
 	long x = p.x - b->Pos.x;
 	long y = p.y - b->Pos.y;
 	auto ret = std::hypot(x, y);
-	ret -= b->CircleSize2Radius() * DistanceFactor;
+	if (b->Type == ST_ACTOR) {
+		ret -= static_cast<const Movable*>(b)->CircleSize2Radius() * DistanceFactor;
+	}
 	if (ret < 0) return (unsigned int) 0;
 	return (unsigned int) ret;
+}
+
+unsigned int Distance(const Scriptable* a, const Scriptable* b)
+{
+	return Distance(a->Pos, b);
+}
+
+unsigned int SquaredDistance(const Scriptable* a, const Scriptable* b)
+{
+	return SquaredDistance(a->Pos, b->Pos);
+}
+
+bool WithinRange(const Scriptable* actor, const Point& dest, int distance)
+{
+	float_t angle = AngleFromPoints(actor->Pos, dest);
+	return Distance(dest, actor) <= Feet2Pixels(distance, angle);
+}
+
+bool WithinPersonalRange(const Scriptable* actor, const Point& dest, int distance)
+{
+	float_t angle = AngleFromPoints(actor->Pos, dest);
+	return PersonalDistance(dest, actor) <= Feet2Pixels(distance, angle);
 }
 
 float_t Feet2Pixels(int feet, float_t angle)
@@ -898,15 +922,115 @@ bool Movable::Schedule(ieDword gametime, bool checkhide) const
 	return GameTime::Schedule(appearance, gametime);
 }
 
-bool Movable::ValidTarget(int gaFlags, const Movable* checker) const
+bool Movable::IsInvisibleTo(const Scriptable* checker, int flags) const
 {
-	if ((gaFlags & GA_NO_SELF) && checker && checker == this) return false;
-	if ((gaFlags & GA_NO_UNSCHEDULED) && !inParty) {
+	if (core->features.rules3ed) {
+		if (Modified[IE_MC_FLAGS] & MC_SEENPARTY) return false;
+		// also false if the current action is a dialog one (8, 137, 198)
+		if (core->inDialog) return false;
+	}
+
+	// consider underground ankhegs completely invisible to everyone
+	if (GetStance() == IE_ANI_WALK && anims && anims->GetAnimType() == IE_ANI_TWO_PIECE) {
+		return true;
+	}
+
+	bool canSeeInvisibles = false;
+	if (const Movable* checker2 = Scriptable::As<Movable>(checker)) {
+		canSeeInvisibles = checker2->Modified[IE_SEEINVISIBLE];
+	}
+	if (canSeeInvisibles) return false;
+
+	// pst uses STATE_PST_INVIS here (CFGCache.stateInvisible)
+	if (flags & 1 && Modified[IE_STATE_ID] & STATE_INVISIBLE) return true;
+	if (flags & 2 && Modified[IE_STATE_ID] & STATE_INVIS2) return true;
+	// flags & 4: the sanctuary spell state comes with spell states (stage 10)
+	return false;
+}
+
+int Movable::Immobile() const
+{
+	if (GetStat(IE_CASTERHOLD)) return 1;
+	if (GetStat(IE_HELD)) return 1;
+	if (GetStat(IE_STATE_ID) & STATE_STILL) return 1;
+	// Game::TimeStoppedFor arrives with the time stop effect
+	return 0;
+}
+
+bool Movable::ValidTarget(int ga_flags, const Scriptable* checker) const
+{
+	// scripts can still see this type of actor
+
+	if (ga_flags & GA_NO_SELF) {
+		if (checker && checker == this) return false;
+	}
+
+	if (ga_flags & GA_NO_UNSCHEDULED && !InParty) {
 		if (Modified[IE_AVATARREMOVAL]) return false;
 		if (!Schedule(core->GetGame()->GameTime, true)) return false;
 	}
-	// TODO(stage 9): GA_NO_DEAD also checks the STATE_DEAD stat
-	if ((gaFlags & GA_NO_DEAD) && (InternalFlags & IF_REALLYDIED)) return false;
+
+	if (ga_flags & GA_NO_HIDDEN) {
+		if (IsInvisibleTo(checker)) return false;
+	}
+
+	if (ga_flags & GA_NO_ALLY) {
+		if (InParty) return false;
+		if (Modified[IE_EA] <= EA_GOODCUTOFF) return false;
+	}
+
+	if (ga_flags & GA_NO_ENEMY) {
+		if (!InParty && (Modified[IE_EA] >= EA_EVILCUTOFF)) return false;
+	}
+
+	if (ga_flags & GA_NO_NEUTRAL) {
+		if ((Modified[IE_EA] > EA_GOODCUTOFF) && (Modified[IE_EA] < EA_EVILCUTOFF)) return false;
+	}
+
+	switch (ga_flags & GA_ACTION) {
+		case GA_PICK:
+			if (Modified[IE_STATE_ID] & STATE_CANTSTEAL) return false;
+			break;
+		case GA_TALK:
+			// can't talk to dead
+			if (Modified[IE_STATE_ID] & (STATE_CANTLISTEN ^ STATE_SLEEP)) return false;
+			// can't talk to hostile
+			if (Modified[IE_EA] >= EA_EVILCUTOFF) return false;
+			// neither to bats and birds
+			if (anims && anims->GetCircleSize() == 0) return false;
+			break;
+		default:
+			break;
+	}
+	if (ga_flags & GA_NO_DEAD) {
+		if (InternalFlags & IF_REALLYDIED) return false;
+		if (Modified[IE_STATE_ID] & STATE_DEAD) return false;
+	}
+	if (ga_flags & GA_SELECT) {
+		if (UnselectableTimer) return false;
+		if (Immobile()) return false;
+		if (Modified[IE_STATE_ID] & (STATE_MINDLESS ^ STATE_CHARMED)) {
+			return false;
+		}
+		// charmed actors are only selectable if they were charmed by the party
+		if ((Modified[IE_STATE_ID] & STATE_CHARMED) && Modified[IE_EA] == EA_CHARMEDPC) return false;
+		if (Modified[IE_STATE_ID] & STATE_BERSERK) {
+			if (Modified[IE_CHECKFORBERSERK]) return false;
+		}
+	}
+	if (ga_flags & GA_ONLY_BUMPABLE) {
+		if (!IsBumpable()) return false;
+	}
+	if (ga_flags & GA_CAN_BUMP) {
+		if (!CanBump()) return false;
+	}
+	if (ga_flags & GA_BIGBAD) {
+		ieDword animID = Modified[IE_ANIMATION_ID];
+		// accept only a subset of ranges 0x1200-0x12FF and 0x1400-0x1FFF
+		if (animID < 0x1200 || (animID >= 0x1300 && animID < 0x1400)) return false;
+		if (animID >= 0x2000) return false;
+		if ((animID & 0xf00) != 0x200 || (animID & 0xf) >= 9) return false;
+	}
 	return true;
 }
 

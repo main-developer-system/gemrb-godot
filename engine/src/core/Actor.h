@@ -25,6 +25,33 @@ public:
 	// Actor::ResetAttackProjectile
 	void ResetAttackProjectile() {}
 	std::string dump() const override;
+	// Actor::GetXPLevel: the average of the class levels; until classes are ported
+	// (stage 9) the first level stat, which is right for single-classed creatures
+	int GetXPLevel(int modified) const;
+	// Actor::AC.GetTotal: natural, armour, deflection and the rest come with items and
+	// effects (stage 9 and 10); until then the CRE's armour class stat
+	int GetTotalAC() const;
+	ieDword GetBase(unsigned int stat) const { return GetStat(stat); } // no effects yet: base == modified
+	bool IsSelected() const { return selected; }
+	bool selected = false; // Selectable::Selected (stage 8)
+	// Actor::GetActiveClass: the class, or for an inactive dual-class the old one
+	ieDword GetActiveClass() const;
+	// the class level getters and the class mask come with the class tables (stage 9)
+	int GetClassLevel(const char* which) const;
+	ieDword GetClassMask() const;
+	int GetFighterLevel() const { return GetClassLevel("Fighter"); }
+	int GetMageLevel() const { return GetClassLevel("Mage"); }
+	int GetThiefLevel() const { return GetClassLevel("Thief"); }
+	int GetBardLevel() const { return GetClassLevel("Bard"); }
+	int GetClericLevel() const { return GetClassLevel("Cleric"); }
+	int GetDruidLevel() const { return GetClassLevel("Druid"); }
+	int GetMonkLevel() const { return GetClassLevel("Monk"); }
+	int GetPaladinLevel() const { return GetClassLevel("Paladin"); }
+	int GetRangerLevel() const { return GetClassLevel("Ranger"); }
+	int GetSorcererLevel() const { return GetClassLevel("Sorcerer"); }
+	int GetShamanLevel() const { return GetClassLevel("Shaman"); }
+	// Actor::Persistent: party members and game (save) actors are not the area's
+	bool Persistent() const { return InParty || (InternalFlags & IF_FROMGAME); }
 };
 
 } // namespace ie

@@ -4,7 +4,8 @@
 // backoff / DoStepForActor loop). Scripts, triggers and the rest of Map come later.
 #pragma once
 
-#include "Movable.h"
+#include "Actor.h"
+#include "TileMap.h"
 #include "TileProps.h"
 #include "TraversabilityCache.h"
 
@@ -17,6 +18,7 @@ class AreaFog;
 class Map {
 public:
 	explicit Map(TileProps props);
+	~Map();
 	Map(const Map&) = delete;
 	Map& operator=(const Map&) = delete;
 
@@ -26,15 +28,28 @@ public:
 	// Map::IsExplored / IsVisible; an area without fog is all explored and visible
 	bool IsExplored(const Point& p) const;
 	bool IsVisible(const Point& p) const;
-	std::vector<Movable*> actors;
+	std::vector<Actor*> actors;
+	std::unique_ptr<TileMap> TMap = std::make_unique<TileMap>();
 
 	// Map::AddActor / RemoveActor (search map and traversability bookkeeping only)
-	void AddActor(Movable* actor, const Point& pos);
-	void RemoveActor(Movable* actor);
+	void AddActor(Actor* actor, const Point& pos);
+	void RemoveActor(Actor* actor);
+	TileMap* GetTileMap() const { return TMap.get(); }
+
+	// Map actor lookups. "any" also counts the party; without it only the area's own
+	// creatures (GemRB: !IsInExtendedParty)
+	int GetActorCount(bool any) const;
+	Actor* GetActor(int index, bool any) const;
+	Actor* GetActor(const ieVariable& name, int flags) const;
+	Actor* GetActorByGlobalID(ieDword objectID) const;
+	Scriptable* GetScriptableByGlobalID(ieDword objectID);
+	Scriptable* GetScriptByGlobalID(ieDword objectID) { return GetScriptableByGlobalID(objectID); }
 
 	// one game tick: GemRB Map::UpdateScripts' movement part, plus Game::Ticks++
 	void Tick();
 
+	bool IsVisibleLOS(const Point& s, const Point& d) const;
+	bool IsVisibleLOS(const SearchmapPoint& s, const SearchmapPoint& d) const;
 	PathMapFlags GetBlocked(const Point& p) const;
 	PathMapFlags GetBlockedInRadius(const Point& p, unsigned int size, bool stopOnImpassable = true) const;
 	bool IsWalkableTo(const Point& s, const Point& d, bool actorsAreBlocking, const Movable* caller) const;

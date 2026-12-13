@@ -9,6 +9,7 @@
 #include "Polygon.h"
 #include "Region.h"
 #include "ResRef.h"
+#include "Scriptable.h"
 #include "TileProps.h"
 
 #include <memory>
@@ -33,32 +34,28 @@ private:
 	bool isOpen = false;
 };
 
-class Door {
+class Door : public Scriptable {
 public:
 	// AREImporter::GetDoor + TileMap::AddDoor
 	Door(const AreDoor& def, bool baseClosed, std::vector<uint16_t> tiles, DoorTrigger trigger, bool reverseDoor);
 
 	ResRef ID;              // the WED door name (Door::SetName)
-	std::string scriptName; // the long name
 	uint32_t Flags = 0;
 	Region OpenBBox, ClosedBBox;
 	std::vector<SearchmapPoint> open_ib, closed_ib;
-	Point Pos;
 	std::shared_ptr<Gem_Polygon> outline;
 	Point toOpen[2];
-	ResRef OpenSound, CloseSound, KeyResRef, Script, Dialog;
+	ResRef OpenSound, CloseSound, KeyResRef;
 	uint32_t Cursor = 0, LockedStrRef = 0xffffffff, NameStrRef = 0xffffffff;
 	uint32_t DiscoveryDiff = 0, LockDifficulty = 0;
 	uint16_t hp = 0, ac = 0, TrapDetectionDiff = 0, TrapRemovalDiff = 0, Trapped = 0, TrapDetected = 0;
 	Point TrapLaunch;
 	std::string LinkedInfo;
-	int Ticks = 0; // Scriptable::Ticks: 0 until the area has run a tick with it
 
 	// the WED cells this door animates and the tile index they show (Tile::tileIndex)
 	const std::vector<uint16_t>& Tiles() const { return tiles; }
 	uint8_t TileState() const { return tileState; }
 
-	void SetMap(Map* nav) { area = nav; }
 	// Door::SetDoorOpen. playsound is set for doors opened in play (not on load): then
 	// creatures in the way are pushed aside, and a closing door they block stays open.
 	// Returns false if the door could not close.
@@ -66,6 +63,7 @@ public:
 	int IsOpen() const;
 	bool HitTest(const Point& p) const;
 	bool Visible() const; // not secret, or a found secret door
+	std::string dump() const override;
 	std::shared_ptr<Gem_Polygon> OpenTriggerArea() const { return doorTrigger.StatePolygon(true); }
 	std::shared_ptr<Gem_Polygon> ClosedTriggerArea() const { return doorTrigger.StatePolygon(false); }
 
@@ -75,7 +73,6 @@ private:
 	void ImpedeBlocks(const std::vector<SearchmapPoint>& points, PathMapFlags value) const;
 	bool BlockedOpen(bool open, bool forceOpen) const;
 
-	Map* area = nullptr;
 	std::vector<uint16_t> tiles;
 	DoorTrigger doorTrigger;
 	bool closedIndex = false;

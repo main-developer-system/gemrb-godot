@@ -175,7 +175,7 @@ private:
 	String areName;
 	std::vector<std::unique_ptr<AreaAnim>> anims;
 	std::vector<ObjectID> areActors;
-	std::vector<std::unique_ptr<ie::Door>> areDoors;
+	std::vector<ie::Door*> areDoors; // owned by nav->TMap, in area order
 	bool showObjects = false;
 	std::unique_ptr<ie::AreaFog> fog;
 	ie::FogMesh fogMesh;

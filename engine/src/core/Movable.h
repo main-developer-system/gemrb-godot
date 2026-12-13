@@ -56,6 +56,7 @@ class Movable;
 #define GA_NO_UNSCHEDULED 16384
 #define GA_ONLY_BUMPABLE  32768
 #define GA_CAN_BUMP       65536
+#define GA_BIGBAD         131072
 
 // GemRB MovementState, see the long comment in GemRB's Movable.h
 enum class MovementState {
@@ -76,7 +77,7 @@ public:
 	int circleSize = 1;
 	ieDword appearance = 0xffffff; // Actor::appearance: the hours it is on the map
 	std::array<ieDword, MAX_STATS> Modified {}; // Actor::Modified (no effects yet: the base stats)
-	bool inParty = false; // Actor::IsInExtendedParty
+	ieByte InParty = 0; // Actor::InParty: the party slot, 1 based; 0 if not in the party
 	Point Destination;
 	Point HomeLocation;
 	ieWord maxWalkDistance = 0;
@@ -92,8 +93,13 @@ public:
 	bool CanBump() const;
 	// Actor::Schedule
 	bool Schedule(ieDword gametime, bool checkhide) const;
-	// Actor::ValidTarget for GA_NO_DEAD, GA_NO_UNSCHEDULED and GA_NO_SELF
-	bool ValidTarget(int gaFlags, const Movable* checker = nullptr) const;
+	// Actor::ValidTarget
+	bool ValidTarget(int gaFlags, const Scriptable* checker = nullptr) const;
+	// Actor::IsInvisibleTo; flags: 1 invisibility, 2 improved invisibility, 4 sanctuary
+	bool IsInvisibleTo(const Scriptable* checker, int flags = 1) const;
+	// Actor::Immobile (time stop comes with its effect)
+	int Immobile() const;
+	const CharAnimations* anims = nullptr; // Actor::anims, owned by the Godot actor
 	// Selectable::IsOver
 	bool IsOver(const Point& p) const;
 	int CircleSize2Radius() const { return ie::CircleSize2Radius(circleSize); }
@@ -150,7 +156,7 @@ public:
 	// Actor::NewPath: re-path to Destination after a backoff
 	void NewPath();
 	void MoveTo(const Point& Des);
-	void Stop();
+	void Stop(int flags = 0) override;
 	void ClearPath(bool resetDestination = true);
 	Point GetMostLikelyPosition() const;
 
@@ -183,8 +189,12 @@ private:
 };
 
 // Core.cpp helpers
-unsigned int Distance(const Point& p, const Movable* b);
-unsigned int PersonalDistance(const Point& p, const Movable* b);
+unsigned int Distance(const Point& p, const Scriptable* b);
+unsigned int Distance(const Scriptable* a, const Scriptable* b);
+unsigned int SquaredDistance(const Scriptable* a, const Scriptable* b);
+unsigned int PersonalDistance(const Point& p, const Scriptable* b);
+bool WithinRange(const Scriptable* actor, const Point& dest, int distance);
+bool WithinPersonalRange(const Scriptable* actor, const Point& dest, int distance);
 float_t Feet2Pixels(int feet, float_t angle);
 
 } // namespace ie
