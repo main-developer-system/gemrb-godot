@@ -85,6 +85,10 @@ bool CreFile::Open(DataStream& s, GameData& gd, CreData& a)
 	a.LongStrRef = Rd<uint32_t>(s);
 	a.ShortStrRef = Rd<uint32_t>(s);
 	if (a.ShortStrRef == 0xffffffff) a.ShortStrRef = a.LongStrRef;
+	// not stored anywhere: Scriptable::VOODOO_VISUAL_RANGE (28; PST 34, stage 14) and
+	// VOODOO_DIALOG_RANGE
+	a.BaseStats[IE_VISUALRANGE] = 28;
+	a.BaseStats[IE_DIALOGRANGE] = 15; // voodooconst.h VOODOO_DIALOG_RANGE
 	auto& st = a.BaseStats;
 	st[IE_MC_FLAGS] = Rd<uint32_t>(s);
 	st[IE_XPVALUE] = Rd<uint32_t>(s);

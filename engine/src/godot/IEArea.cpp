@@ -339,13 +339,14 @@ void IEArea::_process(double)
 	// GemRB Interface::Main: a game update every 1000 / ticksPerSec ms ("Maximum Frame Rate"
 	// 30 halved: 15 a second); lastGameUpdate is set to now, so a late frame does not catch up
 	if (nav) {
-		static const uint64_t oneTick = 1000 / 15;
+		const uint64_t oneTick = 1000 / uint64_t(std::max(1, ticksPerSecond));
 		if (now - lastGameUpdate >= oneTick) {
 			if (!paused) {
 				nav->Tick();
 				++gameTime; // GemRB Game::AdvanceTime(1) once per game update
 				nav->gameTime = gameTime;
 				for (auto& d : areDoors) ++d->Ticks; // Scriptable::Update
+				UpdateFog(); // GlobalTimer::Update: map->UpdateFog() every game update
 			}
 			lastGameUpdate = now;
 			for (ObjectID id : actorIds) {
@@ -486,6 +487,115 @@ Array IEArea::get_doors() const
 	return out;
 }
 
+// Map::GetNextAreaAnimation: an animation shows once any corner of its drawing box
+// (and the edge midpoints, for big ones) is explored, or visible for NotInFog ones
+bool IEArea::AnimVisibleInFog(const AreaAnim& a) const
+{
+	if (!fog || !showFog) return true;
+	ie::Region bbox = a.DrawingRegion();
+	std::vector<ie::Point> verts { bbox.origin, bbox.Maximum(), ie::Point(bbox.x + bbox.w, bbox.y), ie::Point(bbox.x, bbox.y + bbox.h) };
+	if (bbox.w > 150 || bbox.h > 150) {
+		verts.emplace_back(bbox.x, bbox.y + bbox.h / 2);
+		verts.emplace_back(bbox.x + bbox.w, bbox.y + bbox.h / 2);
+		verts.emplace_back(bbox.x + bbox.w / 2, bbox.y);
+		verts.emplace_back(bbox.x + bbox.w / 2, bbox.y + bbox.h);
+	}
+	for (const auto& point : verts) {
+		if ((a.flags & ie::A_ANI_NOT_IN_FOG) ? fog->IsVisible(point) : fog->IsExplored(point)) return true;
+	}
+	return false;
+}
+
+// Map::UpdateFog for the creatures that explore, then FogRenderer's geometry, rebuilt
+// only when a bitmap changed
+void IEArea::UpdateFog()
+{
+	if (!fog || !nav) return;
+	std::vector<ie::FogViewer> viewers;
+	for (ObjectID id : actorIds) {
+		auto* actor = Object::cast_to<IEActor>(ObjectDB::get_instance(id));
+		if (!actor || !actor->HasAnims()) continue; // !actor->GetAnims()
+		const ie::Movable& m = actor->Mover();
+		if (!m.Modified[IE_EXPLORE]) continue;
+		const ie::ieDword state = m.Modified[IE_STATE_ID];
+		if (state & STATE_CANTSEE) continue;
+		ie::FogViewer v;
+		v.SMPos = m.SMPos;
+		v.visualRange = int(m.Modified[IE_VISUALRANGE]);
+		v.circleSize = actor->get_circle_size();
+		v.blind = (state & STATE_BLIND) != 0;
+		viewers.push_back(v);
+	}
+	fog->UpdateFog(nav->tileProps, viewers);
+
+	RenderingServer* rs = RenderingServer::get_singleton();
+	if (!fogItem.is_valid()) {
+		fogItem = rs->canvas_item_create();
+		rs->canvas_item_set_parent(fogItem, get_canvas_item());
+		rs->canvas_item_set_z_index(fogItem, 1); // over every creature and animation
+	}
+	const bool same = !fogDirty
+		&& std::equal(fog->ExploredBitmap.begin(), fog->ExploredBitmap.end(), fogShownExplored.begin(), fogShownExplored.end())
+		&& std::equal(fog->VisibleBitmap.begin(), fog->VisibleBitmap.end(), fogShownVisible.begin(), fogShownVisible.end());
+	if (same) return;
+	fogDirty = false;
+	fogShownExplored.assign(fog->ExploredBitmap.begin(), fog->ExploredBitmap.end());
+	fogShownVisible.assign(fog->VisibleBitmap.begin(), fog->VisibleBitmap.end());
+
+	rs->canvas_item_clear(fogItem);
+	if (!showFog) return;
+	const uint64_t t0 = Time::get_singleton()->get_ticks_usec();
+	ie::BuildFogMesh(&fog->ExploredBitmap, &fog->VisibleBitmap, fog->FogMapSize(),
+			 ie::Size(int(width) * 64, int(height) * 64), fog->explore.LargeFog, fogMesh);
+	const size_t n = fogMesh.alpha.size();
+	PackedVector2Array pts;
+	PackedColorArray cols;
+	pts.resize(int64_t(n));
+	cols.resize(int64_t(n));
+	Vector2* pw = pts.ptrw();
+	Color* cw = cols.ptrw();
+	for (size_t i = 0; i < n; ++i) {
+		pw[i] = Vector2(fogMesh.xy[i * 2], fogMesh.xy[i * 2 + 1]);
+		cw[i] = Color(0, 0, 0, fogMesh.alpha[i] / 255.0f);
+	}
+	if (n) rs->canvas_item_add_triangle_array(fogItem, PackedInt32Array(), pts, cols);
+	fogBuildMs = double(Time::get_singleton()->get_ticks_usec() - t0) / 1000.0;
+}
+
+void IEArea::set_show_fog(bool show)
+{
+	showFog = show;
+	fogDirty = true;
+	UpdateFog();
+}
+
+void IEArea::explore_all(bool explored)
+{
+	if (!fog) return;
+	fog->FillExplored(explored);
+	fogDirty = true;
+	UpdateFog();
+}
+
+void IEArea::join_party(Node* node)
+{
+	auto* actor = Object::cast_to<IEActor>(node);
+	if (!actor) return;
+	actor->Mover().Modified[IE_EXPLORE] = 1;
+	actor->Mover().inParty = true;
+	UpdateFog();
+}
+
+bool IEArea::is_visible_at(const Vector2i& pos) const
+{
+	return !fog || fog->IsVisible(ie::Point(pos.x, pos.y));
+}
+
+bool IEArea::is_explored_at(const Vector2i& pos) const
+{
+	return !fog || fog->IsExplored(ie::Point(pos.x, pos.y));
+}
+
 void IEArea::set_show_objects(bool show)
 {
 	showObjects = show;
@@ -574,6 +684,13 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("is_door_open", "name"), &IEArea::is_door_open);
 	ClassDB::bind_method(D_METHOD("get_door_at", "pos"), &IEArea::get_door_at);
 	ClassDB::bind_method(D_METHOD("get_doors"), &IEArea::get_doors);
+	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);
+	ClassDB::bind_method(D_METHOD("get_show_fog"), &IEArea::get_show_fog);
+	ClassDB::bind_method(D_METHOD("explore_all", "explored"), &IEArea::explore_all);
+	ClassDB::bind_method(D_METHOD("join_party", "actor"), &IEArea::join_party);
+	ClassDB::bind_method(D_METHOD("is_visible_at", "pos"), &IEArea::is_visible_at);
+	ClassDB::bind_method(D_METHOD("is_explored_at", "pos"), &IEArea::is_explored_at);
+	ClassDB::bind_method(D_METHOD("get_fog_build_ms"), &IEArea::get_fog_build_ms);
 	ClassDB::bind_method(D_METHOD("set_show_objects", "show"), &IEArea::set_show_objects);
 	ClassDB::bind_method(D_METHOD("get_show_objects"), &IEArea::get_show_objects);
 	ClassDB::bind_method(D_METHOD("set_paused", "paused"), &IEArea::set_paused);
@@ -600,6 +717,10 @@ void IEArea::_bind_methods()
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_walls"), "set_show_walls", "get_show_walls");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_objects"), "set_show_objects", "get_show_objects");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "show_fog"), "set_show_fog", "get_show_fog");
+	ClassDB::bind_method(D_METHOD("set_ticks_per_second", "tps"), &IEArea::set_ticks_per_second);
+	ClassDB::bind_method(D_METHOD("get_ticks_per_second"), &IEArea::get_ticks_per_second);
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "ticks_per_second"), "set_ticks_per_second", "get_ticks_per_second");
 }
 
 IEArea::~IEArea()
@@ -609,6 +730,7 @@ IEArea::~IEArea()
 	if (tileItem.is_valid()) RenderingServer::get_singleton()->free_rid(tileItem);
 	if (debugItem.is_valid()) RenderingServer::get_singleton()->free_rid(debugItem);
 	if (objectItem.is_valid()) RenderingServer::get_singleton()->free_rid(objectItem);
+	if (fogItem.is_valid()) RenderingServer::get_singleton()->free_rid(fogItem);
 }
 
 // ---- ARE objects ----
@@ -629,6 +751,11 @@ void IEArea::ClearAreObjects()
 	}
 	areActors.clear();
 	areDoors.clear();
+	fog.reset();
+	fogMesh.Clear();
+	fogShownExplored.clear();
+	fogShownVisible.clear();
+	if (fogItem.is_valid()) RenderingServer::get_singleton()->canvas_item_clear(fogItem);
 	are.reset();
 	areName = String();
 }
@@ -712,6 +839,13 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		ApplyDoorTiles(*d);
 	}
 	DrawObjectDebug();
+
+	// fog of war: the explored bitmap as saved, then the first sight update
+	fog = std::make_unique<ie::AreaFog>(ie::Size(int(width), int(height)), gd.HasFeature("SmallFog"));
+	fog->areaType = are->areaType;
+	fog->LoadExplored(are->explored);
+	fogDirty = true;
+	UpdateFog();
 	return true;
 }
 
@@ -799,8 +933,7 @@ void IEArea::DrawAnimations()
 	const AreaAnim* master = nullptr; // the first Sync animation, for syncing purposes
 	for (auto& ap : anims) {
 		AreaAnim& a = *ap;
-		const bool visible = (a.flags & ie::A_ANI_ACTIVE) && ie::GameTime::Schedule(a.def.appearance, gameTime);
-		// TODO(fog of war): GemRB also skips animations nobody has explored yet
+		const bool visible = (a.flags & ie::A_ANI_ACTIVE) && ie::GameTime::Schedule(a.def.appearance, gameTime) && AnimVisibleInFog(a);
 		rs->canvas_item_set_visible(a.group, visible);
 		if (!visible) continue;
 
@@ -855,9 +988,23 @@ void IEArea::DrawActors()
 		if (!actor) continue;
 		// SetPriority: creatures out of their schedule are neither drawn nor run
 		const bool scheduled = actor->Mover().Schedule(gameTime, true);
-		actor->set_visible(scheduled);
-		if (!scheduled) continue;
+		if (!scheduled) {
+			actor->set_visible(false);
+			continue;
+		}
+		// always update the animations even if we arent visible
 		actor->Advance();
+		bool visible = true;
+		if (fog && showFog) {
+			const ie::Movable& m = actor->Mover();
+			visible = false;
+			if (fog->IsExplored(m.Pos)) {
+				// apparently birds and the dead are always visible?
+				visible = fog->IsVisible(m.Pos) || (m.Modified[IE_DONOTJUMP] & DNJ_BIRD) || (m.InternalFlags & IF_REALLYDIED);
+			}
+		}
+		actor->set_visible(visible);
+		if (!visible) continue;
 		StencilTexture& st = actor->WallStencil();
 		st.channel = ie::StencilChannel::None;
 		if (!actor->IsBird()) { // birds are never occluded

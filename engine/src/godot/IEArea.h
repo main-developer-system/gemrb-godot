@@ -10,6 +10,7 @@
 
 #include "AreFile.h"
 #include "AreaNav.h"
+#include "AreaFog.h"
 #include "AreaWalls.h"
 #include "Door.h"
 #include "GameSprite.h"
@@ -64,6 +65,19 @@ public:
 	Array get_doors() const; // {name, open, pos, secret, locked} per ARE door
 	// debug outlines of doors, containers and regions (GemRB DEBUG_SHOW_DOORS etc.)
 	void set_show_objects(bool show);
+	// fog of war (on once an ARE is loaded); off shows the whole area, like GemRB's
+	// DEBUG_SHOW_FOG_ALL
+	void set_show_fog(bool show);
+	bool get_show_fog() const { return showFog; }
+	void explore_all(bool explored); // Map::FillExplored
+	// Game::JoinParty: the creature explores (IE_EXPLORE) and is in the party
+	void join_party(Node* actor);
+	bool is_visible_at(const Vector2i& pos) const;
+	bool is_explored_at(const Vector2i& pos) const;
+	double get_fog_build_ms() const { return fogBuildMs; }
+	// game updates a second: GemRB's 15; tests raise it to play faster than real time
+	void set_ticks_per_second(int tps) { ticksPerSecond = tps; }
+	int get_ticks_per_second() const { return ticksPerSecond; }
 	bool get_show_objects() const { return showObjects; }
 	void set_paused(bool p) { paused = p; } // GemRB freezes gameAnimation tiles while paused
 	bool is_paused() const { return paused; }
@@ -128,6 +142,8 @@ private:
 	void ApplyDoorTiles(const ie::Door& d);
 	void DrawWallDebug();
 	void DrawObjectDebug();
+	void UpdateFog();
+	bool AnimVisibleInFog(const struct AreaAnim& a) const;
 	const ie::Color* GlobalTint() const;
 	void UpdateTileTint();
 	Color tileTint = Color(1, 1, 1);
@@ -160,6 +176,14 @@ private:
 	std::vector<ObjectID> areActors;
 	std::vector<std::unique_ptr<ie::Door>> areDoors;
 	bool showObjects = false;
+	std::unique_ptr<ie::AreaFog> fog;
+	ie::FogMesh fogMesh;
+	std::vector<uint8_t> fogShownExplored, fogShownVisible;
+	RID fogItem;
+	bool showFog = true;
+	bool fogDirty = true;
+	double fogBuildMs = 0;
+	int ticksPerSecond = 15;
 	unsigned gameTime = 0;
 	Ref<IEResources> resources;
 	std::vector<ObjectID> actorIds;

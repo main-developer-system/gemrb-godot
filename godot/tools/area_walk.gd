@@ -5,7 +5,7 @@
 #       under the cursor, W shows wall polygons, O shows door/container/region outlines,
 #       H/Shift+H moves the clock an hour, PgUp/PgDn change area. Clicking a door opens
 #       or closes it.
-# Args after "--": area=AR0602 hour=12 shot=path.png demo=1 (walk everyone to a spot,
+# Args after "--": area=AR0602 hour=12 shot=path.png demo=1 ticks=N tps=N (walk everyone to a spot,
 #       then screenshot) at=X,Y (centre the camera there for the screenshot)
 #       place=X,Y (where the party starts) walls=1 objects=1 toggle=DOORNAME
 extends Node2D
@@ -24,6 +24,7 @@ var running := false
 var show_paths := true
 var shot := ""
 var demo := false
+var demo_ticks := 60
 var frames := 0
 var party_refs: PackedStringArray = []
 var start_ms := 0
@@ -31,6 +32,7 @@ var hour := 12
 var shot_at := Vector2.INF
 var place_at := Vector2i(-1, -1)
 var toggle_doors: PackedStringArray = []
+var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (fog test)
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
@@ -54,10 +56,17 @@ func _ready() -> void:
 			if index < 0: areas.insert(0, want); index = 0
 		if a.begins_with("shot="): shot = a.substr(5)
 		if a == "demo=1": demo = true
+		if a.begins_with("ticks="): demo_ticks = int(a.substr(6))
+		if a.begins_with("tps="): area.ticks_per_second = int(a.substr(4))
 		if a == "walls=1": area.show_walls = true
 		if a == "objects=1": area.show_objects = true
+		if a == "fog=0": area.show_fog = false
 		if a.begins_with("areatype="): force_type = a.substr(9)
 		if a.begins_with("toggle="): toggle_doors.append(a.substr(7))
+		if a.begins_with("trail="):
+			for xy in a.substr(6).split(";"):
+				var v := xy.split(",")
+				trail.append(Vector2i(int(v[0]), int(v[1])))
 		if a.begins_with("place="):
 			var pxy := a.substr(6).split(",")
 			place_at = Vector2i(int(pxy[0]), int(pxy[1]))
@@ -95,6 +104,7 @@ func _load() -> void:
 		var a := IEActor.new()
 		if not a.load_creature(res, party_refs[i]): a.free(); continue
 		area.add_actor(a, start + Vector2i((i % 3) * 40, (i / 3) * 36))
+		area.join_party(a)
 		party.append(a)
 	if not party.is_empty():
 		cam.position = Vector2(party[0].get_map_position())
@@ -103,6 +113,13 @@ func _load() -> void:
 	if force_type != "":
 		var tf := force_type.split(",")
 		area.set_area_type(int(tf[0]), int(tf[1]) if tf.size() > 1 else 0)
+	if not trail.is_empty() and not party.is_empty():
+		var home := party[0].get_map_position()
+		for p in trail + [home]:
+			area.remove_actor(party[0])
+			area.add_actor(party[0], p, true)
+			area.join_party(party[0])
+		print("trail visited; explored at first spot ", area.is_explored_at(trail[0]), ", visible there ", area.is_visible_at(trail[0]))
 	for dn in toggle_doors:
 		print("toggle ", dn, " -> ", area.set_door_open(dn, not area.is_door_open(dn)), " open ", area.is_door_open(dn))
 	_update_label()
@@ -111,14 +128,21 @@ func _load() -> void:
 	if demo: _demo_walk()
 
 func _demo_walk() -> void:
-	# walk everyone to a spot ~600 px away that is walkable, so the paths show
+	# walk everyone to the farthest walkable spot within ~800 px that a path reaches
+	# (closed doors block the search map, so the far side of one is not a goal)
 	var from := party[0].get_map_position()
-	var best := from
+	var spots: Array[Vector2i] = []
 	for dy in range(-600, 601, 60):
 		for dx in range(-800, 801, 60):
 			var p := from + Vector2i(dx, dy)
-			if area.get_search_flags(p) & 1 and Vector2(p - from).length() > Vector2(best - from).length():
-				best = p
+			if area.get_search_flags(p) & 1: spots.append(p)
+	spots.sort_custom(func(a, b): return Vector2(a - from).length() > Vector2(b - from).length())
+	var best := from
+	for p in spots:
+		party[0].walk_to(p, false)
+		if party[0].get_path_points().size() > 0:
+			best = p
+			break
 	for a in party:
 		a.walk_to(best, false)
 		print(a.get_creature_name(), " walking ", a.get_map_position(), " -> ", best, " path nodes ", a.get_path_points().size())
@@ -126,7 +150,7 @@ func _demo_walk() -> void:
 func _update_label() -> void:
 	var names := []
 	for a in selected: names.append(a.get_creature_name())
-	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), click door: open/close, R run, P paths, W walls, O objects, H hour, Space pause" % [
+	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), click door: open/close, R run, P paths, W walls, O objects, F fog, H hour, Space pause" % [
 		areas[index], "" if area.has_navigation() else "NO SEARCH MAP", area.get_hour(), area.get_game_ticks(),
 		"RUN" if running else "walk", ", ".join(names)]
 
@@ -140,7 +164,7 @@ func _process(delta: float) -> void:
 		var ms := Time.get_ticks_msec()
 		if demo and not area.paused and shot_at == Vector2.INF:
 			cam.position = Vector2(party[0].get_map_position())
-		if demo and area.get_game_ticks() >= 60 and not area.paused:
+		if demo and area.get_game_ticks() >= demo_ticks and not area.paused:
 			area.paused = true # freeze the walk so the picture is one consistent tick
 			frames = 0
 		if (demo and area.paused and frames == 20) or (not demo and frames == 30):
@@ -148,7 +172,7 @@ func _process(delta: float) -> void:
 			overlay.queue_redraw()
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(shot)
-			print("saved ", shot)
+			print("saved ", shot, " fog build ms ", area.get_fog_build_ms())
 			for a in area.get_area_actors():
 				if a.is_behind_wall(): print("behind a wall: ", a.get_creature_name(), " at ", a.get_map_position())
 			for a in party: print(a.get_creature_name(), " at ", a.get_map_position(), " node ", a.position, " zoom ", cam.zoom, " cam ", cam.position, " ticks ", area.get_game_ticks(), " moving ", a.is_moving(), " stance ", a.stance)
@@ -206,6 +230,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_R: running = not running
 			KEY_W: area.show_walls = not area.show_walls
 			KEY_O: area.show_objects = not area.show_objects
+			KEY_F: area.show_fog = not area.show_fog
 			KEY_H:
 				hour = (hour + (23 if e.shift_pressed else 1)) % 24
 				area.set_hour(hour)

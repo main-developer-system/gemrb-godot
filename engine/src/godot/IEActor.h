@@ -32,6 +32,7 @@ public:
 	bool load_creature(const Ref<IEResources>& res, const String& cre_resref);
 	bool LoadCreData(const Ref<IEResources>& res, std::unique_ptr<ie::CreData> data);
 	bool HasCreature() const { return cre != nullptr; }
+	bool HasAnims() const { return anims != nullptr; }
 	// Builds an animation directly from an animation id and the 7 color stats.
 	bool set_animation(const Ref<IEResources>& res, int anim_id, const PackedInt32Array& colors, int armour);
 	void set_stance(int stance);
