@@ -16,7 +16,7 @@
 
 namespace ie {
 
-class AreaNav;
+class Map;
 
 class DoorTrigger {
 public:
@@ -58,7 +58,7 @@ public:
 	const std::vector<uint16_t>& Tiles() const { return tiles; }
 	uint8_t TileState() const { return tileState; }
 
-	void SetMap(AreaNav* nav) { area = nav; }
+	void SetMap(Map* nav) { area = nav; }
 	// Door::SetDoorOpen. playsound is set for doors opened in play (not on load): then
 	// creatures in the way are pushed aside, and a closing door they block stays open.
 	// Returns false if the door could not close.
@@ -75,7 +75,7 @@ private:
 	void ImpedeBlocks(const std::vector<SearchmapPoint>& points, PathMapFlags value) const;
 	bool BlockedOpen(bool open, bool forceOpen) const;
 
-	AreaNav* area = nullptr;
+	Map* area = nullptr;
 	std::vector<uint16_t> tiles;
 	DoorTrigger doorTrigger;
 	bool closedIndex = false;

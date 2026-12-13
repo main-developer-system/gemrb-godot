@@ -2,7 +2,8 @@
 // Builds the search maps of every area in the game data and checks FindPath on random
 // walkable pairs: a path is found exactly when the two tiles are connected, every leg of
 // it is walkable in a straight line, and it ends where it was asked to.
-#include "../src/core/AreaNav.h"
+#include "../src/core/Actor.h"
+#include "../src/core/Map.h"
 #include "../src/core/AreaProps.h"
 #include "../src/core/Common.h"
 #include "../src/core/GameData.h"
@@ -103,10 +104,10 @@ int main(int argc, char** argv)
 
 		// ---- movement: walk actors to random reachable spots, one at a time with a
 		// second actor standing still in the area to be bumped or walked around
-		AreaNav nav(*props);
-		Movable walker, bystander;
-		walker.scriptName = "walker";
-		bystander.scriptName = "bystander";
+		Map nav(*props);
+		Actor walker, bystander;
+		walker.SetScriptName("walker");
+		bystander.SetScriptName("bystander");
 		for (Movable* m : { &walker, &bystander }) {
 			m->Modified[IE_MOVEMENTRATE] = 9; // BG2 default
 			m->Modified[IE_EA] = 2; // PC: can bump, bumpable

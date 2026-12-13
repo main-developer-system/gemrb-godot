@@ -9,7 +9,8 @@
 #pragma once
 
 #include "AreFile.h"
-#include "AreaNav.h"
+#include "Map.h"
+#include "Interface.h"
 #include "AreaFog.h"
 #include "AreaWalls.h"
 #include "Door.h"
@@ -45,13 +46,13 @@ public:
 	void set_game_time(int ticks)
 	{
 		gameTime = unsigned(ticks);
-		if (nav) nav->gameTime = gameTime;
+		ie::core->GetGame()->GameTime = gameTime;
 	}
 	int get_game_time() const { return int(gameTime); }
 	void set_hour(int hour)
 	{
 		gameTime = unsigned(((hour % 24) + 24) % 24) * ie::GameTime::hour_size + ie::GameTime::hour_size / 2;
-		if (nav) nav->gameTime = gameTime;
+		ie::core->GetGame()->GameTime = gameTime;
 	}
 	int get_hour() const { return ie::GameTime::GetHour(gameTime); }
 	Vector2i get_area_size() const { return Vector2i(width * 64, height * 64); }
@@ -95,7 +96,7 @@ public:
 	int get_search_flags(const Vector2i& pos) const; // PathMapFlags at a navmap point
 	int get_material(const Vector2i& pos) const;     // searchmap material 0-15
 	Color get_lighting(const Vector2i& pos) const;   // GemRB Map::GetLighting
-	int get_game_ticks() const { return nav ? int(nav->gameTicks) : 0; }
+	int get_game_ticks() const { return nav ? int(ie::core->GetGame()->Ticks) : 0; }
 	bool has_navigation() const { return bool(nav); }
 
 	void _process(double delta) override;
@@ -168,7 +169,7 @@ private:
 	Ref<ShaderMaterial> material;
 	RID tileItem, debugItem, objectItem;
 	bool paused = false, showWalls = false, dirty = false;
-	std::unique_ptr<ie::AreaNav> nav;
+	std::unique_ptr<ie::Map> nav;
 	ie::AreaWalls walls;
 	std::unique_ptr<ie::AreData> are;
 	String areName;

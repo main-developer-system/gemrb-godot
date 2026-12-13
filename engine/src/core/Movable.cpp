@@ -4,7 +4,8 @@
 
 #include "Movable.h"
 
-#include "AreaNav.h"
+#include "Map.h"
+#include "Interface.h"
 #include "Common.h"
 #include "GameTime.h"
 #include "Geometry.h"
@@ -17,7 +18,7 @@ namespace ie {
 // Diagnostics helper: who is this, and what tick is it
 static std::string MoveTag(const Movable* who)
 {
-	return std::format("[t={}] {}", who->area ? who->area->gameTicks : 0, who->GetScriptName());
+	return std::format("[t={}] {}", core->GetGame()->Ticks, who->GetScriptName());
 }
 
 Point Movable::GetMostLikelyPosition() const
@@ -105,7 +106,7 @@ void Movable::MoveLine(int steps, orient_t orient)
 orient_t Movable::GetNextFace() const
 {
 	// slow turning
-	if (area && timeStartStep == area->gameTicks) {
+	if (area && timeStartStep == core->GetGame()->Ticks) {
 		return Orientation;
 	}
 	return ie::GetNextFace(Orientation, NewOrientation);
@@ -281,7 +282,7 @@ void Movable::DoStep(unsigned int walkScale, ieDword time)
 		}
 		return;
 	}
-	if (!time) time = area->gameTicks;
+	if (!time) time = core->GetGame()->Ticks;
 	if (!walkScale) {
 		// zero speed: no movement
 		SetStanceDirect(IE_ANI_READY);
@@ -417,7 +418,7 @@ void Movable::DoStep(unsigned int walkScale, ieDword time)
 	const bool insideAWall = wallFaceAt(loX, loY) && wallFaceAt(loX + 1, loY) &&
 		wallFaceAt(loX, loY + 1) && wallFaceAt(loX + 1, loY + 1);
 	const Point wallProbe(loX, loY);
-	if (blocksSearch && !area->cutSceneMode && insideAWall) {
+	if (blocksSearch && !core->InCutSceneMode() && insideAWall) {
 		LogDebugPathfinder("Movable::DoStep", "{}: WALL ABANDON at Pos={} SM={} probe={} probeFlags={} stepTarget={} "
 						      "delta=({},{}) step {}/{} dest={} bumped={} probeRadiusFlags={} posFlags={} "
 						      "distToDest={} requestedDist={} releasingActionID={}",
@@ -806,7 +807,7 @@ bool Movable::BlocksSearchMap() const
 bool Movable::IsBumpable() const
 {
 	// ValidTarget(GA_ONLY_BUMPABLE)
-	if (area && area->combatCounter) return false;
+	if (core->GetGame()->CombatCounter) return false;
 	if (GetStat(IE_EA) >= EA_EVILCUTOFF) return false;
 	// Skip sitting patrons
 	if (GetStat(IE_ANIMATION_ID) >= 0x4000 && GetStat(IE_ANIMATION_ID) <= 0x4112) return false;
@@ -817,7 +818,7 @@ bool Movable::IsBumpable() const
 bool Movable::CanBump() const
 {
 	// ValidTarget(GA_CAN_BUMP)
-	if (area && area->combatCounter) return false;
+	if (core->GetGame()->CombatCounter) return false;
 	if (!(GetStat(IE_EA) <= EA_CONTROLLABLE || GetStat(IE_NPCBUMP))) return false;
 	return true;
 }
@@ -902,7 +903,7 @@ bool Movable::ValidTarget(int gaFlags, const Movable* checker) const
 	if ((gaFlags & GA_NO_SELF) && checker && checker == this) return false;
 	if ((gaFlags & GA_NO_UNSCHEDULED) && !inParty) {
 		if (Modified[IE_AVATARREMOVAL]) return false;
-		if (area && !Schedule(area->gameTime, true)) return false;
+		if (!Schedule(core->GetGame()->GameTime, true)) return false;
 	}
 	// TODO(stage 9): GA_NO_DEAD also checks the STATE_DEAD stat
 	if ((gaFlags & GA_NO_DEAD) && (InternalFlags & IF_REALLYDIED)) return false;

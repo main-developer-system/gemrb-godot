@@ -58,7 +58,11 @@ bool IEActor::LoadCreData(const Ref<IEResources>& r, std::unique_ptr<ie::CreData
 	// TODO(stage 9): IE_ARMOR_TYPE and the weapon/shield/helmet refs come from equipping
 	// the stats movement reads (GemRB Actor::Modified; no effects applied yet)
 	for (int i = 0; i < MAX_STATS; ++i) mover.Modified[i] = cre->BaseStats[i];
-	mover.scriptName = ie::ieVariable(cre->ScriptName);
+	mover.SetScriptName(ie::ieVariable(cre->ScriptName));
+	mover.LongName = name.utf8().get_data();
+	// CREImporter::GetActor: the five script slots and the dialog
+	for (int i = 0; i < MAX_SCRIPTS; ++i) mover.SetScript(cre->Scripts[i], i, false);
+	mover.SetDialog(cre->Dialog);
 	return set_animation(r, int(cre->BaseStats[IE_ANIMATION_ID]), colors, int(cre->BaseStats[IE_ARMOR_TYPE]));
 }
 

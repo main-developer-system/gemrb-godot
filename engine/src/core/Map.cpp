@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "AreaNav.h"
+#include "Map.h"
+
+#include "AreaFog.h"
+#include "Interface.h"
 
 #include "Geometry.h"
 
@@ -7,12 +10,12 @@
 
 namespace ie {
 
-AreaNav::AreaNav(TileProps props)
+Map::Map(TileProps props)
 	: tileProps(std::move(props)), traversabilityCache(&tileProps, &cacheActors)
 {
 }
 
-void AreaNav::AddActor(Movable* actor, const Point& pos)
+void Map::AddActor(Movable* actor, const Point& pos)
 {
 	actor->area = this;
 	actor->SetPos(pos);
@@ -25,7 +28,7 @@ void AreaNav::AddActor(Movable* actor, const Point& pos)
 	}
 }
 
-void AreaNav::RemoveActor(Movable* actor)
+void Map::RemoveActor(Movable* actor)
 {
 	ClearSearchMapFor(actor);
 	actors.erase(std::remove(actors.begin(), actors.end(), actor), actors.end());
@@ -34,13 +37,14 @@ void AreaNav::RemoveActor(Movable* actor)
 }
 
 // Map::UpdateScripts, the movement part: everything moves on the same game tick
-void AreaNav::Tick()
+void Map::Tick()
 {
-	++gameTicks;
+	Game* game = core->GetGame();
+	++game->Ticks;
 	traversabilityCache.MarkNewFrame();
-	const ieDword time = gameTicks;
+	const ieDword time = game->Ticks; // make sure everything moves at the same time
 	for (auto* actor : actors) {
-		actor->Ticks++; // Scriptable::Update
+		actor->Update(); // scripts and the action queue, then the step below
 		if (actor->GetRandomBackoff()) {
 			actor->DecreaseBackoff();
 			if (!actor->GetRandomBackoff() && actor->GetSpeed() > 0) {
@@ -59,22 +63,32 @@ void AreaNav::Tick()
 	}
 }
 
-PathMapFlags AreaNav::GetBlocked(const Point& p) const
+bool Map::IsExplored(const Point& p) const
+{
+	return !fog || fog->IsExplored(p);
+}
+
+bool Map::IsVisible(const Point& p) const
+{
+	return !fog || fog->IsVisible(p);
+}
+
+PathMapFlags Map::GetBlocked(const Point& p) const
 {
 	return PathFinder::GetBlockedTile(tileProps, SearchmapPoint(p));
 }
 
-PathMapFlags AreaNav::GetBlockedInRadius(const Point& p, unsigned int size, bool stopOnImpassable) const
+PathMapFlags Map::GetBlockedInRadius(const Point& p, unsigned int size, bool stopOnImpassable) const
 {
 	return PathFinder::GetBlockedInRadiusTile(tileProps, SearchmapPoint(p), size, stopOnImpassable);
 }
 
-bool AreaNav::IsWalkableTo(const Point& s, const Point& d, bool actorsAreBlocking, const Movable* caller) const
+bool Map::IsWalkableTo(const Point& s, const Point& d, bool actorsAreBlocking, const Movable* caller) const
 {
 	return PathFinder::IsWalkableTo(tileProps, s, d, actorsAreBlocking, caller ? caller->circleSize : 0);
 }
 
-void AreaNav::AdjustPositionNavmap(Point& goal, const Size& radius) const
+void Map::AdjustPositionNavmap(Point& goal, const Size& radius) const
 {
 	SearchmapPoint smptGoal { goal };
 	PathFinder::AdjustPosition(tileProps, smptGoal, radius);
@@ -82,7 +96,7 @@ void AreaNav::AdjustPositionNavmap(Point& goal, const Size& radius) const
 }
 
 // Map::GetActor with GA_NO_DEAD | GA_NO_UNSCHEDULED | GA_NO_SELF
-Movable* AreaNav::GetActor(const Point& p, const Movable* checker) const
+Movable* Map::GetActor(const Point& p, const Movable* checker) const
 {
 	for (auto* actor : actors) {
 		if (!actor->IsOver(p)) continue;
@@ -93,7 +107,7 @@ Movable* AreaNav::GetActor(const Point& p, const Movable* checker) const
 	return nullptr;
 }
 
-std::vector<Movable*> AreaNav::GetActorsInRect(const Region& rgn, int excludeFlags) const
+std::vector<Movable*> Map::GetActorsInRect(const Region& rgn, int excludeFlags) const
 {
 	std::vector<Movable*> actorlist;
 	actorlist.reserve(actors.size());
@@ -106,7 +120,7 @@ std::vector<Movable*> AreaNav::GetActorsInRect(const Region& rgn, int excludeFla
 	return actorlist;
 }
 
-void AreaNav::JumpActors(bool jump)
+void Map::JumpActors(bool jump)
 {
 	for (auto* actor : actors) {
 		if (actor->Modified[IE_DONOTJUMP] & DNJ_JUMP) {
@@ -125,7 +139,7 @@ void AreaNav::JumpActors(bool jump)
 }
 
 // PathFinder::ClearSearchMapFor(actors, actor, tileProps)
-void AreaNav::ClearSearchMapFor(const Movable* actor)
+void Map::ClearSearchMapFor(const Movable* actor)
 {
 	std::vector<const Movable*> nearActors;
 	constexpr unsigned int radiusFeet = MAX_CIRCLE_SIZE * 3; // WithinRange takes feet
@@ -147,18 +161,18 @@ void AreaNav::ClearSearchMapFor(const Movable* actor)
 	}
 }
 
-void AreaNav::BlockSearchMapFor(const Movable* actor)
+void Map::BlockSearchMapFor(const Movable* actor)
 {
 	auto flag = actor->IsPC() ? PathMapFlags::PC : PathMapFlags::NPC;
 	tileProps.PaintSearchMap(actor->SMPos, actor->circleSize, flag);
 }
 
-PathNode AreaNav::GetLineEnd(const Point& p, int steps, orient_t orient) const
+PathNode Map::GetLineEnd(const Point& p, int steps, orient_t orient) const
 {
 	return PathFinder::CalculateLineEnd(tileProps, p, steps, orient);
 }
 
-void AreaNav::RunAway(const Point& s, const Point& d, int maxPathLength, bool backAway, Movable* caller)
+void Map::RunAway(const Point& s, const Point& d, int maxPathLength, bool backAway, Movable* caller)
 {
 	if (!caller || !caller->GetSpeed()) return;
 	Point p;
@@ -168,7 +182,7 @@ void AreaNav::RunAway(const Point& s, const Point& d, int maxPathLength, bool ba
 	caller->ScheduleFindPath(FindPathRequestType::RunAway, s, p, minDistance, extraFlags);
 }
 
-Path AreaNav::FindPath(const FindPathRequest& request, const Movable* instigator)
+Path Map::FindPath(const FindPathRequest& request, const Movable* instigator)
 {
 	if (!traversabilityCache.HasUpdatedTraversabilityThisFrame()) {
 		traversabilityCache.Update();

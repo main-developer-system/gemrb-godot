@@ -10,7 +10,7 @@
 
 #include "CharAnimations.h"
 #include "CreFile.h"
-#include "Movable.h"
+#include "Actor.h"
 #include "GameSprite.h"
 #include "IEResources.h"
 
@@ -47,7 +47,7 @@ public:
 	PackedVector2Array get_path_points() const;
 	int get_circle_size() const { return mover.circleSize; }
 	int get_speed() const { return mover.GetSpeed(); }
-	ie::Movable& Mover() { return mover; }
+	ie::Actor& Mover() { return mover; }
 	void SyncPosition() { set_position(Vector2(mover.Pos.x, mover.Pos.y)); }
 	void set_tint(const Color& c) { tint = c; }
 	Color get_tint() const { return tint; }
@@ -88,7 +88,7 @@ private:
 	std::unique_ptr<ie::CreData> cre;
 	uint32_t colorStats[7] = {};
 	String name;
-	ie::Movable mover; // the Movable half of a GemRB Actor: Pos, stance, orientation, path
+	ie::Actor mover; // the Movable half of a GemRB Actor: Pos, stance, orientation, path
 	Color tint = Color(1, 1, 1, 1);
 	// GemRB Actor::currentStance: the parts to draw this frame, in z order
 	std::vector<std::pair<std::shared_ptr<ie::Animation>, std::shared_ptr<ie::Palette>>> current, currentShadow;

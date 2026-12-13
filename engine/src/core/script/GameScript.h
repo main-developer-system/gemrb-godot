@@ -340,11 +340,11 @@ struct IDSLink {
 #define AI_SCRIPT_LEVEL 4 //the script level of special ai scripts
 
 template<typename... ARGS>
-extern void ScriptDebugLog(DebugMode bit, const char* message, ARGS&&... args)
+void ScriptDebugLog(DebugMode bit, std::format_string<ARGS...> message, ARGS&&... args)
 {
 	if (!InDebugMode(bit)) return;
 
-	Log(LogLevel::Debug, "GameScript", message, std::forward<ARGS>(args)...);
+	Log(LogLevel::Debug, "GameScript", "{}", std::format(message, std::forward<ARGS>(args)...));
 }
 extern int RandomNumValue;
 extern unsigned int MAX_OPERATING_DISTANCE;
@@ -369,16 +369,13 @@ public:
 	void EvaluateAllBlocks(bool testConditions = false);
 
 private: //Internal Functions
-	Script* CacheScript(const ResRef& ResRef, bool AIScript);
-	Holder<ResponseBlock> ReadResponseBlock(DataStream* stream);
-	Holder<ResponseSet> ReadResponseSet(DataStream* stream);
-	Holder<Response> ReadResponse(DataStream* stream);
 	static int InParty(Scriptable* Sender, const Trigger* parameters, bool allowdead);
 
 	// Internal variables
 	Scriptable* const MySelf;
 	ResRef Name;
-	Script* script;
+	std::shared_ptr<Script> scriptHolder; // the cache's copy (GemRB's BcsCache refcount)
+	Script* script = nullptr;
 	size_t lastResponseBlock = -1;
 	int scriptlevel;
 

@@ -12,18 +12,21 @@
 
 namespace ie {
 
-class AreaNav {
+class AreaFog;
+
+class Map {
 public:
-	explicit AreaNav(TileProps props);
-	AreaNav(const AreaNav&) = delete;
-	AreaNav& operator=(const AreaNav&) = delete;
+	explicit Map(TileProps props);
+	Map(const Map&) = delete;
+	Map& operator=(const Map&) = delete;
 
 	TileProps tileProps;
+	const AreaFog* fog = nullptr; // owned by the Godot area, which builds it from the ARE
+
+	// Map::IsExplored / IsVisible; an area without fog is all explored and visible
+	bool IsExplored(const Point& p) const;
+	bool IsVisible(const Point& p) const;
 	std::vector<Movable*> actors;
-	ieDword gameTicks = 0; // Game::Ticks
-	ieDword gameTime = 0; // Game::GameTime (schedules)
-	int combatCounter = 0; // Game::CombatCounter
-	bool cutSceneMode = false; // Interface::InCutSceneMode
 
 	// Map::AddActor / RemoveActor (search map and traversability bookkeeping only)
 	void AddActor(Movable* actor, const Point& pos);

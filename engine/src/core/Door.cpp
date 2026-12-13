@@ -3,7 +3,7 @@
 // door half of AREImporter::GetDoor.
 #include "Door.h"
 
-#include "AreaNav.h"
+#include "Map.h"
 #include "Movable.h"
 
 namespace ie {

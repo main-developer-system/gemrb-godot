@@ -3,7 +3,7 @@
 //
 // GemRB's Movable sits on Selectable and Scriptable and reaches into Actor for stats,
 // speed and bump rules. Until the Actor port (stage 9) those pieces live here, named
-// as in GemRB, and the Map side is AreaNav. Paths are computed when requested
+// as in GemRB, and the Map side is Map. Paths are computed when requested
 // (GemRB's PathFinderScheduler "Immediate" flow) instead of on worker threads; the
 // movement state machine is kept whole so the scheduler can be slotted in later.
 #pragma once
@@ -12,6 +12,7 @@
 #include "PathFinder.h"
 #include "PathFinderRequest.h"
 #include "Region.h"
+#include "Scriptable.h"
 #include "TraversabilityCache.h"
 #include "CharAnimations.h"
 #include "CreFile.h"
@@ -22,7 +23,8 @@
 
 namespace ie {
 
-class AreaNav;
+class Map;
+class Movable;
 
 // Actor.h
 #define MAX_PATH_TRIES      8
@@ -32,19 +34,28 @@ class AreaNav;
 #define DNJ_UNHINDERED      2
 #define DNJ_BIRD            (DNJ_FIT | DNJ_UNHINDERED)
 
-// Scriptable.h internal flags used by movement
-#define IF_JUSTDIED   2
-#define IF_REALLYDIED 8
-#define IF_NORETICLE  16
-#define IF_RUNNING    128
-#define IF_USEDSAVE   0x400
-#define IF_ACTIVE     0x10000
-#define IF_VISIBLE    0x40000
 #define DNJ_JUMP      4
-// Actor.h GetActor/ValidTarget flags used here
+// Actor.h GetActor/ValidTarget flags
+#define GA_DEFAULT        0
+#define GA_TALK           1
+#define GA_ATTACK         2
+#define GA_SPELL          3
+#define GA_DEFEND         4
+#define GA_PICK           5
+#define GA_ACTION         15
+#define GA_SELECT         16
 #define GA_NO_DEAD        32
+#define GA_POINT          64
+#define GA_NO_HIDDEN      128
+#define GA_NO_ALLY        256
+#define GA_NO_ENEMY       512
+#define GA_NO_NEUTRAL     1024
 #define GA_NO_SELF        2048
+#define GA_NO_LOS         4096
+#define GA_DETECT         8192
 #define GA_NO_UNSCHEDULED 16384
+#define GA_ONLY_BUMPABLE  32768
+#define GA_CAN_BUMP       65536
 
 // GemRB MovementState, see the long comment in GemRB's Movable.h
 enum class MovementState {
@@ -54,36 +65,23 @@ enum class MovementState {
 	Moving,
 };
 
-class Movable : public TraversabilityActor {
+class Movable : public Scriptable, public TraversabilityActor {
 public:
-	Movable() = default;
+	explicit Movable(ScriptableType type = ST_ACTOR) : Scriptable(type) {}
 	Movable(const Movable&) = delete;
 	Movable& operator=(const Movable&) = delete;
 	~Movable() override = default;
 
 	// ---- Scriptable / Selectable / Actor state the movement code reads
-	Point Pos;
-	SearchmapPoint SMPos;
 	int circleSize = 1;
-	ieDword InternalFlags = IF_VISIBLE | IF_USEDSAVE | IF_ACTIVE; // Scriptable(ST_ACTOR, startActive)
 	ieDword appearance = 0xffffff; // Actor::appearance: the hours it is on the map
-	ieDword Ticks = 0; // Scriptable::Ticks, advanced once per game tick
 	std::array<ieDword, MAX_STATS> Modified {}; // Actor::Modified (no effects yet: the base stats)
 	bool inParty = false; // Actor::IsInExtendedParty
-	ieVariable scriptName;
-	AreaNav* area = nullptr;
 	Point Destination;
 	Point HomeLocation;
 	ieWord maxWalkDistance = 0;
 
-	void SetPos(const Point& pos)
-	{
-		Pos = pos;
-		SMPos = SearchmapPoint(pos);
-	}
-	const ieVariable& GetScriptName() const { return scriptName; }
 	ieDword GetStat(unsigned int stat) const { return Modified[stat]; }
-	bool IsPC() const { return inParty; }
 
 	// Actor::CalculateSpeedFromRate, BG2's speed: 1500 / movement rate (encumbrance 1 until items)
 	int GetSpeed() const;
@@ -112,7 +110,6 @@ public:
 	{
 		return movementState == MovementState::Moving || movementState == MovementState::FindPathScheduled;
 	}
-	bool InMove() const { return HasMovementInProgress(); } // Scriptable::InMove
 	void SetMovementState(MovementState s) { movementState = s; }
 
 	int GetRandomBackoff() const { return randomBackoff; }

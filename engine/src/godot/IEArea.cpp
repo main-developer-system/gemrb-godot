@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "Interface.h"
 #include "IEArea.h"
 
 #include "AreaProps.h"
@@ -235,7 +236,7 @@ bool IEArea::load_area(const Ref<IEResources>& res, const String& wed_resref, bo
 	DetachActors();
 	nav.reset();
 	if (auto props = ie::MakeTileProps(*res->game_data(), wedRef, ie::Size(width * 64, height * 64), true)) {
-		nav = std::make_unique<ie::AreaNav>(std::move(*props));
+		nav = std::make_unique<ie::Map>(std::move(*props));
 		lastGameUpdate = Time::get_singleton()->get_ticks_msec();
 	}
 	set_y_sort_enabled(true);
@@ -344,7 +345,7 @@ void IEArea::_process(double)
 			if (!paused) {
 				nav->Tick();
 				++gameTime; // GemRB Game::AdvanceTime(1) once per game update
-				nav->gameTime = gameTime;
+				ie::core->GetGame()->GameTime = gameTime;
 				for (auto& d : areDoors) ++d->Ticks; // Scriptable::Update
 				UpdateFog(); // GlobalTimer::Update: map->UpdateFog() every game update
 			}
@@ -583,6 +584,7 @@ void IEArea::join_party(Node* node)
 	if (!actor) return;
 	actor->Mover().Modified[IE_EXPLORE] = 1;
 	actor->Mover().inParty = true;
+	actor->Mover().Modified[IE_EA] = EA_PC; // Game::JoinParty: SetBase(IE_EA, EA_PC)
 	UpdateFog();
 }
 
@@ -751,6 +753,7 @@ void IEArea::ClearAreObjects()
 	}
 	areActors.clear();
 	areDoors.clear();
+	if (nav) nav->fog = nullptr;
 	fog.reset();
 	fogMesh.Clear();
 	fogShownExplored.clear();
@@ -787,7 +790,12 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 			continue;
 		}
 		// AF_NAME_OVERRIDE copies the area's name into the script name
-		if (ac.flags & AF_NAME_OVERRIDE) actor->Mover().scriptName = ie::ieVariable(ac.name);
+		if (ac.flags & AF_NAME_OVERRIDE) actor->Mover().SetScriptName(ie::ieVariable(ac.name));
+		// AREImporter::GetActor: the area's dialog and non-empty scripts replace the CRE's
+		actor->Mover().SetDialog(ac.dialog);
+		for (int j = 0; j < MAX_SCRIPTS; ++j) {
+			if (!ac.scripts[j].IsEmpty()) actor->Mover().SetScript(ac.scripts[j], j);
+		}
 		actor->Mover().appearance = ac.schedule;
 		actor->Mover().Destination = ac.destination;
 		actor->set_orientation(int(ie::ClampToOrientation(int(ac.orientation))));
@@ -842,6 +850,7 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 
 	// fog of war: the explored bitmap as saved, then the first sight update
 	fog = std::make_unique<ie::AreaFog>(ie::Size(int(width), int(height)), gd.HasFeature("SmallFog"));
+	if (nav) nav->fog = fog.get();
 	fog->areaType = are->areaType;
 	fog->LoadExplored(are->explored);
 	fogDirty = true;

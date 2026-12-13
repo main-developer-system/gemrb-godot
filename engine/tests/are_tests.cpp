@@ -5,7 +5,7 @@
 // Then every door is closed and opened on the area's search map: its impeded cells
 // block exactly while it is in that state, and its wall polygons switch with it.
 #include "../src/core/AreFile.h"
-#include "../src/core/AreaNav.h"
+#include "../src/core/Map.h"
 #include "../src/core/AreaProps.h"
 #include "../src/core/Door.h"
 #include "../src/core/GameData.h"
@@ -84,7 +84,7 @@ int main(int argc, char** argv)
 		}
 		// doors on the search map (GemRB Door::SetDoorOpen / UpdateDoor)
 		if (auto props = MakeTileProps(gd, a.wed, Size(map.w, map.h), true)) {
-			AreaNav nav(std::move(*props));
+			Map nav(std::move(*props));
 			const auto& polys = w.Polygons();
 			for (const auto& d : a.doors) {
 				const WedDoor* wd = nullptr;
