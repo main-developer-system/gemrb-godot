@@ -346,7 +346,7 @@ void IEArea::_process(double)
 		const uint64_t oneTick = 1000 / uint64_t(std::max(1, ticksPerSecond));
 		if (now - lastGameUpdate >= oneTick) {
 			if (!paused) {
-				nav->Tick();
+				ie::core->GetGame()->UpdateScripts();
 				++gameTime; // GemRB Game::AdvanceTime(1) once per game update
 				ie::core->GetGame()->GameTime = gameTime;
 				UpdateFog(); // GlobalTimer::Update: map->UpdateFog() every game update
@@ -784,7 +784,11 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 	resources = res;
 	are = std::move(data);
 	areName = are_resref.to_lower();
-	if (nav) nav->areaName = areRef; // Map's scriptName is the area resref in GemRB
+	if (nav) {
+		nav->SetAreaRef(areRef); // the area resref is the Map's script name in GemRB
+		// AREImporter: the area script runs in the Map's last script slot
+		if (!are->script.IsEmpty()) nav->SetScript(are->script, MAX_SCRIPTS - 1);
+	}
 
 	// GetActor: creatures stand exactly where the area puts them
 	for (auto& ac : are->actors) {

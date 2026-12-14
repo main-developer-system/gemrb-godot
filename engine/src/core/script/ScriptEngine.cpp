@@ -41,9 +41,7 @@ int RandomNumValue;
 unsigned int MAX_OPERATING_DISTANCE = 40; // a search square is 16x12 (diagonal of 20), so that's about two
 
 static GameData* gamedata = nullptr;
-static uint32_t debugModes = 0;
 GameData* ScriptGameData() { return gamedata; }
-bool InDebugMode(DebugMode bit) { return debugModes & uint32_t(bit); }
 
 // ---- unported function bookkeeping
 static std::mutex unportedLock;

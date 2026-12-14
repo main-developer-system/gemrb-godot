@@ -4,6 +4,8 @@
 
 #include "Movable.h"
 
+#include "PathFinderScheduler.h"
+
 #include "Map.h"
 #include "Interface.h"
 #include "Common.h"
@@ -293,8 +295,24 @@ void Movable::DoStep(unsigned int walkScale, ieDword time)
 		return;
 	}
 
-	// GemRB collects an asynchronous path from PathFinderScheduler here; ours are computed
-	// when requested (see ScheduleFindPath), so FindPathScheduled never outlives the request.
+	if (GetMovementState() == MovementState::FindPathScheduled) {
+		if (PathFinderScheduler::IsPathCalculated(pathRequestId)) {
+			LogDebugPathfinder("Movable::DoStep", "{}: request ID={} completed, taking calculated path from the scheduler",
+					   MoveTag(this), pathRequestId.GetId());
+			Path newPath = PathFinderScheduler::TakeCalculatedPath(pathRequestId);
+			const FindPathRequest pathRequest = PathFinderScheduler::TakeCompletedRequest(pathRequestId);
+			OnPathCalculated(std::move(newPath), pathRequest);
+		} else if (!PathFinderScheduler::IsRequestLive(pathRequestId)) {
+			LogDebugPathfinder("Movable::DoStep", "{}: request ID={} vanished from the scheduler without a result",
+					   MoveTag(this), pathRequestId.GetId());
+			// The request left the scheduler without producing a result, so nothing will ever
+			// answer it. Resolve the state by hand: WalkTo() refuses to reissue while a request is
+			// in flight, so staying here would strand this actor for the rest of the game.
+			pathRequestId = FindPathRequestId::NullId();
+			SetMovementState(path ? MovementState::Moving : MovementState::NoMovement);
+		}
+		// Not ready yet: fall through and keep walking the path we already hold, if any.
+	}
 
 	if (!path) {
 		// the pathless window: this is the frame budget the async round trip actually costs
@@ -556,6 +574,11 @@ void Movable::ScheduleFindPath(
 	const FindPathRequestType InRequestType, const Point& InSource, const Point& InDestination, const int InMinDistance,
 	const int InOptionalAdditionalFlags)
 {
+	// first cancel a path if any was issued before
+	if (!pathRequestId.IsNull()) {
+		PathFinderScheduler::CancelPath(pathRequestId);
+	}
+
 	const int actorSpeed = GetSpeed();
 	// the token this actor contributes to a traversability cell; FindPath subtracts it from the
 	// actor's own footprint so a co-occupant cannot be masked by it
@@ -570,10 +593,10 @@ void Movable::ScheduleFindPath(
 	FindPathRequest pathfindingRequest;
 	pathfindingRequest.PutBasicRequestData(
 		InRequestType,
-		FindPathRequestPriority::Immediate,
-		nullptr,
+		GetFindPathRequestPriority(),
+		this,
 		GetScriptName());
-	pathfindingRequest.PutPathData(InSource, InDestination, nullptr, pathfindingFlags);
+	pathfindingRequest.PutPathData(InSource, InDestination, area, pathfindingFlags);
 	pathfindingRequest.PutActorData(
 		SMPos,
 		circleSize,
@@ -583,13 +606,12 @@ void Movable::ScheduleFindPath(
 		BlocksSearchMap(),
 		selfBumpable);
 
+	// note appropriate movement state and submit the request
 	SetMovementState(MovementState::FindPathScheduled);
-	LogDebugPathfinder("Movable::ScheduleFindPath", "{}: request type={} from {} to {} minDist={} flags={} canRepathIgnoringActors={}",
-			   MoveTag(this), int(InRequestType), InSource, InDestination,
+	pathRequestId = PathFinderScheduler::RequestPath(std::move(pathfindingRequest));
+	LogDebugPathfinder("Movable::ScheduleFindPath", "{}: filed request ID={} type={} from {} to {} minDist={} flags={} canRepathIgnoringActors={}",
+			   MoveTag(this), pathRequestId.GetId(), int(InRequestType), InSource, InDestination,
 			   InMinDistance, pathfindingFlags, canRePathIgnoringActors);
-	// GemRB's Immediate priority: computed now, on the live search map
-	Path found = area->FindPath(pathfindingRequest, this);
-	OnPathCalculated(std::move(found), pathfindingRequest);
 }
 
 void Movable::OnPathCalculated(Path&& newPath, const FindPathRequest& pathRequest)
@@ -600,6 +622,8 @@ void Movable::OnPathCalculated(Path&& newPath, const FindPathRequest& pathReques
 			   newPath ? newPath.GetStep(0).point : Point(), newPath ? newPath.nodes.back().point : Point(),
 			   Pos, pathRequest.source, pathRequest.destination);
 
+	PathFinderScheduler::RemoveFoundPath(pathRequestId);
+	pathRequestId = FindPathRequestId::NullId();
 
 	switch (pathRequest.requestType) {
 		case FindPathRequestType::WalkTo:
@@ -782,7 +806,16 @@ void Movable::ClearPath(bool resetDestination)
 	stepFractionX = 0;
 	stepFractionY = 0;
 	SetMovementState(MovementState::NoMovement);
+	PathFinderScheduler::CancelPath(pathRequestId);
+	pathRequestId = FindPathRequestId::NullId();
 	// don't call ReleaseCurrentAction
+}
+
+Movable::~Movable()
+{
+	if (!pathRequestId.IsNull()) {
+		PathFinderScheduler::CancelPath(pathRequestId);
+	}
 }
 
 // ---- Actor pieces (GemRB Actor.cpp)

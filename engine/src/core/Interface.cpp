@@ -2,7 +2,11 @@
 #include "Interface.h"
 
 #include "GameData.h"
+#include "PathFinderScheduler.h"
 #include "Tables.h"
+
+#include <algorithm>
+#include <thread>
 
 
 namespace ie {
@@ -25,11 +29,33 @@ void Interface::Init(GameData& gd)
 	features.cutsceneAreaScripts = gd.HasFeature("CutsceneAreascripts");
 	features.areaOverride = gd.HasFeature("AreaOverride");
 	features.charNameIsGabber = gd.HasFeature("CharNameIsGabber");
+
+	// Interface::Init: the path scheduler, with GemRB's default worker count
+	// (InterfaceConfig DetectPathfinderThreadsCount) and main thread mode
+	PathFinderScheduler::Stop();
+	const unsigned int hardwareThreads = std::thread::hardware_concurrency();
+	const unsigned int workerThreads = hardwareThreads > 0 ? hardwareThreads - 1 : 0;
+	PathFinderScheduler::Start(uint16_t(std::clamp<unsigned int>(workerThreads, 2, 8)), "immediate");
+
+	// Game::Game: loading master areas
+	game.mastarea.clear();
+	if (auto table = gamedata->LoadTable("mastarea")) {
+		auto i = table->GetRowCount();
+		game.mastarea.reserve(i);
+		while (i--) {
+			game.mastarea.push_back(ResRef(table->GetRowName(i)));
+		}
+	}
 }
 
 } // namespace ie
 
 namespace ie {
+
+void Interface::Shutdown()
+{
+	PathFinderScheduler::Stop();
+}
 
 int Interface::LoadSymbol(const ResRef& name)
 {

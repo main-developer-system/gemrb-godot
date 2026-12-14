@@ -6,6 +6,7 @@
 
 #include "Variables.h"
 #include "Actor.h"
+#include "Interface.h"
 #include "TileMap.h"
 #include "TileProps.h"
 #include "TraversabilityCache.h"
@@ -16,7 +17,9 @@ namespace ie {
 
 class AreaFog;
 
-class Map {
+// GemRB's Map is a Scriptable (ST_AREA): the area script, its variables (MYAREA and
+// ARxxxx scopes) and its global id all come from there
+class Map : public Scriptable {
 public:
 	explicit Map(TileProps props);
 	~Map();
@@ -24,8 +27,20 @@ public:
 	Map& operator=(const Map&) = delete;
 
 	TileProps tileProps;
-	ResRef areaName;  // GemRB keeps the area resref as the Map's script name
-	ieVarsMap locals; // the area's variables (MYAREA and ARxxxx scopes)
+	// Map::GetScriptRef: the area resref is the Map's script name
+	ResRef GetScriptRef() const { return ResRef(GetScriptName()); }
+	void SetAreaRef(const ResRef& ref)
+	{
+		SetScriptName(ieVariable(ref.Str()));
+		// AREImporter: reset MasterArea, since the script name wasn't available in the constructor
+		MasterArea = core->GetGame()->MasterArea(ref);
+	}
+	bool MasterArea = false;
+	std::string dump() const override;
+	// Map::UpdateTraversabilityCache / GetTraversabilityCacheData / GetAllActors
+	bool UpdateTraversabilityCache() { return traversabilityCache.Update(); }
+	TraversabilityCache::Data_t& GetTraversabilityCacheData() { return traversabilityCache.GetData(); }
+	const std::vector<Actor*>& GetAllActors() const { return actors; }
 	const AreaFog* fog = nullptr; // owned by the Godot area, which builds it from the ARE
 
 	// Map::IsExplored / IsVisible; an area without fog is all explored and visible

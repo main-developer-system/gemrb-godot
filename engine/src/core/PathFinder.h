@@ -5,6 +5,7 @@
 #define PATHFINDER_H
 
 
+#include "Debug.h"
 #include "Orientation.h"
 #include "PathFinderRequest.h"
 #include "Region.h"
@@ -25,14 +26,12 @@ namespace ie {
 
 // Log() at DEBUG, gated on the pathfinder debug flag. Shared by the pathfinder and its scheduler,
 // so neither spams a plain debug build with per-request output.
-// GemRB gates these on DebugMode::PATHFINDER; here a flag set by the debug console
-inline bool gPathfinderDebug = false;
 
 template<typename... ARGS>
 void LogDebugPathfinder(const char* owner, std::format_string<ARGS...> message, ARGS&&... args)
 {
-	if (gPathfinderDebug) {
-		Log(DEBUG, owner, message, std::forward<ARGS>(args)...);
+	if (InDebugMode(DebugMode::PATHFINDER)) {
+		Log(LogLevel::Debug, owner, std::format(message, std::forward<ARGS>(args)...));
 	}
 }
 

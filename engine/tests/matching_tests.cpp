@@ -48,6 +48,9 @@ int main(int argc, char** argv)
 	if (!rm.Init(cfg)) return 1;
 	GameData gd(rm, cfg.gemrbDataPath, cfg.gameType);
 	core->Init(gd);
+	struct StopScheduler {
+		~StopScheduler() { core->Shutdown(); } // worker threads must be joined on every way out
+	} stopScheduler;
 	if (!InitializeIEScript(gd)) return 1;
 
 	WedFile w;
@@ -109,7 +112,7 @@ int main(int argc, char** argv)
 
 	// triggers, through the compiled form a BCS uses
 	std::printf("triggers\n");
-	map.areaName = "ar0602";
+	map.SetAreaRef("ar0602");
 	auto Tr = [&](const char* text, Scriptable* who) {
 		Holder<Trigger> t = GenerateTrigger(text);
 		return t && t->Evaluate(who) != 0;
@@ -134,5 +137,6 @@ int main(int argc, char** argv)
 	for (Actor* a : { &pc, &enemy, &neutral, &farEnemy }) map.RemoveActor(a);
 	core->GetGame()->PCs.clear();
 	std::printf("%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);
+	core->Shutdown();
 	return failures ? 1 : 0;
 }

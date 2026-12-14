@@ -33,7 +33,21 @@ public:
 	ieDword Reputation = 0; // x10, as GemRB keeps it
 	ieDword timestopEnd = 0;
 	bool HOFMode = false; // Heart of Fury (IWD), from the saved game in stage 11
-	int MapIndex = -1; // the area the party is in
+	int MapIndex = -1;
+	std::vector<ResRef> mastarea; // mastarea.2da: areas whose creatures run without the party
+	// Game::MasterArea / SetMasterArea
+	bool MasterArea(const ResRef& area) const
+	{
+		for (const auto& ma : mastarea) {
+			if (ma == area) return true;
+		}
+		return false;
+	}
+	void SetMasterArea(const ResRef& area)
+	{
+		if (MasterArea(area)) return;
+		mastarea.push_back(area);
+	} // the area the party is in
 
 	// Game::GetCurrentArea, RemainingTimestop, IsTimestopActive, GetTotalPartyLevel
 	Map* GetCurrentArea() const { return GetMap(MapIndex); }
@@ -56,6 +70,8 @@ public:
 	Actor* GetActorByGlobalID(ieDword globalID) const;
 	int InParty(const Actor* pc) const;
 	void AddMap(Map* map);
+	// Game::UpdateScripts: one game tick for every loaded area, then the path scheduler sync
+	void UpdateScripts();
 	// Game::FindMap / GetMap: loaded areas by resref
 	int FindMap(const ResRef& resRef) const;
 	Map* GetMap(int index) const { return index >= 0 && size_t(index) < Maps.size() ? Maps[size_t(index)] : nullptr; }

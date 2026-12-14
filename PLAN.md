@@ -20,7 +20,7 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 4. [x] Area rendering: WED tilemap, water/lava overlays, tile animation, door tiles, wall polygons (area animations, rain/extended-night tilesets, fog and day/night tint come with ARE in 6)
 5. [x] Actors: CRE, CharAnimations, movement, A* pathfinding (PLT paperdolls move to 10 with the inventory GUI; threaded path scheduler, random walk and run-away actions move to 7 with the actions that use them)
 6. [x] Area objects: ARE (all of it read), area animations, creatures placed with schedules, wall occlusion, doors, fog of war, day/night and dream tints (containers and regions are loaded and outlined; using them comes with 7 and 9; ambients and rain/weather move to 12; spawns trigger with 7; the extended-night tileset swap and sprite fog move to 14, since the demo has no area to test them on)
-7. [ ] GameScript VM: BCS, 426 triggers, 629 actions, objects
+7. [ ] GameScript VM: BCS, 426 triggers, 629 actions, objects (in progress: BCS reader, runtime, object matching, text parser, region triggers, threaded path scheduler done; 242 triggers and 140 actions live, the rest listed in engine/src/core/script/deferred/ with the class each waits for)
 8. [ ] Dialogs (DLG) and journal
 9. [ ] Rules: effects (~500 opcodes), items, spells, projectiles, combat
 10. [ ] GUI toolkit + CHU layouts, fonts, text system

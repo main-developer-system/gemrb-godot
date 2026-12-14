@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "../Debug.h"
 #include "../DataStream.h"
 #include "../Log.h"
 #include "../Region.h"
@@ -28,8 +29,6 @@ class Actor;
 class Targets;
 
 // GemRB Debug.h DebugMode bits used by the script engine
-enum class DebugMode : uint32_t { TRIGGERS = 16, ACTIONS = 8, VARIABLES = 4, CUTSCENE = 2, SCRIPTS = 1 };
-bool InDebugMode(DebugMode bit);
 
 //escapearea flags
 enum class EscapeArea {

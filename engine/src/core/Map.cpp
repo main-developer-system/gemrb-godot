@@ -13,9 +13,19 @@
 namespace ie {
 
 Map::Map(TileProps props)
-	: tileProps(std::move(props)), traversabilityCache(&tileProps, &cacheActors)
+	: Scriptable(ST_AREA), tileProps(std::move(props)), traversabilityCache(&tileProps, &cacheActors)
 {
+	area = this;
 	core->GetGame()->AddMap(this);
+}
+
+std::string Map::dump() const
+{
+	std::string buffer;
+	AppendFormat(buffer, "Debugdump of Area {}:\n", GetScriptName());
+	AppendFormat(buffer, "Scripts: {}\n", Scripts[0] ? Scripts[0]->GetName() : ResRef("none"));
+	AppendFormat(buffer, "Actors: {}  Doors: {}  Info points: {}\n", actors.size(), TMap->GetDoorCount(), TMap->GetInfoPointCount());
+	return buffer;
 }
 
 void Map::AddActor(Actor* actor, const Point& pos)
@@ -43,8 +53,30 @@ void Map::RemoveActor(Actor* actor)
 void Map::Tick()
 {
 	Game* game = core->GetGame();
-	++game->Ticks;
 	traversabilityCache.MarkNewFrame();
+
+	bool has_pcs = false;
+	for (const auto& actor : actors) {
+		if (actor->InParty) {
+			has_pcs = true;
+			break;
+		}
+	}
+
+	// if masterarea, then we allow 'any' actors
+	// if not masterarea, we allow only players
+	if (!has_pcs && !(MasterArea && !actors.empty())) {
+		return;
+	}
+
+	// area scripts run only while the party is here (see GemRB Map::UpdateScripts)
+	if (has_pcs) {
+		//Run all the Map Scripts (as in the original)
+		//The default area script is in the last slot anyway
+		Update();
+	} else {
+		ProcessActions();
+	}
 	const ieDword time = game->Ticks; // make sure everything moves at the same time
 	for (auto* actor : actors) {
 		actor->Update(); // scripts and the action queue, then the step below

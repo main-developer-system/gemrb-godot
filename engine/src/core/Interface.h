@@ -63,7 +63,9 @@ public:
 	bool fading = false;          // GlobalTimer::IsFading
 	Scriptable* cutSceneRunner = nullptr;
 
-	void Init(GameData& gd); // reads the features
+	void Init(GameData& gd); // reads the features, starts the path scheduler
+	// Interface::~Interface: stops the path scheduler's worker threads
+	void Shutdown();
 	// Interface::HasFeature
 	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
 	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }

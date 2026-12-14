@@ -2,6 +2,8 @@
 // Builds the search maps of every area in the game data and checks FindPath on random
 // walkable pairs: a path is found exactly when the two tiles are connected, every leg of
 // it is walkable in a straight line, and it ends where it was asked to.
+#include "../src/core/Interface.h"
+#include "../src/core/PathFinderScheduler.h"
 #include "../src/core/Actor.h"
 #include "../src/core/Map.h"
 #include "../src/core/AreaProps.h"
@@ -13,7 +15,10 @@
 #include "../src/core/WedFile.h"
 
 #include <chrono>
+#include <chrono>
 #include <cstdio>
+#include <thread>
+#include <cstdlib>
 #include <random>
 #include <vector>
 
@@ -29,6 +34,14 @@ int main(int argc, char** argv)
 	ResourceManager rm;
 	if (!rm.Init(cfg)) return 1;
 	GameData gd(rm, cfg.gemrbDataPath, cfg.gameType);
+	core->Init(gd); // the features and the path scheduler
+	if (std::getenv("PATH_DEBUG")) {
+		SetLogLevel(LogLevel::Debug);
+		SetDebugMode(DebugMode::PATHFINDER);
+	}
+	struct StopScheduler {
+		~StopScheduler() { core->Shutdown(); } // worker threads must be joined on every way out
+	} stopScheduler;
 
 	std::mt19937 rng(1234);
 	int areas = 0, missing = 0, bad = 0;
@@ -128,7 +141,16 @@ int main(int argc, char** argv)
 			++walks;
 			int t = 0;
 			while ((walker.InMove() || walker.GetRandomBackoff()) && t < 4000) {
-				nav.Tick();
+				core->GetGame()->UpdateScripts(); // its Sync() hands new requests to the workers
+				// A game tick lasts about 66 ms, far longer than a worker needs for a path; this
+				// loop runs ticks back to back, so after the sync wait for an in-flight request the
+				// way frame time would, or the scheduler would expire it after 60 empty ticks
+				while (walker.GetMovementState() == MovementState::FindPathScheduled &&
+				       PathFinderScheduler::IsRequestLive(walker.pathRequestId) &&
+				       !PathFinderScheduler::IsPathCalculated(walker.pathRequestId)) {
+					std::this_thread::sleep_for(std::chrono::microseconds(50));
+					PathFinderScheduler::DrainCompletedPathsEarly();
+				}
 				++t;
 				if (!(nav.GetBlocked(walker.Pos) & (PathMapFlags::PASSABLE | PathMapFlags::ACTOR))) ++wallHits;
 			}
@@ -143,5 +165,6 @@ int main(int argc, char** argv)
 	std::printf("areas %d (missing maps %d), paths %ld found, %ld correctly unreachable\n", areas, missing, found, unreachable);
 	std::printf("missed %ld, impossible %ld, bad legs %ld, wrong ends %ld; %.2f ms average, %.1f ms worst\n",
 		    falseNeg, falsePos, badLegs, badEnds, totalMs / std::max(1L, found + unreachable + falseNeg), worstMs);
+	core->Shutdown();
 	return bad ? 1 : 0;
 }

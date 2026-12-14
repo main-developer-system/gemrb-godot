@@ -3,9 +3,8 @@
 //
 // GemRB's Movable sits on Selectable and Scriptable and reaches into Actor for stats,
 // speed and bump rules. Until the Actor port (stage 9) those pieces live here, named
-// as in GemRB, and the Map side is Map. Paths are computed when requested
-// (GemRB's PathFinderScheduler "Immediate" flow) instead of on worker threads; the
-// movement state machine is kept whole so the scheduler can be slotted in later.
+// as in GemRB, and the Map side is Map. Paths come from GemRB's PathFinderScheduler:
+// worker threads compute them and DoStep collects them, as in GemRB.
 #pragma once
 
 #include "Orientation.h"
@@ -71,7 +70,7 @@ public:
 	explicit Movable(ScriptableType type = ST_ACTOR) : Scriptable(type) {}
 	Movable(const Movable&) = delete;
 	Movable& operator=(const Movable&) = delete;
-	~Movable() override = default;
+	~Movable() override;
 
 	// ---- Scriptable / Selectable / Actor state the movement code reads
 	int circleSize = 1;
@@ -158,6 +157,8 @@ public:
 	void MoveTo(const Point& Des);
 	void Stop(int flags = 0) override;
 	void ClearPath(bool resetDestination = true);
+	FindPathRequestPriority GetFindPathRequestPriority() const { return FindPathRequestPriority::Normal; }
+	FindPathRequestId pathRequestId = FindPathRequestId::NullId();
 	Point GetMostLikelyPosition() const;
 
 private:

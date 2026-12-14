@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "Interface.h"
 #include "IEActor.h"
 #include "IEArea.h"
 #include "IEResources.h"
@@ -34,6 +35,7 @@ static void uninitialize_gemrb(ModuleInitializationLevel level)
 {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
 	IEActor::release_shared();
+	ie::core->Shutdown(); // joins the path scheduler threads
 	ie::SetLogSink(nullptr);
 }
 

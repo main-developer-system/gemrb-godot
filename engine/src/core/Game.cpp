@@ -3,6 +3,7 @@
 
 #include "Actor.h"
 #include "Map.h"
+#include "PathFinderScheduler.h"
 #include "ie_stats.h"
 
 #include <algorithm>
@@ -99,6 +100,29 @@ void Game::AddMap(Map* map)
 	MapIndex = int(Maps.size()) - 1;
 }
 
+// runs all area scripts
+void Game::UpdateScripts()
+{
+	++Ticks; // GemRB advances Ticks once per game update (Game::AdvanceTime)
+	// the global script (Game::Update) arrives with the saved game, stage 11
+
+	// Collect paths the workers finished since the last Sync(), so an actor waiting on one can
+	// claim it in this tick instead of the next.
+	// Must precede Map::UpdateScripts() below, which is where DoStep() consumes foundPaths.
+	PathFinderScheduler::DrainCompletedPathsEarly();
+
+	for (size_t idx = 0; idx < Maps.size(); idx++) {
+		Maps[idx]->Tick();
+	}
+
+	// combat music and the party-attack counter come with combat (stage 9)
+	if (StateOverrideTime)
+		StateOverrideTime--;
+
+	// sync PathFinderScheduler after all scripts were updated and all unwanted maps deleted
+	PathFinderScheduler::Sync(Maps);
+}
+
 int Game::GetTotalPartyLevel(bool onlyAlive) const
 {
 	int amount = 0;
@@ -116,13 +140,14 @@ int Game::GetTotalPartyLevel(bool onlyAlive) const
 int Game::FindMap(const ResRef& resRef) const
 {
 	for (size_t i = 0; i < Maps.size(); ++i) {
-		if (Maps[i]->areaName == resRef) return int(i);
+		if (resRef == Maps[i]->GetScriptRef()) return int(i);
 	}
 	return -1;
 }
 
 void Game::RemoveMap(Map* map)
 {
+	PathFinderScheduler::OnMapDeletion(map);
 	std::erase(Maps, map);
 	MapIndex = Maps.empty() ? -1 : int(Maps.size()) - 1;
 }
