@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Map.h"
 
+#include "script/ScriptUnported.h"
+
 #include "AreaFog.h"
 #include "Interface.h"
 
@@ -67,6 +69,58 @@ void Map::Tick()
 	for (const auto& door : TMap->GetDoors()) {
 		door->Update();
 	}
+
+	//Check if we need to start some trap scripts
+	int ipCount = 0;
+	while (true) {
+		//For each InfoPoint in the map
+		InfoPoint* ip = TMap->GetInfoPoint(size_t(ipCount++));
+		if (!ip)
+			break;
+
+		// portals glow with the area animations (stage 8: Map::DrawPortal)
+
+		//If this InfoPoint has no script and it is not a Travel Trigger, skip it
+		// InfoPoints of all types don't run scripts if TRAP_DEACTIVATED is set
+		// (eg, TriggerActivation changes this, see lightning room from SoA)
+		int wasActive = (!(ip->Flags & TRAP_DEACTIVATED)) || (ip->Type == ST_TRAVEL);
+		if (!wasActive) continue;
+
+		if (ip->Type == ST_TRIGGER) {
+			ip->Update();
+			continue;
+		}
+
+		size_t q = actors.size(); // GemRB runs its script run queue here; ours is every area actor
+		ieDword exitID = ip->GetGlobalID();
+		while (q--) {
+			Actor* actor = actors[q];
+			if (ip->Type == ST_PROXIMITY) {
+				if (ip->Entered(actor)) {
+					// if trap triggered, then mark actor
+					actor->SetInTrap(ieDword(ipCount));
+				}
+			} else {
+				// ST_TRAVEL
+				// don't move if doing something else
+				// added CurrentAction as part of blocking action fixes
+				if (actor->CannotPassEntrance(exitID)) {
+					continue;
+				}
+				if (core->inDialog) {
+					// "You cannot leave during a dialog" comes with the message window (stage 12)
+					continue;
+				}
+				if (ip->Entered(actor)) {
+					// Map::UseExit: area travel comes with the world map (stage 11)
+					ReportUnported("Map::UseExit");
+				}
+			}
+		}
+
+		// PST's enter sound plays with the audio (stage 13)
+		ip->Update();
+	}
 }
 
 static inline bool MustSave(const Actor* actor)
@@ -132,10 +186,13 @@ Scriptable* Map::GetScriptableByGlobalID(ieDword objectID)
 	if (!objectID) return nullptr;
 	Scriptable* scr = GetActorByGlobalID(objectID);
 	if (scr) return scr;
-	// info points and containers come with their classes
 	for (const auto& door : TMap->GetDoors()) {
 		if (door->GetGlobalID() == objectID) return door.get();
 	}
+	for (const auto& ip : TMap->GetInfoPoints()) {
+		if (ip->GetGlobalID() == objectID) return ip.get();
+	}
+	// containers come with items (stage 9)
 	// GemRB returns the map itself last; the area scriptable arrives with the area script
 	return nullptr;
 }

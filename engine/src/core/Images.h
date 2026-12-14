@@ -24,6 +24,7 @@ struct Color {
 	bool operator==(const Color& o) const { return r == o.r && g == o.g && b == o.b && a == o.a; }
 };
 constexpr Color ColorGreen { 0, 0xff, 0, 0xff }; // GemRB ColorGreen, the classic IE key
+constexpr Color ColorBlack { 0, 0, 0, 0xff };
 
 // GemRB core/Palette. GemRB compares palettes by a hash of their colors; we compare
 // the colors. `version` grows on every change so GPU copies know when to re-upload.

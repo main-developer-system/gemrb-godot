@@ -46,7 +46,40 @@ public:
 	ieDword InteractCount = 0;
 	int LastDamageType = 0;
 	int LastDamage = 0;
-	bool selected = false; // Selectable::Selected (stage 8)
+	// Actor::IsInExtendedParty: the party, familiars and other EA_ allies up to EA_FAMILIAR
+	bool IsInExtendedParty() const { return Modified[IE_EA] <= EA_FAMILIAR || InParty > 0; }
+	ieDword InTrap = 0;
+	ieDword lastExit = 0; // the travel region the actor was sent through (Actor::lastExit)
+	// Actor::SetInTrap / CannotPassEntrance
+	void SetInTrap(ieDword setreset)
+	{
+		InTrap = setreset;
+		if (setreset) {
+			InternalFlags |= IF_INTRAP;
+		} else {
+			InternalFlags &= ~IF_INTRAP;
+		}
+	}
+	bool CannotPassEntrance(ieDword exitID) const
+	{
+		if (lastExit != exitID) {
+			return true;
+		}
+
+		if (InternalFlags & IF_PST_WMAPPING) {
+			return true;
+		}
+
+		if (InternalFlags & IF_USEEXIT) {
+			return false;
+		}
+
+		return true;
+	}
+	bool selected = false;
+	ieDword disarmTrap = 0; // the trap this actor is disarming (Actor::disarmTrap)
+	ieDword GetDisarmingTrap() const { return disarmTrap; }
+	void SetDisarmingTrap(ieDword trapId) { disarmTrap = trapId; } // Selectable::Selected (stage 8)
 	// Actor::GetActiveClass: the class, or for an inactive dual-class the old one
 	ieDword GetActiveClass() const;
 	// the class level getters and the class mask come with the class tables (stage 9)

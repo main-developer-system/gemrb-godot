@@ -52,12 +52,6 @@ ieWordSigned GetHappiness(const Scriptable* Sender, int reputation)
 	return 0;
 }
 
-// ---- deferred: unknown type name 'StringView'
-// SPIT is not in the original engine spec, it is reserved for the
-// enchantable items feature
-//                                              0       1       2       3       4
-static const StringView spell_suffices[] = { "SPIT", "SPPR", "SPWI", "SPIN", "SPCL" };
-
 // ---- deferred: use of undeclared identifier 'IE_SPL_CLASS_ID'
 //this function handles the polymorphism of Spell[RES] actions
 //it returns spellres
@@ -365,7 +359,7 @@ void DisplayStringCoreVC(Scriptable* Sender, Verbal vc, int flags)
 	DisplayStringCore(Sender, Strref, flags);
 }
 
-// ---- deferred: 'ie::ieStrRef' (aka 'unsigned int') is not a class, namespace, or enumeration
+// ---- deferred: no member named 'GetDictionary' in 'ie::Interface'
 void DisplayStringCore(Scriptable* const Sender, ieStrRef Strref, int flags, const char* soundpath)
 {
 	if (Strref == ieStrRef::INVALID && soundpath == nullptr) return;
@@ -549,7 +543,7 @@ MIC MoveItemCore(Scriptable* Sender, Scriptable* target, const ResRef& resref, i
 	return MIC::GotItem;
 }
 
-// ---- deferred: no member named 'SetBase' in 'ie::Actor'
+// ---- deferred: no member named 'SetName' in 'ie::Actor'
 void PolymorphCopyCore(const Actor* src, Actor* tar)
 {
 	tar->SetBase(IE_ANIMATION_ID, src->GetStat(IE_ANIMATION_ID));
@@ -841,73 +835,6 @@ void EscapeAreaCore(Scriptable* Sender, const Point& p, const ResRef& area, cons
 	Sender->ReleaseCurrentAction();
 	auto action = GenerateAction(std::move(Tmp));
 	Sender->AddActionInFront(std::move(action));
-}
-
-// ---- deferred: unknown type name 'InfoPoint'
-static void GetTalkPositionFromScriptable(Scriptable* scr, Point& position)
-{
-	const InfoPoint* ip;
-	switch (scr->Type) {
-		case ST_AREA:
-		case ST_GLOBAL:
-			position = scr->Pos; //fake
-			break;
-		case ST_ACTOR:
-			//if there are other moveables, put them here
-			position = ((Movable*) scr)->GetMostLikelyPosition();
-			break;
-		case ST_TRIGGER:
-		case ST_PROXIMITY:
-		case ST_TRAVEL:
-			ip = Scriptable::As<InfoPoint>(scr);
-			if (ip->GetUsePoint()) {
-				position = ip->UsePoint;
-				break;
-			}
-			position = ip->TalkPos;
-			break;
-		case ST_DOOR:
-		case ST_CONTAINER:
-			position = static_cast<Highlightable*>(scr)->TrapLaunch;
-			break;
-		default: // ST_ANY
-			break;
-	}
-}
-
-// ---- deferred: unknown type name 'InfoPoint'
-void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool dest)
-{
-	if (!dest) {
-		position = scr->Pos;
-		return;
-	}
-
-	const InfoPoint* ip;
-	switch (scr->Type) {
-		case ST_AREA:
-		case ST_GLOBAL:
-			position = scr->Pos; //fake
-			break;
-		case ST_ACTOR:
-			//if there are other moveables, put them here
-			position = static_cast<const Movable*>(scr)->GetMostLikelyPosition();
-			break;
-		case ST_TRIGGER:
-		case ST_PROXIMITY:
-		case ST_TRAVEL:
-			ip = Scriptable::As<InfoPoint>(scr);
-			if (ip->GetUsePoint()) {
-				position = ip->UsePoint;
-				break;
-			}
-		// intentional fallthrough
-		case ST_DOOR:
-		case ST_CONTAINER:
-			position = static_cast<const Highlightable*>(scr)->TrapLaunch;
-		default: // ST_ANY
-			break;
-	}
 }
 
 // ---- deferred: no matching function for call to 'PersonalDistance'
@@ -1226,7 +1153,7 @@ void MoveBetweenAreasCore(Actor* actor, const ResRef& area, const Point& positio
 	}
 }
 
-// ---- deferred: unknown type name 'InfoPoint'
+// ---- deferred: no matching function for call to 'PersonalDistance'
 //repeat movement, until goal isn't reached
 //if int0parameter is !=0, then it will try only x times
 // for this family of actions, familiars cannot walk through a transition (that's flagged to allow NPCs to pass)
@@ -1414,7 +1341,7 @@ void AttackCore(Scriptable* Sender, Scriptable* target, int flags)
 	attacker->PerformAttack(core->GetGame()->GameTime);
 }
 
-// ---- deferred: no member named 'GetTravelTo' in 'ie::TileMap'
+// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
 void MoveNearerTo(Scriptable* Sender, const Scriptable* target, int distance, MNT flags)
 {
 	Point p;
@@ -1725,7 +1652,7 @@ static bool InterruptSpellcasting(Scriptable* Sender)
 	return false;
 }
 
-// ---- deferred: no matching function for call to 'GetSpellDistance'
+// ---- deferred: call to 'ResolveSpellName' is ambiguous
 // shared spellcasting action code for casting on scriptables
 void SpellCore(Scriptable* Sender, Holder<Action>parameters, int flags)
 {
@@ -1896,7 +1823,7 @@ void SpellCore(Scriptable* Sender, Holder<Action>parameters, int flags)
 	Sender->ReleaseCurrentAction();
 }
 
-// ---- deferred: unknown type name 'Spell'
+// ---- deferred: call to 'ResolveSpellName' is ambiguous
 // shared spellcasting action code for casting on the ground
 void SpellPointCore(Scriptable* Sender, Holder<Action>parameters, int flags)
 {
@@ -2213,35 +2140,5 @@ void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, 
 			core->GetGame()->MoveFamiliars(map->GetScriptRef(), dest, -1);
 		}
 	}
-}
-
-// ---- deferred: use of undeclared identifier 'spell_suffices'
-void ResolveSpellName(ResRef& spellRes, ieDword number)
-{
-	//resolve spell
-	unsigned int type = number / 1000;
-	int spellid = number % 1000;
-	if (type > 4) {
-		type = 0;
-	}
-	spellRes.Format("{}{:03d}", spell_suffices[type], spellid);
-}
-
-// ---- deferred: use of undeclared identifier 'spell_suffices'
-ieDword ResolveSpellNumber(const ResRef& spellRef)
-{
-	ResRef tmp;
-	tmp.Format("{:.4}", spellRef);
-	for (int i = 0; i < 5; i++) {
-		if (tmp == spell_suffices[i]) {
-			tmp = ResRef(spellRef.c_str() + 4);
-			ieDword n = strtounsigned<ieDword>(tmp.c_str());
-			if (!n) {
-				return 0xffffffff;
-			}
-			return i * 1000 + n;
-		}
-	}
-	return 0xffffffff;
 }
 

@@ -2,9 +2,9 @@
 // Port of GemRB core/Scriptable/Door.cpp (state, tiles, walls, impeded blocks) and the
 // door half of AREImporter::GetDoor.
 #include "Door.h"
+#include "Movable.h"
 
 #include "Map.h"
-#include "Movable.h"
 
 namespace ie {
 
@@ -189,6 +189,19 @@ std::string Door::dump() const
 {
 	return std::format("Debugdump of Door {} ({}):\nDoor Open: {}\nDoor Locked: {}\nDoor Trapped: {}\n", GetScriptName().view(),
 			   ID.Str(), IsOpen() ? "Yes" : "No", (Flags & DOOR_LOCKED) ? "Yes" : "No", Trapped ? "Yes" : "No");
+}
+
+const Point* Door::GetClosestApproach(const Scriptable* src, unsigned int& distance) const
+{
+	const Point* p = &toOpen[0];
+	unsigned int dist1 = Distance(toOpen[0], src);
+	unsigned int dist2 = Distance(toOpen[1], src);
+	distance = dist1;
+	if (dist1 > dist2) {
+		p = &toOpen[1];
+		distance = dist2;
+	}
+	return p;
 }
 
 } // namespace ie

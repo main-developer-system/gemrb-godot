@@ -50,9 +50,39 @@ void HandleBitMod(ieDword& value1, ieDword value2, BitOp opcode)
 	SetBits(value1, value2, opcode);
 }
 
+// SPIT is not in the original engine spec, it is reserved for the
+// enchantable items feature
+//                                              0       1       2       3       4
+static const StringView spell_suffices[] = { "SPIT", "SPPR", "SPWI", "SPIN", "SPCL" };
 
 
+void ResolveSpellName(ResRef& spellRes, ieDword number)
+{
+	//resolve spell
+	unsigned int type = number / 1000;
+	int spellid = number % 1000;
+	if (type > 4) {
+		type = 0;
+	}
+	spellRes.Format("{}{:03d}", spell_suffices[type], spellid);
+}
 
+ieDword ResolveSpellNumber(const ResRef& spellRef)
+{
+	ResRef tmp;
+	tmp.Format("{:.4}", spellRef);
+	for (int i = 0; i < 5; i++) {
+		if (tmp == spell_suffices[i]) {
+			tmp = ResRef(spellRef.c_str() + 4);
+			ieDword n = strtounsigned<ieDword>(tmp.c_str());
+			if (!n) {
+				return 0xffffffff;
+			}
+			return i * 1000 + n;
+		}
+	}
+	return 0xffffffff;
+}
 
 
 
@@ -201,7 +231,70 @@ static bool InspectEdges(Point& walkableStartPoint, const Region& vp, int curren
 
 
 
+static void GetTalkPositionFromScriptable(Scriptable* scr, Point& position)
+{
+	const InfoPoint* ip;
+	switch (scr->Type) {
+		case ST_AREA:
+		case ST_GLOBAL:
+			position = scr->Pos; //fake
+			break;
+		case ST_ACTOR:
+			//if there are other moveables, put them here
+			position = ((Movable*) scr)->GetMostLikelyPosition();
+			break;
+		case ST_TRIGGER:
+		case ST_PROXIMITY:
+		case ST_TRAVEL:
+			ip = Scriptable::As<InfoPoint>(scr);
+			if (ip->GetUsePoint()) {
+				position = ip->UsePoint;
+				break;
+			}
+			position = ip->TalkPos;
+			break;
+		case ST_DOOR:
+		case ST_CONTAINER:
+			position = static_cast<Highlightable*>(scr)->TrapLaunch;
+			break;
+		default: // ST_ANY
+			break;
+	}
+}
 
+void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool dest)
+{
+	if (!dest) {
+		position = scr->Pos;
+		return;
+	}
+
+	const InfoPoint* ip;
+	switch (scr->Type) {
+		case ST_AREA:
+		case ST_GLOBAL:
+			position = scr->Pos; //fake
+			break;
+		case ST_ACTOR:
+			//if there are other moveables, put them here
+			position = static_cast<const Movable*>(scr)->GetMostLikelyPosition();
+			break;
+		case ST_TRIGGER:
+		case ST_PROXIMITY:
+		case ST_TRAVEL:
+			ip = Scriptable::As<InfoPoint>(scr);
+			if (ip->GetUsePoint()) {
+				position = ip->UsePoint;
+				break;
+			}
+		// intentional fallthrough
+		case ST_DOOR:
+		case ST_CONTAINER:
+			position = static_cast<const Highlightable*>(scr)->TrapLaunch;
+		default: // ST_ANY
+			break;
+	}
+}
 
 
 

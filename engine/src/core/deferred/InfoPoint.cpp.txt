@@ -1,0 +1,39 @@
+// ---- deferred: use of undeclared identifier 'IE_WAV_CLASS_ID'
+void InfoPoint::SetEnter(const ResRef& resref)
+{
+	if (core->gamedata->Exists(resref, IE_WAV_CLASS_ID)) {
+		EnterWav = resref;
+	}
+}
+
+// ---- deferred: no member named 'EveryoneNearPoint' in 'ie::Game'
+//checks if the actor may use this travel trigger
+//bit 1 : can use
+//bit 2 : whole team
+int InfoPoint::CheckTravel(const Actor* actor) const
+{
+	if (Flags & TRAP_DEACTIVATED) return CT_CANTMOVE;
+	bool pm = actor->IsInExtendedParty();
+
+	//this flag does not exist in IWD2, we cannot use it if the infopoint flag took it over
+	if (TRAP_USEPOINT != _TRAVEL_NONPC) {
+		if (!pm && (Flags & _TRAVEL_NONPC)) return CT_CANTMOVE;
+	}
+
+	// pst doesn't care about distance, selection or the party bit at all
+	static const bool teamMove = core->HasFeature(GFFlags::TEAM_MOVEMENT);
+	if (pm && ((Flags & TRAVEL_PARTY) || teamMove)) {
+		if (teamMove || core->GetGame()->EveryoneNearPoint(actor->GetCurrentArea(), actor->Pos, ENP::CanMove | ENP::Familars)) {
+			return CT_WHOLE;
+		}
+		return CT_GO_CLOSER;
+	}
+	if (actor->IsSelected()) {
+		if (core->GetGame()->EveryoneNearPoint(actor->GetCurrentArea(), actor->Pos, ENP::CanMove | ENP::OnlySelect)) {
+			return CT_MOVE_SELECTED;
+		}
+		return CT_SELECTED;
+	}
+	return CT_ACTIVE;
+}
+

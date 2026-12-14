@@ -39,6 +39,8 @@ public:
 	// AREImporter::GetDoor + TileMap::AddDoor
 	Door(const AreDoor& def, bool baseClosed, std::vector<uint16_t> tiles, DoorTrigger trigger, bool reverseDoor);
 
+	// Door::GetClosestApproach: the nearer of the two spots to open it from
+	const Point* GetClosestApproach(const Scriptable* src, unsigned int& distance) const;
 	ResRef ID;              // the WED door name (Door::SetName)
 	uint32_t Flags = 0;
 	Region OpenBBox, ClosedBBox;

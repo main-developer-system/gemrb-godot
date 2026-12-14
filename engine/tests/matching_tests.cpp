@@ -128,7 +128,7 @@ int main(int argc, char** argv)
 	Check(Tr("!See(\"faraway\")", &pc), "negated trigger");
 	Check(Tr("Allegiance(Myself,ENEMY)", &enemy), "Allegiance(Myself,ENEMY)");
 	Check(Tr("InParty(\"hero\")", &enemy) && !Tr("InParty(\"goblin\")", &pc), "InParty");
-	// Range waits for InfoPoint (region triggers); its check returns with them
+	Check(Tr("Range(\"goblin\",8)", &pc) && !Tr("Range(\"faraway\",8)", &pc), "Range");
 	Check(Tr("True()", &pc) && !Tr("False()", &pc), "True and False");
 
 	for (Actor* a : { &pc, &enemy, &neutral, &farEnemy }) map.RemoveActor(a);

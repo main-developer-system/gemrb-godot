@@ -2,6 +2,8 @@
 #include "Interface.h"
 #include "IEArea.h"
 
+#include "ie_cursors.h"
+
 #include "AreaProps.h"
 #include "IEActor.h"
 #include "Images.h"
@@ -757,6 +759,7 @@ void IEArea::ClearAreObjects()
 	areActors.clear();
 	areDoors.clear();
 	if (nav) nav->GetTileMap()->ClearDoors();
+	if (nav) nav->GetTileMap()->ClearInfoPoints();
 	if (nav) nav->fog = nullptr;
 	fog.reset();
 	fogMesh.Clear();
@@ -845,6 +848,40 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		auto door = std::make_unique<ie::Door>(d, baseClosed, wd ? wd->cells : std::vector<uint16_t>(), std::move(dt), reverseDoor);
 		door->SetMap(nav.get());
 		areDoors.push_back(nav->GetTileMap()->AddDoor(std::move(door)));
+	}
+	// AREImporter::GetInfoPoint: trap, info and travel regions become scriptables
+	for (const auto& r : are->regions) {
+		const ie::ieVariable ipName(r.name);
+		ie::InfoPoint* ip = nav->GetTileMap()->AddInfoPoint(ipName, r.type, r.poly);
+		if (!r.poly) ip->BBox = r.bbox;
+		ip->OriginalName = ipName;
+		ip->TrapDetectionDiff = r.trapDetectionDiff;
+		ip->TrapRemovalDiff = r.trapRemovalDiff;
+		ip->Trapped = r.trapped;
+		ip->TrapDetected = r.trapDetected;
+		ip->TrapLaunch = r.trapLaunch;
+		// translate door cursor on infopoint to correct cursor
+		ip->Cursor = r.cursor == IE_CURSOR_DOOR ? IE_CURSOR_PASS : r.cursor;
+		ip->StrRef = ie::ieStrRef(r.overheadRef); // the overhead text itself shows in stage 8
+		ip->SetMap(nav.get());
+		ip->Flags = r.flags;
+		ip->UsePoint = r.usePoint;
+		ip->AltPoint = r.altPoint;
+		// PST doesn't use this field, so it will always use the centroid
+		if (ip->GetUsePoint()) {
+			ip->SetPos(ip->UsePoint);
+		} else {
+			ip->SetPos(ip->BBox.Center());
+		}
+		ip->Destination = r.destination;
+		ip->EntranceName = ie::ieVariable(r.entrance);
+		ip->KeyResRef = r.key;
+		ip->TalkPos = r.talkPos;
+		ip->DialogName = r.dialogName;
+		ip->SetDialog(r.dialog);
+		// the PST enter sound (InfoPoint::SetEnter) plays with the audio, stage 13
+		ip->EnterWav = r.wav;
+		if (!r.script.IsEmpty()) ip->SetScript(r.script, 0);
 	}
 	// setting up doors at the end, so actors can be bumped if needed
 	for (auto& d : areDoors) {

@@ -17,4 +17,74 @@ using ieDwordSigned = int32_t;
 
 using ieVariable = FixedString<32>;
 
+// it is perfectly valid to create an ieStrRef for any value, but -1 is invalid
+// obviously we will define any hardcoded strrefs we use here
+enum class ieStrRef : ieDword {
+	INVALID = ieDword(-1),
+	//the original games used these strings for custom biography (another quirk of the IE)
+	BIO_START = 62016, //first BIO string
+	BIO_END = (BIO_START + 5), //last BIO string
+	OVERRIDE_START = 450000,
+	// not actually an ieStrRef, but can be &'ded with an ieStrRef to determine which TLK (eg dialogf.tlk) to use
+	ALTREF = 0x0100000,
+
+	// NOTE: all strrefs below this point are contextual
+	// the names given match our hardcoded usage and shouldn't be expected to resolve to something sensical in all games
+	// consider adding trailing comments for which games they apply to
+	// consider grouping definitions by game
+
+	// ToB strrefs
+	TOB_SEPTUPLE = 74094,
+
+	// PST strrefs
+	PST_REST_PERM = 38587,
+	PST_REST_NOT_HERE = 34601,
+	PST_HICCUP = 46633,
+	PST_STR_MOD = 34849,
+
+	NO_REST = 10309,
+	DATE1 = 10699,
+	DATE2 = 41277,
+	DAYANDMONTH = 15981,
+	FIGHTERTYPE = 10174,
+	MD_FAIL = 24197,
+	MD_SUCCESS = 24198,
+	HEAL = 28895,
+	DAMAGE = 22036,
+
+	// iwd2 refs
+	REBUKED = 20827,
+	TURNED = 20828,
+	COMMANDED = 41023,
+	SHELL1 = 17067,
+	SHELL2 = 17075,
+	SHELLB = 17096,
+
+	// params to DisplayRollStringName
+	ROLL0 = 112,
+	ROLL1 = 20460,
+	ROLL2 = 28379,
+	ROLL3 = 39257,
+	ROLL4 = 39258,
+	ROLL5 = 39265,
+	ROLL6 = 39266,
+	ROLL7 = 39297,
+	ROLL8 = 39298,
+	ROLL9 = 39299,
+	ROLL10 = 39300,
+	ROLL11 = 39301,
+	ROLL12 = 39302,
+	ROLL13 = 39303,
+	ROLL14 = 39304,
+	ROLL15 = 39306,
+	ROLL16 = 39673,
+	ROLL17 = 39828,
+	ROLL18 = 39829,
+	ROLL19 = 39842,
+	ROLL20 = 39846,
+	ROLL21 = 40955,
+	ROLL22 = 40974,
+	ROLL23 = 40975
+};
+
 } // namespace ie

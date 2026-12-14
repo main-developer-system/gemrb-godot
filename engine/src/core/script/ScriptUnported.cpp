@@ -244,14 +244,6 @@ int GameScript::CurrentAreaIs(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Dead(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Dead");
-	return 0;
-}
-
 int GameScript::Difficulty(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -526,22 +518,6 @@ int GameScript::IsInGuardianMantle(Scriptable* Sender, const Trigger* parameters
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("IsInGuardianMantle");
-	return 0;
-}
-
-int GameScript::IsLocked(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsLocked");
-	return 0;
-}
-
-int GameScript::IsOverMe(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsOverMe");
 	return 0;
 }
 
@@ -932,14 +908,6 @@ int GameScript::RandomStatCheck(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Range(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Range");
-	return 0;
-}
-
 int GameScript::Reaction(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -985,14 +953,6 @@ int GameScript::RealGlobalTimerNotExpired(Scriptable* Sender, const Trigger* par
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("RealGlobalTimerNotExpired");
-	return 0;
-}
-
-int GameScript::Reset(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Reset");
 	return 0;
 }
 
@@ -1174,13 +1134,6 @@ void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Activate");
-}
-
-void GameScript::ActivatePortalCursor(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ActivatePortalCursor");
 }
 
 void GameScript::AddAreaFlag(Scriptable* Sender, Holder<Action> parameters)
@@ -1438,13 +1391,6 @@ void GameScript::ChangeAnimationNoEffect(Scriptable* Sender, Holder<Action> para
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ChangeAnimationNoEffect");
-}
-
-void GameScript::ChangeDestination(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ChangeDestination");
 }
 
 void GameScript::ChangeStatGlobal(Scriptable* Sender, Holder<Action> parameters)
@@ -1924,13 +1870,6 @@ void GameScript::EnableFogDither(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("EnableFogDither");
-}
-
-void GameScript::EnablePortalTravel(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("EnablePortalTravel");
 }
 
 void GameScript::EnableSpriteDither(Scriptable* Sender, Holder<Action> parameters)
@@ -3749,13 +3688,6 @@ void GameScript::TransformPartyItemAll(Scriptable* Sender, Holder<Action> parame
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("TransformPartyItemAll");
-}
-
-void GameScript::TriggerActivation(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TriggerActivation");
 }
 
 void GameScript::TriggerWalkTo(Scriptable* Sender, Holder<Action> parameters)

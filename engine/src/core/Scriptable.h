@@ -43,6 +43,14 @@ class Object;
 #define PORTAL_TRAVEL 2
 
 #define TRAP_INVISIBLE   1
+//CheckTravel return value
+#define CT_CANTMOVE      0 //inactive
+#define CT_ACTIVE        1 //actor can move
+#define CT_GO_CLOSER     2 //entire team would move, but not close enough
+#define CT_WHOLE         3 //team can move
+#define CT_SELECTED      4 //not all selected actors are there
+#define CT_MOVE_SELECTED 5 //all selected can move
+
 #define TRAP_RESET       2
 #define TRAVEL_PARTY     4
 #define TRAP_DETECTABLE  8

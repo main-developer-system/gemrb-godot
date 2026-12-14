@@ -106,7 +106,7 @@ void GameScript::SetNamelessDisguise(Scriptable* Sender, Holder<Action> paramete
 	core->SetEventFlag(EF_UPDATEANIM);
 }
 
-// ---- deferred: 'ie::ieStrRef' (aka 'unsigned int') is not a class, namespace, or enumeration
+// ---- deferred: use of undeclared identifier 'displaymsg'
 inline void PermanentStatChangeFeedback(int stat, const Actor* actor)
 {
 	// figure out PC index (TNO, Morte, Annah, Dakkon, FFG, Nordom, Ignus, Vhailor)
@@ -200,33 +200,6 @@ void GameScript::AddHP(Scriptable* Sender, Holder<Action> parameters)
 	}
 
 	actor->NewBase(IE_HITPOINTS, parameters->int0Parameter, MOD_ADDITIVE);
-}
-
-// ---- deferred: use of undeclared identifier 'InfoPoint'; did you mean 'RunToPoint'?
-void GameScript::TriggerActivation(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* ip = Sender;
-	StringParam& name = parameters->string0Parameter;
-
-	if (parameters->objects[1]) {
-		ip = GetScriptableFromObject(Sender, parameters);
-		if (ip) name = parameters->objects[1]->objectName;
-	}
-	if (!ip || (ip->Type != ST_TRIGGER && ip->Type != ST_TRAVEL && ip->Type != ST_PROXIMITY)) {
-		Log(LogLevel::Warning, "Actions", "Script error: No Trigger Named \"{}\"", name);
-		parameters->dump();
-		return;
-	}
-	InfoPoint* trigger = static_cast<InfoPoint*>(ip);
-	if (parameters->int0Parameter != 0) {
-		trigger->Flags &= ~TRAP_DEACTIVATED;
-		if (trigger->TrapResets()) {
-			trigger->Trapped = 1;
-			Sender->AddTrigger(TriggerEntry(trigger_reset, trigger->GetGlobalID()));
-		}
-	} else {
-		trigger->Flags |= TRAP_DEACTIVATED;
-	}
 }
 
 // ---- deferred: no member named 'timer' in 'ie::Interface'
@@ -1773,7 +1746,7 @@ void GameScript::RemoveTraps(Scriptable* Sender, Holder<Action> parameters)
 	Sender->ReleaseCurrentAction();
 }
 
-// ---- deferred: no member named 'GetClosestApproach' in 'ie::Door'
+// ---- deferred: use of undeclared identifier 'MoveNearerTo'
 void GameScript::PickLock(Scriptable* Sender, Holder<Action> parameters)
 {
 	//only actors may try to pick a lock
@@ -4303,7 +4276,7 @@ void GameScript::AddSpecialAbility(Scriptable* Sender, Holder<Action> parameters
 	core->SetEventFlag(EF_ACTION);
 }
 
-// ---- deferred: use of undeclared identifier 'ResolveSpellName'
+// ---- deferred: no member named 'spellbook' in 'ie::Actor'
 //actually this just depletes a spell, doesn't remove it from the book
 //GemRB extension: the first/second int parameter can also make it removed
 //from the spell memorization schedule (also from the spellbook)
@@ -4961,7 +4934,7 @@ void GameScript::SaveGame(Scriptable* /*Sender*/, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: no member named 'AdjustNearestTravel' in 'ie::TileMap'
+// ---- deferred: no member named 'GetGameControl' in 'ie::Interface'
 static bool FindEscapePosition(Point& pos, const Scriptable* escapee)
 {
 	const Map* map = escapee->GetCurrentArea();
@@ -5242,7 +5215,7 @@ void GameScript::SpawnPtSpawn(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'ResolveSpellName'
+// ---- deferred: no member named 'ApplySpell' in 'ie::Interface'
 void GameScript::ApplySpell(Scriptable* Sender, Holder<Action> parameters)
 {
 	ResRef spellRes;
@@ -5265,7 +5238,7 @@ void GameScript::ApplySpell(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'ResolveSpellName'
+// ---- deferred: no member named 'ApplySpellPoint' in 'ie::Interface'
 // gemrb extension
 void GameScript::ApplySpellPoint(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -5381,65 +5354,6 @@ void GameScript::BashDoor(Scriptable* Sender, Holder<Action> parameters)
 	static_cast<Highlightable*>(target)->TryBashLock(actor);
 
 	Sender->ReleaseCurrentAction();
-}
-
-// ---- deferred: unknown type name 'InfoPoint'
-//pst action
-void GameScript::ActivatePortalCursor(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* ip;
-	if (!parameters->objects[1]) {
-		ip = Sender;
-	} else {
-		ip = Sender->GetCurrentArea()->TMap->GetInfoPoint(parameters->objects[1]->objectNameVar);
-	}
-	if (!ip) {
-		return;
-	}
-	if (ip->Type != ST_PROXIMITY && ip->Type != ST_TRAVEL) {
-		return;
-	}
-	InfoPoint* tar = static_cast<InfoPoint*>(ip);
-	if (parameters->int0Parameter) {
-		tar->Trapped |= PORTAL_CURSOR;
-	} else {
-		tar->Trapped &= ~PORTAL_CURSOR;
-	}
-}
-
-// ---- deferred: unknown type name 'InfoPoint'
-//pst action
-void GameScript::EnablePortalTravel(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* ip;
-	if (!parameters->objects[1]) {
-		ip = Sender;
-	} else {
-		ip = Sender->GetCurrentArea()->TMap->GetInfoPoint(parameters->objects[1]->objectNameVar);
-	}
-	if (!ip) {
-		return;
-	}
-	if (ip->Type != ST_PROXIMITY && ip->Type != ST_TRAVEL) {
-		return;
-	}
-	InfoPoint* tar = static_cast<InfoPoint*>(ip);
-	if (parameters->int0Parameter) {
-		tar->Trapped |= PORTAL_TRAVEL;
-	} else {
-		tar->Trapped &= ~PORTAL_TRAVEL;
-	}
-}
-
-// ---- deferred: unknown type name 'InfoPoint'
-// gemrb extension: unhardcoded iwd action (for the forge entrance change)
-void GameScript::ChangeDestination(Scriptable* Sender, Holder<Action> parameters)
-{
-	InfoPoint* ip = Sender->GetCurrentArea()->TMap->GetInfoPoint(parameters->objects[1]->objectNameVar);
-	if (ip && (ip->Type == ST_TRAVEL)) {
-		//alter the destination area, don't touch the entrance variable link
-		ip->Destination = parameters->resref0Parameter;
-	}
 }
 
 // ---- deferred: no member named 'SetMCFlag' in 'ie::Actor'

@@ -15,7 +15,6 @@
 
 namespace ie {
 
-using ieStrRef = ieDword;
 
 // GemRB includes/ie_types.h
 enum class DiffMode {
@@ -74,7 +73,7 @@ int GetHPPercent(const Scriptable* Sender);
 // deferred: void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool onlyone);
 // deferred: void CreateVisualEffectCore(Actor* target, const ResRef& effect, int iterations);
 // deferred: void CreateVisualEffectCore(const Scriptable* Sender, const Point& position, const ResRef& effect, int iterations);
-// deferred: void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool trap);
+void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool trap);
 // deferred: void BeginDialog(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 // deferred: void ChangeAnimationCore(Actor* src, const ResRef& replacement, bool effect);
 // deferred: void PolymorphCopyCore(const Actor* src, Actor* tar);
@@ -84,9 +83,9 @@ int GetHPPercent(const Scriptable* Sender);
 // deferred: bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ieWord expiry = 0);
 // deferred: void AttackCore(Scriptable* Sender, Scriptable* target, int flags);
 void HandleBitMod(ieDword& value1, ieDword value2, BitOp opcode);
-// deferred: bool ResolveSpellName(ResRef& spellRes, const Holder<Action>& parameter);
-// deferred: void ResolveSpellName(ResRef& spellRes, ieDword number);
-// deferred: ieDword ResolveSpellNumber(const ResRef& spellRef);
+bool ResolveSpellName(ResRef& spellRes, const Holder<Action>& parameter);
+void ResolveSpellName(ResRef& spellRes, ieDword number);
+ieDword ResolveSpellNumber(const ResRef& spellRef);
 // deferred: bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot);
 // deferred: void EscapeAreaCore(Scriptable* Sender, const Point& p, const ResRef& area, const Point& enter, EscapeArea flags, int wait);
 void GoNear(Scriptable* Sender, const Point& p);

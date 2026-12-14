@@ -311,6 +311,31 @@ void GameScript::SetTeamBit(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::TriggerActivation(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* ip = Sender;
+	StringParam& name = parameters->string0Parameter;
+
+	if (parameters->objects[1]) {
+		ip = GetScriptableFromObject(Sender, parameters);
+		if (ip) name = parameters->objects[1]->objectName;
+	}
+	if (!ip || (ip->Type != ST_TRIGGER && ip->Type != ST_TRAVEL && ip->Type != ST_PROXIMITY)) {
+		Log(LogLevel::Warning, "Actions", "Script error: No Trigger Named \"{}\"", name);
+		parameters->dump();
+		return;
+	}
+	InfoPoint* trigger = static_cast<InfoPoint*>(ip);
+	if (parameters->int0Parameter != 0) {
+		trigger->Flags &= ~TRAP_DEACTIVATED;
+		if (trigger->TrapResets()) {
+			trigger->Trapped = 1;
+			Sender->AddTrigger(TriggerEntry(trigger_reset, trigger->GetGlobalID()));
+		}
+	} else {
+		trigger->Flags |= TRAP_DEACTIVATED;
+	}
+}
 
 
 
@@ -1857,8 +1882,61 @@ void GameScript::BreakInstants(Scriptable* Sender, Holder<Action> /*parameters*/
 
 
 
+//pst action
+void GameScript::ActivatePortalCursor(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* ip;
+	if (!parameters->objects[1]) {
+		ip = Sender;
+	} else {
+		ip = Sender->GetCurrentArea()->TMap->GetInfoPoint(parameters->objects[1]->objectNameVar);
+	}
+	if (!ip) {
+		return;
+	}
+	if (ip->Type != ST_PROXIMITY && ip->Type != ST_TRAVEL) {
+		return;
+	}
+	InfoPoint* tar = static_cast<InfoPoint*>(ip);
+	if (parameters->int0Parameter) {
+		tar->Trapped |= PORTAL_CURSOR;
+	} else {
+		tar->Trapped &= ~PORTAL_CURSOR;
+	}
+}
 
+//pst action
+void GameScript::EnablePortalTravel(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* ip;
+	if (!parameters->objects[1]) {
+		ip = Sender;
+	} else {
+		ip = Sender->GetCurrentArea()->TMap->GetInfoPoint(parameters->objects[1]->objectNameVar);
+	}
+	if (!ip) {
+		return;
+	}
+	if (ip->Type != ST_PROXIMITY && ip->Type != ST_TRAVEL) {
+		return;
+	}
+	InfoPoint* tar = static_cast<InfoPoint*>(ip);
+	if (parameters->int0Parameter) {
+		tar->Trapped |= PORTAL_TRAVEL;
+	} else {
+		tar->Trapped &= ~PORTAL_TRAVEL;
+	}
+}
 
+// gemrb extension: unhardcoded iwd action (for the forge entrance change)
+void GameScript::ChangeDestination(Scriptable* Sender, Holder<Action> parameters)
+{
+	InfoPoint* ip = Sender->GetCurrentArea()->TMap->GetInfoPoint(parameters->objects[1]->objectNameVar);
+	if (ip && (ip->Type == ST_TRAVEL)) {
+		//alter the destination area, don't touch the entrance variable link
+		ip->Destination = parameters->resref0Parameter;
+	}
+}
 
 void GameScript::MoveCursorPoint(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 {

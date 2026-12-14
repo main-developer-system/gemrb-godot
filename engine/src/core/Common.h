@@ -159,6 +159,19 @@ struct EnumArray : std::array<T, size_t(E::count)> {
 using StringView = std::string_view;
 using strpos_t = size_t;
 
+// GemRB YesNo
+inline std::string YesNo(bool test)
+{
+	return test ? "Yes" : "No";
+}
+
+// GemRB AppendFormat
+template<typename... Args>
+std::string& AppendFormat(std::string& str, std::format_string<Args...> fmt, Args&&... args)
+{
+	return str += std::format(fmt, std::forward<Args>(args)...);
+}
+
 // GemRB StringToLower
 inline void StringToLower(std::string& s)
 {
@@ -187,15 +200,19 @@ public:
 		for (size_t i = 0; i < n && s[i]; ++i) buf[i] = s[i];
 	}
 	template<typename... Args>
-	void Format(std::format_string<Args...> fmt, Args&&... args)
+	bool Format(std::format_string<Args...> fmt, Args&&... args) // false if it was cut, as GemRB's
 	{
-		Assign(std::format(fmt, std::forward<Args>(args)...));
+		std::string s = std::format(fmt, std::forward<Args>(args)...);
+		Assign(s);
+		return s.size() <= N;
 	}
 	// a format chosen at run time (GemRB's fmt takes those too), e.g. the death variable
 	template<typename... Args>
-	void Format(RuntimeFormat fmt, Args&&... args)
+	bool Format(RuntimeFormat fmt, Args&&... args)
 	{
-		Assign(std::vformat(fmt.f, std::make_format_args(args...)));
+		std::string s = std::vformat(fmt.f, std::make_format_args(args...));
+		Assign(s);
+		return s.size() <= N;
 	}
 	template<size_t M>
 	void Append(const FixedString<M>& s) { Append(s.view()); }

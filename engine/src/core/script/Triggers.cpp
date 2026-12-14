@@ -794,6 +794,53 @@ int GameScript::False(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
 
 /* i guess this is a range of circle edges (instead of centers) */
 
+int GameScript::Range(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+	if (Sender->GetCurrentArea() != scr->GetCurrentArea()) {
+		return 0;
+	}
+	SearchmapPoint senderPos;
+	// similar to GetPositionFromScriptable, but everything is handled differently
+	// actors are using MostLikelyPosition which should be fine here as well
+	// TrapLaunch would be incorrect for infopoints, doors and containers
+	// extract to GetMoveToPositionFromScriptable if more users pop up
+	switch (Sender->Type) {
+		case ST_ACTOR:
+			Sender->objects.LastMarked = scr->GetGlobalID();
+			senderPos = Scriptable::As<Actor>(Sender)->SMPos;
+			break;
+		case ST_PROXIMITY:
+		case ST_TRAVEL:
+		case ST_TRIGGER:
+			const InfoPoint* ip;
+			ip = Scriptable::As<InfoPoint>(Sender);
+			if (ip->GetUsePoint()) {
+				senderPos = SearchmapPoint(ip->UsePoint);
+			} else {
+				senderPos = SearchmapPoint(Sender->Pos);
+			}
+			break;
+		case ST_DOOR:
+			unsigned int distance;
+			senderPos = SearchmapPoint(*Scriptable::As<Door>(Sender)->GetClosestApproach(Sender, distance));
+			break;
+		case ST_CONTAINER:
+		default:
+			senderPos = SearchmapPoint(Sender->Pos);
+			break;
+	}
+	SearchmapPoint targetPos { scr->Pos };
+	int distance = SquaredDistance(senderPos, targetPos);
+	bool matched = DiffCore(distance, (parameters->int0Parameter + 1) * (parameters->int0Parameter + 1), static_cast<DiffMode>(parameters->int1Parameter));
+	if (matched) {
+		Sender->SetLastTrigger(trigger_range, scr->GetGlobalID());
+	}
+	return matched;
+}
 
 int GameScript::InLine(Scriptable* Sender, const Trigger* parameters)
 {
@@ -991,7 +1038,74 @@ int GameScript::HarmlessEntered(Scriptable* Sender, const Trigger* parameters)
 	return Sender->MatchTriggerWithObject(trigger_harmlessentered, parameters->objectParameter.get());
 }
 
+int GameScript::IsOverMe(Scriptable* Sender, const Trigger* parameters)
+{
+	if (Sender->Type != ST_PROXIMITY) {
+		return 0;
+	}
+	const Highlightable* trap = (Highlightable*) Sender;
 
+	Targets* tgts = GetAllObjects(Sender->GetCurrentArea(), Sender, parameters, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+	ieDword ret = 0;
+	if (tgts) {
+		targetlist::iterator m;
+		const targettype* tt = tgts->GetFirstTarget(m, ST_ACTOR);
+		while (tt) {
+			const Actor* actor = (Actor*) tt->actor;
+			if (trap->IsOver(actor->Pos)) {
+				ret = actor->GetGlobalID();
+				break;
+			}
+			tt = tgts->GetNextTarget(m, ST_ACTOR);
+		}
+	}
+	delete tgts;
+
+	// manually set LastTrigger, since IsOverMe is not in svtriobj
+	if (ret != 0) {
+		Sender->objects.LastTrigger = ret;
+		ret = 1;
+	}
+	return ret;
+}
+
+//this function is different in every engines, if you use a string0parameter
+//then it will be considered as a variable check
+//you can also use an object parameter (like in iwd)
+int GameScript::Dead(Scriptable* Sender, const Trigger* parameters)
+{
+	if (!parameters->variable0Parameter.IsEmpty()) {
+		ieDword value;
+		ieVariable Variable;
+		bool valid;
+
+		if (core->HasFeature(GFFlags::HAS_KAPUTZ)) {
+			valid = Variable.Format("{}_DEAD", parameters->string0Parameter);
+			value = CheckVariable(Sender, Variable, "KAPUTZ");
+		} else {
+			valid = Variable.Format(Interface::GetDeathVarFormat(), parameters->string0Parameter);
+			value = CheckVariable(Sender, Variable, "GLOBAL");
+		}
+		if (!valid) {
+			Log(LogLevel::Error, "GameScript", "Scriptname {} (sender: {}) is too long for generating death globals!", parameters->string0Parameter, Sender->GetScriptName());
+		}
+		if (value > 0) {
+			return 1;
+		}
+		return 0;
+	}
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(target);
+	if (!actor) {
+		return 1;
+	}
+
+	// actors not meeting AreaDifficulty get deleted before we have to worry about them
+	if (actor->GetStat(IE_STATE_ID) & STATE_DEAD) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::CreatureHidden(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1683,6 +1797,22 @@ int GameScript::RandomNumLT(Scriptable* /*Sender*/, const Trigger* parameters)
 }
 
 
+int GameScript::IsLocked(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Log(LogLevel::Error, "GameScript", "Couldn't find door/container 2: {}",
+		    parameters->objectParameter ? parameters->objectParameter->objectName : "<NULL>");
+		Log(LogLevel::Debug, "GameScript", "Sender: {}", Sender->GetScriptName());
+		return 0;
+	}
+	const Highlightable* lockMount = Scriptable::As<Highlightable>(tar);
+	if (lockMount) {
+		return lockMount->IsLocked();
+	}
+	Log(LogLevel::Error, "GameScript", "IsLocked: Not a door/container: {}", tar->GetScriptName());
+	return 0;
+}
 
 int GameScript::Level(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2846,5 +2976,15 @@ int GameScript::Summoned(Scriptable* Sender, const Trigger* parameters)
 	return Sender->MatchTrigger(trigger_summoned, summon->GetGlobalID());
 }
 
+// unused, but perhaps wrong; for us Sender and target will always match
+// target could be the trap triggerer, but then we need to change what we emit
+int GameScript::Reset(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Highlightable* trap = Scriptable::As<Highlightable>(target);
+	if (!trap) return 0;
+
+	return Sender->MatchTrigger(trigger_reset, trap->GetGlobalID());
+}
 
 }

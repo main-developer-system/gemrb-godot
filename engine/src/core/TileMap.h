@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // GemRB core/TileMap: the area's named non-actor scriptables. GemRB keeps the overlays
-// here too; ours live in the Godot area. Doors now; containers and info points join
-// when their classes are ported (stage 7, region triggers).
+// here too; ours live in the Godot area. Doors and info points; containers join with
+// items (stage 9).
 #pragma once
 
 #include "Door.h"
+#include "InfoPoint.h"
 
 #include <memory>
 #include <vector>
@@ -46,9 +47,20 @@ public:
 
 	// not yet ported: nothing to find
 	Scriptable* GetContainer(const ieVariable&) const { return nullptr; }
-	Scriptable* GetInfoPoint(const ieVariable&) const { return nullptr; }
+
+	// TileMap::AddInfoPoint and the info point lookups
+	InfoPoint* AddInfoPoint(const ieVariable& Name, unsigned short Type, const std::shared_ptr<Gem_Polygon>& outline);
+	InfoPoint* GetInfoPoint(const Point& p, bool skipSilent) const;
+	InfoPoint* GetInfoPoint(const ieVariable& Name) const;
+	InfoPoint* GetInfoPoint(size_t idx) const { return idx < infoPoints.size() ? infoPoints[idx].get() : nullptr; }
+	const std::vector<std::unique_ptr<InfoPoint>>& GetInfoPoints() const { return infoPoints; }
+	InfoPoint* GetTravelTo(const ResRef& Destination) const;
+	InfoPoint* AdjustNearestTravel(Point& p) const;
+	size_t GetInfoPointCount() const { return infoPoints.size(); }
+	void ClearInfoPoints() { infoPoints.clear(); }
 
 private:
+	std::vector<std::unique_ptr<InfoPoint>> infoPoints;
 	std::vector<std::unique_ptr<Door>> doors;
 };
 
