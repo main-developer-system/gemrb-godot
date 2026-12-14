@@ -652,6 +652,61 @@ bool Actor::SetStat(unsigned int StatIndex, ieDword Value, int pcf)
 	return true;
 }
 
+int Actor::NewBase(unsigned int StatIndex, ieDword ModifierValue, ieDword ModifierType)
+{
+	int oldmod = BaseStats[StatIndex];
+
+	switch (ModifierType) {
+		case MOD_ADDITIVE:
+			//flat point modifier
+			SetBase(StatIndex, BaseStats[StatIndex] + ModifierValue);
+			break;
+		case MOD_ABSOLUTE:
+			//straight stat change
+			SetBase(StatIndex, ModifierValue);
+			break;
+		case MOD_PERCENT:
+			//percentile
+			SetBase(StatIndex, BaseStats[StatIndex] * ModifierValue / 100);
+			break;
+		case MOD_MULTIPLICATIVE:
+			SetBase(StatIndex, BaseStats[StatIndex] * ModifierValue);
+			break;
+		case MOD_DIVISIVE:
+			if (ModifierValue == 0) {
+				Log(LogLevel::Error, "Actor", "Invalid modifier value (0) passed to NewBase: {} ({})!", ModifierType, GetScriptName());
+				break;
+			}
+			SetBase(StatIndex, BaseStats[StatIndex] / ModifierValue);
+			break;
+		case MOD_MODULUS:
+			if (ModifierValue == 0) {
+				Log(LogLevel::Error, "Actor", "Invalid modifier value (0) passed to NewBase: {} ({})!", ModifierType, GetScriptName());
+				break;
+			}
+			SetBase(StatIndex, BaseStats[StatIndex] % ModifierValue);
+			break;
+		case MOD_LOGAND:
+			SetBase(StatIndex, BaseStats[StatIndex] && ModifierValue);
+			break;
+		case MOD_LOGOR:
+			SetBase(StatIndex, BaseStats[StatIndex] || ModifierValue);
+			break;
+		case MOD_BITAND:
+			SetBase(StatIndex, BaseStats[StatIndex] & ModifierValue);
+			break;
+		case MOD_BITOR:
+			SetBase(StatIndex, BaseStats[StatIndex] | ModifierValue);
+			break;
+		case MOD_INVERSE:
+			SetBase(StatIndex, !BaseStats[StatIndex]);
+			break;
+		default:
+			Log(LogLevel::Error, "Actor", "Invalid modifier type passed to NewBase: {} ({})!", ModifierType, GetScriptName());
+	}
+	return BaseStats[StatIndex] - oldmod;
+}
+
 ieDword Actor::GetActiveClass() const
 {
 	if (!(Modified[IE_MC_FLAGS] & MC_WAS_ANY)) {

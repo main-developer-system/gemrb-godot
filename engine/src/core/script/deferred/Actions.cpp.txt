@@ -167,41 +167,6 @@ void GameScript::ChangeStatGlobal(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetBase(parameters->int0Parameter, value);
 }
 
-// ---- deferred: no member named 'NewBase' in 'ie::Actor'
-void GameScript::SetHPPercent(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* scr = Sender;
-	if (parameters->objects[1]) {
-		scr = GetScriptableFromObject(Sender, parameters);
-	}
-	Actor* actor = Scriptable::As<Actor>(scr);
-	if (!actor) {
-		return;
-	}
-
-	// 0 - adjust to max hp, 1 - adjust to current
-	if (parameters->int1Parameter) {
-		actor->NewBase(IE_HITPOINTS, parameters->int0Parameter, MOD_PERCENT);
-	} else {
-		actor->NewBase(IE_HITPOINTS, actor->GetStat(IE_MAXHITPOINTS) * parameters->int0Parameter / 100, MOD_ABSOLUTE);
-	}
-}
-
-// ---- deferred: no member named 'NewBase' in 'ie::Actor'
-void GameScript::AddHP(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* scr = Sender;
-	if (parameters->objects[1]) {
-		scr = GetScriptableFromObject(Sender, parameters);
-	}
-	Actor* actor = Scriptable::As<Actor>(scr);
-	if (!actor) {
-		return;
-	}
-
-	actor->NewBase(IE_HITPOINTS, parameters->int0Parameter, MOD_ADDITIVE);
-}
-
 // ---- deferred: no member named 'timer' in 'ie::Interface'
 // not blocking in the originals, just sent a message
 void GameScript::FadeToColor(Scriptable* Sender, Holder<Action> parameters)
@@ -884,37 +849,6 @@ void GameScript::MoveToCenterOfScreen(Scriptable* Sender, Holder<Action> /*param
 		actor->ClearPath();
 		Sender->ReleaseCurrentAction();
 	}
-}
-
-// ---- deferred: use of undeclared identifier 'RunAwayFromCore'
-void GameScript::RunAwayFrom(Scriptable* Sender, Holder<Action> parameters)
-{
-	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::LeaveArea);
-}
-
-// ---- deferred: use of undeclared identifier 'RunAwayFromCore'
-void GameScript::RunAwayFromNoLeaveArea(Scriptable* Sender, Holder<Action> parameters)
-{
-	RunAwayFromCore(Sender, std::move(parameters), 0);
-}
-
-// ---- deferred: use of undeclared identifier 'RunAwayFromCore'
-void GameScript::RunAwayFromNoInterrupt(Scriptable* Sender, Holder<Action> parameters)
-{
-	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::NoInterrupt | RunAwayFlags::LeaveArea);
-}
-
-// ---- deferred: use of undeclared identifier 'RunAwayFromCore'
-void GameScript::RunAwayFromNoInterruptNoLeaveArea(Scriptable* Sender, Holder<Action> parameters)
-{
-	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::NoInterrupt);
-}
-
-// ---- deferred: use of undeclared identifier 'RunAwayFromCore'
-// gemrb extension
-void GameScript::RunAwayFromPoint(Scriptable* Sender, Holder<Action> parameters)
-{
-	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::LeaveArea | RunAwayFlags::UsePoint);
 }
 
 // ---- deferred: use of undeclared identifier 'DisplayStringCore'
@@ -2710,22 +2644,6 @@ void GameScript::Debug(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
 	SetDebugMode(DebugMode(parameters->int0Parameter));
 	Log(LogLevel::Warning, "GameScript", "DEBUG: {}", parameters->string0Parameter);
-}
-
-// ---- deferred: no member named 'NewBase' in 'ie::Actor'
-void GameScript::IncrementProficiency(Scriptable* Sender, Holder<Action> parameters)
-{
-	unsigned int idx = parameters->int0Parameter;
-	if (idx > 31) {
-		return;
-	}
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	Actor* target = Scriptable::As<Actor>(tar);
-	if (!target) {
-		return;
-	}
-	//start of the proficiency stats
-	target->NewBase(IE_PROFICIENCYBASTARDSWORD + idx, parameters->int1Parameter, MOD_ADDITIVE);
 }
 
 // ---- deferred: no member named 'AddJournalEntry' in 'ie::Game'

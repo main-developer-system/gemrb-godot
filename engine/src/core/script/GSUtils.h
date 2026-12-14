@@ -121,7 +121,7 @@ Holder<Trigger> GenerateTriggerCore(const char* src, const char* str, int trInde
 // deferred: int NumItemsCore(Scriptable* Sender, const Trigger* parameters);
 // deferred: unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
 // deferred: unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
-// deferred: void RunAwayFromCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
+void RunAwayFromCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 // deferred: void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 int OverrideStatsIDS(int stat);
 

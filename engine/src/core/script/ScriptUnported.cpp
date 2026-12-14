@@ -1178,13 +1178,6 @@ void GameScript::AddFeat(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("AddFeat");
 }
 
-void GameScript::AddHP(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AddHP");
-}
-
 void GameScript::AddJournalEntry(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -2264,13 +2257,6 @@ void GameScript::IncrementKillStat(Scriptable* Sender, Holder<Action> parameters
 	ReportUnported("IncrementKillStat");
 }
 
-void GameScript::IncrementProficiency(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IncrementProficiency");
-}
-
 void GameScript::Interact(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -2926,34 +2912,6 @@ void GameScript::RevealAreaOnMap(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("RevealAreaOnMap");
 }
 
-void GameScript::RunAwayFrom(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RunAwayFrom");
-}
-
-void GameScript::RunAwayFromNoInterrupt(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RunAwayFromNoInterrupt");
-}
-
-void GameScript::RunAwayFromNoInterruptNoLeaveArea(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RunAwayFromNoInterruptNoLeaveArea");
-}
-
-void GameScript::RunAwayFromNoLeaveArea(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RunAwayFromNoLeaveArea");
-}
-
 void GameScript::RunFollow(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -3120,13 +3078,6 @@ void GameScript::SetGlobalTint(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("SetGlobalTint");
-}
-
-void GameScript::SetHPPercent(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetHPPercent");
 }
 
 void GameScript::SetItemFlags(Scriptable* Sender, Holder<Action> parameters)
@@ -3814,13 +3765,6 @@ void GameScript::ZoomLock(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ZoomLock");
-}
-
-void GameScript::RunAwayFromPoint(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RunAwayFromPoint");
 }
 
 void GameScript::UnMakeGlobal(Scriptable* Sender, Holder<Action> parameters)

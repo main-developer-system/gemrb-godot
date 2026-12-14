@@ -577,6 +577,69 @@ Actor* GetNearestOf(const Map* map, const Actor* origin, int whoseeswho)
 
 
 
+void RunAwayFromCore(Scriptable* Sender, const Holder<Action>& parameters, int flags)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	// Avenger: I believe being dead still interrupts RunAwayFromNoInterrupt
+	if (Sender->GetInternalFlag() & IF_STOPATTACK) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// pst RunAwayFromEx uses int1Parameter to denote whether to run away regardless of new threats
+	// so basically RunAwayFromNoInterrupt when it's true, since pst lacked it (even though it's present in bg1)
+	if (parameters->int1Parameter) {
+		flags |= RunAwayFlags::NoInterrupt;
+	}
+
+	// already fleeing or just about to end?
+	if (Sender->CurrentActionState > 0) {
+		Sender->CurrentActionState--;
+		return;
+	} else if (Sender->CurrentActionTicks > 0) {
+		if (flags & RunAwayFlags::NoInterrupt) {
+			actor->Interrupt();
+		}
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// start fleeing
+	Sender->CurrentActionState = parameters->int0Parameter;
+
+	Point start = parameters->pointParameter;
+	if (!(flags & RunAwayFlags::UsePoint)) {
+		const Scriptable* tar = GetStoredActorFromObject(Sender, parameters);
+		if (!tar) {
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+		start = tar->Pos;
+	}
+
+	// estimate max distance with time and actor speed
+	float_t speed = actor->GetSpeed();
+	int maxDistance = parameters->int0Parameter;
+	if (speed) {
+		maxDistance = static_cast<int>(maxDistance * core->gamedata->GetStepTime() / speed);
+	}
+
+	if (flags & RunAwayFlags::NoInterrupt) { // should we just mark the action as CurrentActionInterruptible = false instead?
+		actor->NoInterrupt();
+	}
+
+	//TODO: actor could use travel areas (if flags & RAF_LEAVE_AREA)
+	actor->RunAwayFrom(start, maxDistance, false);
+
+	// TODO: only reset morale when moving to a new area (like the original)
+	if (flags & RunAwayFlags::LeaveArea && actor->ShouldModifyMorale()) {
+		actor->NewBase(IE_MORALE, 20, MOD_ABSOLUTE);
+	}
+}
 
 
 // account for iwd2 stats.ids differences

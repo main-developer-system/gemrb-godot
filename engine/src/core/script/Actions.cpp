@@ -273,7 +273,38 @@ void GameScript::SetHP(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetBase(IE_HITPOINTS, parameters->int0Parameter);
 }
 
+void GameScript::SetHPPercent(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* scr = Sender;
+	if (parameters->objects[1]) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	}
+	Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return;
+	}
 
+	// 0 - adjust to max hp, 1 - adjust to current
+	if (parameters->int1Parameter) {
+		actor->NewBase(IE_HITPOINTS, parameters->int0Parameter, MOD_PERCENT);
+	} else {
+		actor->NewBase(IE_HITPOINTS, actor->GetStat(IE_MAXHITPOINTS) * parameters->int0Parameter / 100, MOD_ABSOLUTE);
+	}
+}
+
+void GameScript::AddHP(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* scr = Sender;
+	if (parameters->objects[1]) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	}
+	Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return;
+	}
+
+	actor->NewBase(IE_HITPOINTS, parameters->int0Parameter, MOD_ADDITIVE);
+}
 
 //this works on an object (pst)
 //but can also work on actor itself (gemrb)
@@ -796,10 +827,31 @@ void GameScript::MoveToOffset(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::RunAwayFrom(Scriptable* Sender, Holder<Action> parameters)
+{
+	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::LeaveArea);
+}
 
+void GameScript::RunAwayFromNoLeaveArea(Scriptable* Sender, Holder<Action> parameters)
+{
+	RunAwayFromCore(Sender, std::move(parameters), 0);
+}
 
+void GameScript::RunAwayFromNoInterrupt(Scriptable* Sender, Holder<Action> parameters)
+{
+	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::NoInterrupt | RunAwayFlags::LeaveArea);
+}
 
+void GameScript::RunAwayFromNoInterruptNoLeaveArea(Scriptable* Sender, Holder<Action> parameters)
+{
+	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::NoInterrupt);
+}
 
+// gemrb extension
+void GameScript::RunAwayFromPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::LeaveArea | RunAwayFlags::UsePoint);
+}
 
 
 
@@ -1436,6 +1488,20 @@ void GameScript::GlobalBitGlobal(Scriptable* Sender, Holder<Action> parameters)
 
 
 
+void GameScript::IncrementProficiency(Scriptable* Sender, Holder<Action> parameters)
+{
+	unsigned int idx = parameters->int0Parameter;
+	if (idx > 31) {
+		return;
+	}
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* target = Scriptable::As<Actor>(tar);
+	if (!target) {
+		return;
+	}
+	//start of the proficiency stats
+	target->NewBase(IE_PROFICIENCYBASTARDSWORD + idx, parameters->int1Parameter, MOD_ADDITIVE);
+}
 
 void GameScript::IncrementExtraProficiency(Scriptable* Sender, Holder<Action> parameters)
 {

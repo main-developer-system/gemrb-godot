@@ -42,6 +42,8 @@ public:
 
 	// GemRB Interface::HasFeature, from gemrb.ini [resources].
 	bool HasFeature(const char* name) const { return gemrbIni.GetBool("resources", name, false); }
+	// GameData::GetStepTime, from gemrb.ini (Interface::LoadGemRBINI); defaults to BG2's value
+	int GetStepTime() const { return gemrbIni.GetInt("resources", "StepTime", 566); }
 	const IniFile& GemRBIni() const { return gemrbIni; }
 	// resdata.ini (EE) or sounds.ini; nullptr if the game has neither.
 	const IniFile* GetResDataINI() const { return resdata ? &*resdata : nullptr; }

@@ -32,6 +32,7 @@ public:
 	ieDword PartyGold = 0;  // read from the saved game in stage 11
 	ieDword Reputation = 0; // x10, as GemRB keeps it
 	ieDword timestopEnd = 0;
+	bool HOFMode = false; // Heart of Fury (IWD), from the saved game in stage 11
 	int MapIndex = -1; // the area the party is in
 
 	// Game::GetCurrentArea, RemainingTimestop, IsTimestopActive, GetTotalPartyLevel

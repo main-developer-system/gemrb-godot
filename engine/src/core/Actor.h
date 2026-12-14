@@ -4,11 +4,26 @@
 // Actor port (stage 9) moves them here; this class holds what the script engine reads.
 #pragma once
 
+#include "Interface.h"
 #include "Movable.h"
 
 #include <string>
 
 namespace ie {
+
+// GemRB Actor.h: stat modifier types (NewBase, effects)
+#define MOD_ADDITIVE       0
+#define MOD_ABSOLUTE       1
+#define MOD_PERCENT        2
+#define MOD_MULTIPLICATIVE 3
+#define MOD_DIVISIVE       4
+#define MOD_MODULUS        5
+#define MOD_LOGAND         6
+#define MOD_LOGOR          7
+#define MOD_BITAND         8
+#define MOD_BITOR          9
+#define MOD_INVERSE        10
+
 
 class Actor : public Movable {
 public:
@@ -41,6 +56,7 @@ public:
 	bool SetBaseNoPCF(unsigned int StatIndex, ieDword Value) { return SetBase(StatIndex, Value); }
 	bool SetBaseBit(unsigned int StatIndex, ieDword Value, bool setreset);
 	bool SetStat(unsigned int StatIndex, ieDword Value, int pcf);
+	int NewBase(unsigned int StatIndex, ieDword ModifierValue, ieDword ModifierType);
 	bool IsSelected() const { return selected; }
 	ieDword TalkCount = 0; // Actor::TalkCount, times the party started a dialog with it
 	ieDword InteractCount = 0;
@@ -72,6 +88,21 @@ public:
 
 		if (InternalFlags & IF_USEEXIT) {
 			return false;
+		}
+
+		return true;
+	}
+	// Actor::ShouldModifyMorale
+	bool ShouldModifyMorale() const
+	{
+		// pst ignores it for pcs, treating it more like reputation
+		if (core->HasFeature(GFFlags::PST_STATE_FLAGS)) {
+			return Modified[IE_EA] != EA_PC;
+		}
+
+		// in HoF, everyone else becomes immune to morale failure ("Mental Fortitude" in iwd2)
+		if (core->GetGame()->HOFMode) {
+			return Modified[IE_EA] == EA_PC && !(Modified[IE_SPECFLAGS] & SPECF_DRIVEN);
 		}
 
 		return true;
