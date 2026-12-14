@@ -32,8 +32,19 @@ def blocks(lines):
     res = []
     i = 0
     n = len(lines)
+    in_comment = False
     while i < n:
         line = lines[i]
+        # lines inside a /* */ comment are not code, however they start
+        if in_comment:
+            if '*/' in line:
+                in_comment = False
+            i += 1
+            continue
+        if line.lstrip().startswith('/*') and '*/' not in line:
+            in_comment = True
+            i += 1
+            continue
         if not line or line[0] in ' \t#/}' or line.startswith('namespace') or line.startswith('using'):
             i += 1
             continue
@@ -53,8 +64,17 @@ def blocks(lines):
             j += 1
         # take the comment block just above with it
         s = i
-        while s > 0 and lines[s - 1].startswith('//'):
-            s -= 1
+        while s > 0:
+            if lines[s - 1].startswith('//'):
+                s -= 1
+            elif lines[s - 1].rstrip().endswith('*/'):
+                # a /* */ block comment: take all of it, or its opening would be left behind
+                k = s - 1
+                while k > 0 and '/*' not in lines[k]:
+                    k -= 1
+                s = k
+            else:
+                break
         res.append((s, j))
         i = j + 1
     return res

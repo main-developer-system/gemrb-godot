@@ -5,17 +5,6 @@ static void InvalidSlot(int slot)
 	error("Inventory", "Invalid slot: {}!", slot);
 }
 
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
-//This inline function returns both an item pointer and the slot data.
-//slot is a dynamic slot number (SLOT_*)
-inline Item* Inventory::GetItemPointer(ieDword slot, CREItem*& item) const
-{
-	item = GetSlotItem(slot);
-	if (!item) return NULL;
-	if (item->ItemResRef.IsEmpty()) return nullptr;
-	return core->gamedata->GetItem(item->ItemResRef);
-}
-
 // ---- deferred: no member named 'inventory' in 'ie::Actor'
 // duplicates the source inventory into the current one
 // also changes the items to not drop, so simulacrum and similar don't become factories
@@ -48,43 +37,6 @@ void Inventory::CopyFrom(const Actor* source)
 	EquippedHeader = source->inventory.GetEquippedHeader();
 
 	CalculateWeight();
-}
-
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
-void Inventory::CalculateWeight()
-{
-	Weight = 0;
-	for (const auto slot : Slots) {
-		if (!slot) {
-			continue;
-		}
-		if (slot->Weight == -1) {
-			const Item* itm = core->gamedata->GetItem(slot->ItemResRef, true);
-			if (!itm) {
-				Log(LogLevel::Error, "Inventory", "Invalid item: {}!", slot->ItemResRef);
-				slot->Weight = 0;
-				continue;
-			}
-
-			slot->Weight = itm->Weight;
-			core->gamedata->FreeItem(itm, slot->ItemResRef, false);
-
-			// some items can't be dropped once they've been picked up,
-			// e.g. the portal key in BG2
-			if (!(slot->Flags & IE_INV_ITEM_MOVABLE)) {
-				slot->Flags |= IE_INV_ITEM_UNDROPPABLE;
-			}
-		} else {
-			slot->Flags &= ~IE_INV_ITEM_ACQUIRED;
-		}
-		if (slot->Weight > 0) {
-			Weight += slot->Weight * ((slot->Usages[0] && slot->MaxStackAmount) ? slot->Usages[0] : 1);
-		}
-	}
-
-	if (Owner) {
-		Owner->SetBase(IE_ENCUMBRANCE, Weight);
-	}
 }
 
 // ---- deferred: no member named 'AddEffects' in 'ie::Actor'
@@ -144,7 +96,9 @@ void Inventory::SetSlotCount(size_t size)
 	Slots.assign(size, nullptr);
 }
 
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
+// ---- deferred: no member named 'CheckItemType' in 'ie::Interface'
+/** counts the items in the inventory, if stacks == 1 then stacks are
+		accounted for their heap size */
 int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) const
 {
 	int count = 0;
@@ -175,38 +129,6 @@ int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) con
 	}
 
 	return count;
-}
-
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
-bool Inventory::HasItem(const ResRef& resref, ieDword creFlags, ieDword flags, int negate) const
-{
-	size_t slot = Slots.size();
-	while (slot--) {
-		const CREItem* item = Slots[slot];
-		if (!item) {
-			continue;
-		}
-		bool match = (creFlags & item->Flags) != creFlags;
-		match = negate & 1 ? !match : match;
-		if (match) {
-			continue;
-		}
-		if (!resref.IsEmpty() && item->ItemResRef != resref) {
-			continue;
-		}
-		if (flags) { // also check IE_ITEM_* bits
-			const Item* item2 = core->gamedata->GetItem(item->ItemResRef);
-			if (!item2) continue;
-			match = (flags & item2->Flags) != flags;
-			match = negate & 2 ? !match : match;
-			core->gamedata->FreeItem(item2, item->ItemResRef);
-			if (match) {
-				continue;
-			}
-		}
-		return true;
-	}
-	return false;
 }
 
 // ---- deferred: no member named 'QuerySlotEffects' in 'ie::Interface'
@@ -358,6 +280,7 @@ void Inventory::KillSlot(size_t index)
 }
 
 // ---- deferred: use of undeclared identifier 'displaymsg'
+/** if resref is "", then destroy ALL items
 this function can look for stolen, equipped, identified, destructible
 etc, items. You just have to specify the flags in the bitmask
 specifying 1 in a bit signifies a requirement */
@@ -467,7 +390,7 @@ int Inventory::AddSlotItem(CREItem* item, int slot, int slottype, bool ranged)
 	return res;
 }
 
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
+// ---- deferred: no member named 'CheckItemType' in 'ie::Interface'
 //depletes a magical item
 //if flags==0 then magical weapons are not harmed
 int Inventory::DepleteItem(ieDword flags) const
@@ -778,76 +701,6 @@ bool Inventory::UnEquipItem(ieDword slot, bool removecurse) const
 	return true;
 }
 
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-// find the projectile
-// type = 1 - bow
-//        2 - xbow
-//        4 - sling
-//returns equipped code
-int Inventory::FindRangedProjectile(unsigned int type) const
-{
-	for (int i = SLOT_RANGED; i <= LAST_RANGED; i++) {
-		CREItem* Slot;
-
-		const Item* itm = GetItemPointer(i, Slot);
-		if (!itm) continue;
-		const ITMExtHeader* extHeader = itm->GetExtHeader(0);
-		unsigned int weapontype = 0;
-		if (extHeader) {
-			weapontype = extHeader->ProjectileQualifier;
-		}
-		core->gamedata->FreeItem(itm, Slot->ItemResRef, false);
-		if (weapontype & type) {
-			return i - SLOT_MELEE;
-		}
-	}
-	return IW_NO_EQUIPPED;
-}
-
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-int Inventory::FindSlotRangedWeapon(ieDword slot) const
-{
-	if ((int) slot >= SLOT_MELEE) return SLOT_FIST;
-	CREItem* Slot;
-	const Item* itm = GetItemPointer(slot, Slot);
-	if (!itm) return SLOT_FIST;
-
-	//always look for a ranged header when looking for a projectile/projector
-	const ITMExtHeader* extHeader = itm->GetWeaponHeader(true);
-	unsigned int type = 0;
-	if (extHeader) {
-		type = extHeader->ProjectileQualifier;
-	}
-	core->gamedata->FreeItem(itm, Slot->ItemResRef, false);
-	return FindTypedRangedWeapon(type);
-}
-
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-// find bow for a specific projectile type
-int Inventory::FindTypedRangedWeapon(unsigned int type) const
-{
-	if (!type) {
-		return SLOT_FIST;
-	}
-	for (int i = SLOT_MELEE; i <= LAST_MELEE; i++) {
-		CREItem* Slot;
-
-		const Item* itm = GetItemPointer(i, Slot);
-		if (!itm) continue;
-		//always look for a ranged header when looking for a projectile/projector
-		const ITMExtHeader* extHeader = itm->GetWeaponHeader(true);
-		int weapontype = 0;
-		if (extHeader && (extHeader->AttackType == ITEM_AT_BOW || (extHeader->AttackType == ITEM_AT_PROJECTILE && !extHeader->Charges))) {
-			weapontype = extHeader->ProjectileQualifier;
-		}
-		core->gamedata->FreeItem(itm, Slot->ItemResRef, false);
-		if (weapontype & type) {
-			return i;
-		}
-	}
-	return SLOT_FIST;
-}
-
 // ---- deferred: no member named 'QuerySlotEffects' in 'ie::Interface'
 bool Inventory::SetEquippedSlot(ieWordSigned slotcode, ieWord header, bool noFX)
 {
@@ -912,20 +765,6 @@ bool Inventory::SetEquippedSlot(ieWordSigned slotcode, ieWord header, bool noFX)
 	CacheAllWeaponInfo();
 	UpdateWeaponAnimation();
 	return true;
-}
-
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
-// store this internally just like Equipped/EquippedHeader if it turns into a hot path
-const ITMExtHeader* Inventory::GetEquippedExtHeader(int header) const
-{
-	int slot; // Equipped holds the projectile, not the weapon
-	const CREItem* itm = GetUsedWeapon(false, slot); // check the main hand only
-	if (!itm) return NULL;
-	const Item* item = core->gamedata->GetItem(itm->ItemResRef, true);
-	if (!item) return NULL;
-	const ITMExtHeader* ext = item->GetExtHeader(header);
-	core->gamedata->FreeItem(item, itm->ItemResRef, false);
-	return ext;
 }
 
 // ---- deferred: no member named 'IsDualWielding' in 'ie::Actor'
@@ -1189,40 +1028,6 @@ void Inventory::SetSlotItemRes(const ResRef& ItemResRef, size_t SlotID, int Char
 	}
 }
 
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-ieWord Inventory::GetShieldItemType() const
-{
-	ieWord ret;
-	CREItem* Slot;
-	int slotNum = GetShieldSlot();
-
-	if (slotNum < 0) {
-		return 0xffff;
-	}
-	const Item* itm = GetItemPointer(slotNum, Slot);
-	if (!itm) return 0xffff;
-	ret = itm->ItemType;
-	core->gamedata->FreeItem(itm, Slot->ItemResRef);
-	return ret;
-}
-
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-ieWord Inventory::GetArmorItemType() const
-{
-	ieWord ret;
-	CREItem* Slot;
-	int slotNum = GetArmorSlot();
-
-	if (slotNum < 0) {
-		return 0xffff;
-	}
-	const Item* itm = GetItemPointer(slotNum, Slot);
-	if (!itm) return 0xffff;
-	ret = itm->ItemType;
-	core->gamedata->FreeItem(itm, Slot->ItemResRef);
-	return ret;
-}
-
 // ---- deferred: no member named 'weaponInfo' in 'ie::Actor'
 void Inventory::BreakItemSlot(ieDword slot)
 {
@@ -1250,81 +1055,6 @@ void Inventory::BreakItemSlot(ieDword slot)
 		replaced = EquipBestWeapon(EQUIP_RANGED);
 	}
 	if (!replaced) CacheAllWeaponInfo();
-}
-
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-bool Inventory::CanEquipRanged(int& maxDamage, ieDword& bestSlot) const
-{
-	int maxSlot = static_cast<int>(Slots.size());
-	for (int i = 0; i < maxSlot; i++) {
-		// look only at ranged weapons and ranged melee weapons like throwing daggers
-		if (!(i >= SLOT_RANGED && i < LAST_RANGED) && !(i >= SLOT_MELEE && i < LAST_MELEE)) {
-			continue;
-		}
-
-		CREItem* slot;
-		const Item* itm = GetItemPointer(i, slot);
-		if (!itm) continue;
-		// cannot change equipment when holding a cursed weapon
-		if (slot->Flags & IE_INV_ITEM_CURSED) {
-			bestSlot = SLOT_FIST;
-			return false;
-		}
-
-		// best ranged
-		const ITMExtHeader* header;
-		int damage = itm->GetDamagePotential(true, header);
-		if (damage > maxDamage) {
-			bestSlot = i;
-			maxDamage = damage;
-		}
-		core->gamedata->FreeItem(itm, slot->ItemResRef, false);
-	}
-	return maxDamage != -1;
-}
-
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-bool Inventory::EquipBestWeapon(int flags)
-{
-	int damage = -1;
-	ieDword bestSlot = SLOT_FIST;
-	const ITMExtHeader* header;
-	CREItem* Slot;
-	bool checkAll = (flags & (EQUIP_MELEE | EQUIP_RANGED)) == (EQUIP_MELEE | EQUIP_RANGED);
-
-	//cannot change equipment when holding magic weapons
-	if (Equipped == SLOT_MAGIC - SLOT_MELEE && !(flags & EQUIP_FORCE)) {
-		return false;
-	}
-
-	if (flags & EQUIP_RANGED) {
-		CanEquipRanged(damage, bestSlot);
-		if (int(bestSlot) == SLOT_FIST && !checkAll) return false;
-	}
-
-	if (flags & EQUIP_MELEE) {
-		for (int i = SLOT_MELEE; i <= LAST_MELEE; i++) {
-			const Item* itm = GetItemPointer(i, Slot);
-			if (!itm) continue;
-			//cannot change equipment when holding a cursed weapon
-			if (Slot->Flags & IE_INV_ITEM_CURSED) {
-				return false;
-			}
-			//the Slot flag is enough for this
-			//though we need animation type/damagepotential anyway
-			if (Slot->Flags & IE_INV_ITEM_BOW) continue;
-			//best melee
-			int tmp = itm->GetDamagePotential(false, header);
-			if (tmp > damage) {
-				bestSlot = i;
-				damage = tmp;
-			}
-			core->gamedata->FreeItem(itm, Slot->ItemResRef, false);
-		}
-	}
-
-	bool equipped = EquipItem(bestSlot);
-	return equipped;
 }
 
 // ---- deferred: no member named 'QuerySlotEffects' in 'ie::Interface'
@@ -1393,24 +1123,6 @@ bool Inventory::GetEquipmentInfo(std::vector<ItemExtHeader>& headerList, int sta
 	}
 
 	return false;
-}
-
-// ---- deferred: no member named 'FreeItem' in 'ie::GameData'
-//The slot index value is optional, if you supply it,
-// then ItemExcl will be returned as if the item was already unequipped
-ieDword Inventory::GetEquipExclusion(int index) const
-{
-	if (index < 0) {
-		return ItemExcl;
-	}
-	CREItem* slot;
-	const Item* itm = GetItemPointer(index, slot);
-	if (!itm) {
-		return ItemExcl;
-	}
-	ieDword ret = ItemExcl & ~itm->ItemExcl;
-	core->gamedata->FreeItem(itm, slot->ItemResRef, false);
-	return ret;
 }
 
 // ---- deferred: no member named 'CheckItemType' in 'ie::Interface'
@@ -1492,35 +1204,7 @@ void Inventory::UpdateWeaponAnimation()
 	Owner->SetUsedWeapon(AnimationType, meleeAnimation, WeaponType);
 }
 
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
-//recharge items on rest, if rest was partial, recharge only 'hours'
-//if this latter functionality is unwanted, then simply don't recharge if
-//hours != 0
-void Inventory::ChargeAllItems(int hours) const
-{
-	//this loop is going from start
-	for (auto item : Slots) {
-		if (!item) {
-			continue;
-		}
-
-		const Item* itm = core->gamedata->GetItem(item->ItemResRef, true);
-		if (!itm) continue;
-		for (size_t h = 0; h < item->Usages.size(); h++) {
-			const ITMExtHeader* header = itm->GetExtHeader(h);
-			if (!header || !(header->RechargeFlags & IE_ITEM_RECHARGE)) {
-				continue;
-			}
-
-			unsigned short add = header->Charges;
-			if (hours && add > hours) add = hours;
-			item->Usages[h] = std::min<ieWord>(add + item->Usages[h], header->Charges);
-		}
-		core->gamedata->FreeItem(itm, item->ItemResRef, false);
-	}
-}
-
-// ---- deferred: no member named 'Roll' in 'ie::Interface'
+// ---- deferred: no member named 'QuerySlotFlags' in 'ie::Interface'
 int Inventory::FindStealableItem()
 {
 	unsigned int slotcnt = Slots.size();
@@ -1546,40 +1230,7 @@ int Inventory::FindStealableItem()
 	return -1;
 }
 
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
-// extension to allow more or less than head gear to avert critical hits:
-// If an item with bit 25 set is equipped in a non-helmet slot, aversion is enabled
-// If an item with bit 25 set is equipped in a helmet slot, aversion is disabled
-bool Inventory::ProvidesCriticalAversion() const
-{
-	int maxSlot = (int) Slots.size();
-	for (int i = 0; i < maxSlot; i++) {
-		const CREItem* item = Slots[i];
-		if (!item || InBackpack(i)) { // ignore items in the backpack
-			continue;
-		}
-		// weapon, but not equipped
-		if (!((i == SLOT_ARMOR) || (i == SLOT_HEAD)) && !(item->Flags & IE_INV_ITEM_EQUIPPED)) {
-			continue;
-		}
-
-		const Item* itm = core->gamedata->GetItem(item->ItemResRef, true);
-		if (!itm) {
-			continue;
-		}
-		//if the item is worn on head, toggle crits must be 0, otherwise it must be 1
-		//this flag is only stored in the item header, so we need to make some efforts
-		//to get to it - low 24 bits
-		ieDword flag = itm->Flags;
-		core->gamedata->FreeItem(itm, item->ItemResRef, false);
-		bool togglesCrits = (flag & IE_ITEM_TOGGLE_CRITS);
-		bool isHelmet = (i == SLOT_HEAD);
-		if (togglesCrits ^ isHelmet) return true;
-	}
-	return false;
-}
-
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
+// ---- deferred: no member named 'Unusable' in 'ie::Actor'
 void Inventory::EnforceUsability()
 {
 	size_t maxSlot = Slots.size();
@@ -1606,6 +1257,50 @@ void Inventory::EnforceUsability()
 			String msg = core->GetString(HCStrings::UnusableDroppedGround);
 			Owner->overHead.SetText(std::move(msg), true, true, ColorWhite);
 		}
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'InvalidSlot'
+CREItem* Inventory::RemoveItem(unsigned int slot, unsigned int count)
+{
+	CREItem* item;
+
+	if (slot >= Slots.size()) {
+		InvalidSlot(slot);
+	}
+	item = Slots[slot];
+
+	if (!item) {
+		return NULL;
+	}
+
+	if (!count || !(item->Flags & IE_INV_ITEM_STACKED) || (count >= item->Usages[0])) {
+		KillSlot(slot);
+		return item;
+	}
+
+	CREItem* returned = new CREItem(*item);
+	item->Usages[0] -= count;
+	returned->Usages[0] = (ieWord) count;
+	CalculateWeight();
+	return returned;
+}
+
+// ---- deferred: use of undeclared identifier 'InvalidSlot'
+void Inventory::SetSlotItem(CREItem* item, unsigned int slot)
+{
+	if (slot >= Slots.size()) {
+		InvalidSlot(slot);
+	}
+
+	delete Slots[slot];
+	Slots[slot] = item;
+
+	CalculateWeight();
+
+	//update the action bar next time
+	if (Owner->IsSelected()) {
+		core->SetEventFlag(EF_ACTION);
 	}
 }
 

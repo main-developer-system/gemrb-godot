@@ -164,11 +164,14 @@ Item* GameData::GetItem(const ResRef& resname, bool silent)
 	if (resname.IsEmpty()) {
 		return nullptr;
 	}
-	std::lock_guard<std::mutex> g(lock);
-	auto found = itemCache.find(resname.Key());
-	if (found != itemCache.end()) {
-		return found->second.get();
+	{
+		std::lock_guard<std::mutex> g(lock);
+		auto found = itemCache.find(resname.Key());
+		if (found != itemCache.end()) {
+			return found->second.get();
+		}
 	}
+	// imported unlocked: the importer loads tables, which take the same lock
 	auto str = rm.Get(resname, RES_ITM);
 	if (!str) {
 		if (!silent) Log(LogLevel::Error, "GameData", "Cannot find item {}.", resname);
@@ -181,7 +184,10 @@ Item* GameData::GetItem(const ResRef& resname, bool silent)
 	auto newItem = std::make_unique<Item>();
 	newItem->Name = resname;
 	sm.GetItem(newItem.get());
-	return (itemCache[resname.Key()] = std::move(newItem)).get();
+	std::lock_guard<std::mutex> g(lock);
+	auto& slot = itemCache[resname.Key()];
+	if (!slot) slot = std::move(newItem); // another thread may have loaded it meanwhile
+	return slot.get();
 }
 
 bool GameData::ReadResRefTable(const ResRef& tableName, std::vector<ResRef>& data)

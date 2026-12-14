@@ -46,6 +46,7 @@ void Interface::Init(GameData& gd)
 		Log(LogLevel::Error, "Core", "Cannot find defsound.2da.");
 	}
 	audioPlayback.defaultSounds = gd.defaultSounds;
+	ReadRandomItems();
 
 	// Game::Game: loading master areas
 	game.mastarea.clear();

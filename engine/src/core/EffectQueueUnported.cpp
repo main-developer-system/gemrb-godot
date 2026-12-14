@@ -46,12 +46,6 @@ void EffectQueue::RemoveLevelEffects(ieDword level, ieDword Flags, ieDword match
 	ReportUnported("EffectQueue::RemoveLevelEffects");
 }
 
-bool EffectQueue::RollDispelChance(ieDword casterLevel, ieDword level)
-{
-	ReportUnported("EffectQueue::RollDispelChance");
-	return {};
-}
-
 void EffectQueue::AddWeaponEffects(EffectQueue* fxqueue, EffectRef& fx_ref, ieDword param2) const
 {
 	ReportUnported("EffectQueue::AddWeaponEffects");

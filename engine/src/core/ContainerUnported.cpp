@@ -13,18 +13,6 @@ void Container::Draw(bool highlight, const Region& vp, Color tint, BlitFlags fla
 	ReportUnported("Container::Draw");
 }
 
-CREItem* Container::RemoveItem(unsigned int idx, unsigned int count)
-{
-	ReportUnported("Container::RemoveItem");
-	return {};
-}
-
-int Container::AddItem(CREItem* item)
-{
-	ReportUnported("Container::AddItem");
-	return {};
-}
-
 void Container::RefreshGroundIcons()
 {
 	ReportUnported("Container::RefreshGroundIcons");

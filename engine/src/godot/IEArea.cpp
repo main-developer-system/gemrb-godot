@@ -913,6 +913,54 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		door->SetDialog(d.dialog);
 		areDoors.push_back(door);
 	}
+	// AREImporter::GetContainer
+	for (const auto& ac : are->containers) {
+		const ie::ieVariable containerName(ac.name);
+		ie::Region bbox = ac.bbox;
+		ie::Container* cont = nullptr;
+		if (!ac.poly) {
+			// piles have no polygons and no bounding box in some areas,
+			// but bg2 gives them this bounding box at first load
+			if (bbox.size.IsInvalid()) {
+				bbox.x = ac.pos.x - 7;
+				bbox.y = ac.pos.y - 5;
+				bbox.w = 16;
+				bbox.h = 12;
+			}
+			cont = nav->AddContainer(containerName, ac.type, nullptr);
+			cont->BBox = bbox;
+		} else {
+			cont = nav->AddContainer(containerName, ac.type, ac.poly);
+		}
+		cont->SetPos(ac.pos);
+		cont->OriginalName = containerName;
+		cont->LockDifficulty = ac.lockDifficulty;
+		cont->Flags = ac.flags;
+		cont->TrapDetectionDiff = ac.trapDetectionDiff;
+		cont->TrapRemovalDiff = ac.trapRemovalDiff;
+		cont->Trapped = ac.trapped;
+		cont->TrapDetected = ac.trapDetected;
+		cont->TrapLaunch = ac.trapLaunch;
+		// reading items into a container: Interface::ReadItem's checks on each
+		for (const auto& raw : ac.items) {
+			auto* item = new ie::CREItem(raw);
+			item->ResolveExpiry(ie::core->GetGame()->GameTime / ie::core->Time.hour_size);
+			if (item->Usages[1] > 0 && item->ItemResRef == ie::core->GoldResRef) {
+				item->Usages[0] += ie::core->Roll(1, item->Usages[1], -1);
+				item->Usages[1] = 0;
+			}
+			if (ie::core->ResolveRandomItem(item)) {
+				ie::core->SanitizeItem(item);
+				// cannot add directly to inventory (ground piles)
+				cont->AddItem(item);
+			} else {
+				delete item;
+			}
+		}
+		if (!ac.script.IsEmpty()) cont->SetScript(ac.script, 0);
+		cont->KeyResRef = ac.key;
+		cont->OpenFail = ie::ieStrRef(ac.openFail);
+	}
 	// AREImporter::GetInfoPoint: trap, info and travel regions become scriptables
 	for (const auto& r : are->regions) {
 		const ie::ieVariable ipName(r.name);

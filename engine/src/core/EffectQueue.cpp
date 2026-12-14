@@ -348,6 +348,51 @@ void EffectQueue::Cleanup()
 
 
 
+//resisted effect based on level
+static inline bool CheckLevel(const Actor* target, Effect* fx)
+{
+	const auto& Opcodes = Globals::Get().Opcodes;
+	//skip non level based effects
+	//check if an effect has no level based resistance, but instead the dice sizes/count
+	//adjusts Parameter1 (like a damage causing effect)
+	if (Opcodes[fx->Opcode].Flags & EFFECT_DICED) {
+		//add the caster level to the dice count
+		if (fx->IsVariable) {
+			fx->DiceThrown += fx->CasterLevel;
+		}
+		fx->Parameter1 = DICE_ROLL((signed) fx->Parameter1);
+		//this is a hack for PST style diced effects
+		if (core->HasFeature(GFFlags::SAVE_FOR_HALF)) {
+			if (!fx->Resource.IsEmpty() && !fx->Resource.BeginsWith("NEG")) {
+				fx->IsSaveForHalfDamage = 1;
+			}
+		} else if ((fx->Parameter2 & 3) == 3) {
+			fx->IsSaveForHalfDamage = 1;
+		}
+		return false;
+	}
+	//there is no level based resistance, but Parameter1 cannot be precalculated
+	//these effects use the Dice fields in a special way
+	// also makes no sense to attempt resistance checks on actorless effects (eg. fx_tint_screen hit this due to bad targeting set)
+	if (Opcodes[fx->Opcode].Flags & (EFFECT_NO_LEVEL_CHECK | EFFECT_NO_ACTOR)) {
+		return false;
+	}
+
+	if (!target || fx->Target == FX_TARGET_SELF) {
+		return false;
+	}
+
+	ieDword level = target->GetXPLevel(true);
+	//return true if resisted
+	if ((signed) fx->MinAffectedLevel > 0 && (signed) level < (signed) fx->MinAffectedLevel) {
+		return true;
+	}
+
+	if ((signed) fx->MaxAffectedLevel > 0 && (signed) level > (signed) fx->MaxAffectedLevel) {
+		return true;
+	}
+	return false;
+}
 
 // roll for the effect probability, there is a high and a low threshold, the d100
 //roll should hit in the middle
@@ -657,6 +702,23 @@ void EffectQueue::DispelEffects(const Effect* dispeller, ieDword level)
 	}
 }
 
+bool EffectQueue::RollDispelChance(ieDword casterLevel, ieDword level)
+{
+	// 50% base chance of success; always at least 1% chance of failure or success
+	// positive level diff modifies the base chance by 5%, negative by -10%
+	int diff = level - casterLevel;
+	if (diff > 0) {
+		diff *= 5;
+	} else if (diff < 0) {
+		diff *= 10;
+	}
+	diff += 50;
+
+	int roll = core->Roll(1, 100, 0);
+	if (roll == 1) return false;
+	if (roll == 100 || roll < diff) return true;
+	return false;
+}
 
 const Effect* EffectQueue::HasOpcode(ieDword opcode) const
 {

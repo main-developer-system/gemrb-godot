@@ -26,6 +26,7 @@ public:
 
 	index_t GetRowCount() const { return index_t(rows.size()); }
 	index_t GetColNamesCount() const { return index_t(colNames.size()); }
+	index_t GetColumnCount() const { return GetColNamesCount(); } // TableMgr::GetColumnCount(row = 0)
 	index_t GetColumnCount(index_t row) const { return row < rows.size() ? index_t(rows[row].size()) : 0; }
 	// Missing cells and "*" return the table default, as in GemRB.
 	const std::string& QueryField(index_t row, index_t column) const;

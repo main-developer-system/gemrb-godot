@@ -116,7 +116,7 @@ STOItem* Store::FindItem(const CREItem* item, bool exact) const
 	return nullptr;
 }
 
-// ---- deferred: no member named 'GetItem' in 'ie::GameData'
+// ---- deferred: member access into incomplete type 'CREItem'
 //some stores can recharge items - in original engine apparently all stores
 //did this. In gemrb there is a flag.
 void Store::RechargeItem(CREItem* item) const

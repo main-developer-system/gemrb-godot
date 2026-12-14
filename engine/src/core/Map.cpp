@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Map.h"
 
+#include "Container.h"
+#include "TileMap.h"
+
 #include "script/ScriptUnported.h"
 
 #include "AreaFog.h"
@@ -286,6 +289,21 @@ Movable* Map::GetActor(const Point& p, const Movable* checker) const
 		return actor;
 	}
 	return nullptr;
+}
+
+Container* Map::AddContainer(const ieVariable& Name, unsigned short cType,
+			     const std::shared_ptr<Gem_Polygon>& outline)
+{
+	auto c = MakeHolder<Container>();
+	c->SetScriptName(Name);
+	c->containerType = cType;
+	c->outline = outline;
+	c->SetMap(this);
+	if (outline) {
+		c->BBox = outline->BBox;
+	}
+	TMap->AddContainer(c);
+	return c.get();
 }
 
 std::vector<Actor*> Map::GetActorsInRect(const Region& rgn, int excludeFlags) const

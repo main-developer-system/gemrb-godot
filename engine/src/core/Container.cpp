@@ -69,7 +69,28 @@ void Container::SetContainerLocked(bool lock)
 	}
 }
 
+//Takes an item from the container's inventory and returns its pointer
+CREItem* Container::RemoveItem(unsigned int idx, unsigned int count)
+{
+	CREItem* ret = inventory.RemoveItem(idx, count);
+	//if we just took one of the first few items, groundpile changed
+	if (containerType == IE_CONTAINER_PILE && idx < MAX_GROUND_ICON_DRAWN) {
+		RefreshGroundIcons();
+	}
+	return ret;
+}
 
+//Adds an item to the container's inventory
+//containers always have enough capacity (so far), thus we always return 2
+int Container::AddItem(CREItem* item)
+{
+	inventory.AddItem(item);
+	//we just added a 3. or less item, groundpile changed
+	if (containerType == IE_CONTAINER_PILE && inventory.GetSlotCount() <= MAX_GROUND_ICON_DRAWN) {
+		RefreshGroundIcons();
+	}
+	return ASI_SUCCESS;
+}
 
 
 void Container::TryPickLock(Actor* actor)

@@ -8,20 +8,9 @@
 
 namespace ie {
 
-inline Item* Inventory::GetItemPointer(ieDword slot, CREItem*& item) const
-{
-	ReportUnported("Inventory::GetItemPointer");
-	return {};
-}
-
 void Inventory::CopyFrom(const Actor* source)
 {
 	ReportUnported("Inventory::CopyFrom");
-}
-
-void Inventory::CalculateWeight()
-{
-	ReportUnported("Inventory::CalculateWeight");
 }
 
 void Inventory::AddSlotEffects(ieDword index)
@@ -42,12 +31,6 @@ void Inventory::SetSlotCount(size_t size)
 int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) const
 {
 	ReportUnported("Inventory::CountItems");
-	return {};
-}
-
-bool Inventory::HasItem(const ResRef& resref, ieDword creFlags, ieDword flags, int negate) const
-{
-	ReportUnported("Inventory::HasItem");
 	return {};
 }
 
@@ -98,33 +81,9 @@ bool Inventory::UnEquipItem(ieDword slot, bool removecurse) const
 	return {};
 }
 
-int Inventory::FindRangedProjectile(unsigned int type) const
-{
-	ReportUnported("Inventory::FindRangedProjectile");
-	return {};
-}
-
-int Inventory::FindSlotRangedWeapon(ieDword slot) const
-{
-	ReportUnported("Inventory::FindSlotRangedWeapon");
-	return {};
-}
-
-int Inventory::FindTypedRangedWeapon(unsigned int type) const
-{
-	ReportUnported("Inventory::FindTypedRangedWeapon");
-	return {};
-}
-
 bool Inventory::SetEquippedSlot(ieWordSigned slotcode, ieWord header, bool noFX)
 {
 	ReportUnported("Inventory::SetEquippedSlot");
-	return {};
-}
-
-const ITMExtHeader* Inventory::GetEquippedExtHeader(int header) const
-{
-	ReportUnported("Inventory::GetEquippedExtHeader");
 	return {};
 }
 
@@ -160,44 +119,14 @@ void Inventory::SetSlotItemRes(const ResRef& ItemResRef, size_t SlotID, int Char
 	ReportUnported("Inventory::SetSlotItemRes");
 }
 
-ieWord Inventory::GetShieldItemType() const
-{
-	ReportUnported("Inventory::GetShieldItemType");
-	return {};
-}
-
-ieWord Inventory::GetArmorItemType() const
-{
-	ReportUnported("Inventory::GetArmorItemType");
-	return {};
-}
-
 void Inventory::BreakItemSlot(ieDword slot)
 {
 	ReportUnported("Inventory::BreakItemSlot");
 }
 
-bool Inventory::CanEquipRanged(int& maxDamage, ieDword& bestSlot) const
-{
-	ReportUnported("Inventory::CanEquipRanged");
-	return {};
-}
-
-bool Inventory::EquipBestWeapon(int flags)
-{
-	ReportUnported("Inventory::EquipBestWeapon");
-	return {};
-}
-
 bool Inventory::GetEquipmentInfo(std::vector<ItemExtHeader>& headerList, int startindex, int count) const
 {
 	ReportUnported("Inventory::GetEquipmentInfo");
-	return {};
-}
-
-ieDword Inventory::GetEquipExclusion(int index) const
-{
-	ReportUnported("Inventory::GetEquipExclusion");
 	return {};
 }
 
@@ -212,26 +141,26 @@ void Inventory::UpdateWeaponAnimation()
 	ReportUnported("Inventory::UpdateWeaponAnimation");
 }
 
-void Inventory::ChargeAllItems(int hours) const
-{
-	ReportUnported("Inventory::ChargeAllItems");
-}
-
 int Inventory::FindStealableItem()
 {
 	ReportUnported("Inventory::FindStealableItem");
 	return {};
 }
 
-bool Inventory::ProvidesCriticalAversion() const
-{
-	ReportUnported("Inventory::ProvidesCriticalAversion");
-	return {};
-}
-
 void Inventory::EnforceUsability()
 {
 	ReportUnported("Inventory::EnforceUsability");
+}
+
+CREItem* Inventory::RemoveItem(unsigned int slot, unsigned int count)
+{
+	ReportUnported("Inventory::RemoveItem");
+	return {};
+}
+
+void Inventory::SetSlotItem(CREItem* item, unsigned int slot)
+{
+	ReportUnported("Inventory::SetSlotItem");
 }
 
 CREItem* Inventory::GetSlotItem(ieDword slot) const

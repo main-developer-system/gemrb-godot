@@ -6,6 +6,12 @@
 #pragma once
 
 #include "Audio.h"
+#include "DataStream.h"
+#include "GameTime.h"
+#include "ResRef.h"
+
+#include <unordered_map>
+#include <vector>
 #include "GFFlags.h"
 #include "Game.h"
 #include "Region.h"
@@ -19,6 +25,24 @@ namespace ie {
 
 class Actor;
 class Container;
+class CREItem;
+
+class ItemList {
+public:
+	std::vector<ResRef> ResRefs;
+	//if count is odd and the column titles start with 2, the random roll should be 2d((c+1)/2)-1
+	bool WeightOdds;
+
+	ItemList(std::vector<ResRef> refs, int label)
+		: ResRefs(std::move(refs))
+	{
+		if ((ResRefs.size() & 1) && label == 2) {
+			WeightOdds = true;
+		} else {
+			WeightOdds = false;
+		}
+	}
+};
 
 //events that are called out of drawwindow
 //they wait until the condition is right
@@ -68,6 +92,9 @@ public:
 
 	struct TimeConstants {
 		const unsigned int defaultTicksPerSec = 15;
+		const unsigned int hour_sec = GameTime::hour_sec;
+		const unsigned int hour_size = GameTime::hour_size;
+		const unsigned int day_sec = GameTime::day_sec;
 	} Time;
 
 	GameData* gamedata = nullptr;
@@ -97,6 +124,17 @@ public:
 	Actor* GetFirstSelectedPC(bool forced);
 	Actor* GetFirstSelectedActor();
 
+	// Interface: the random item tables and item reading (InterfaceItems.cpp)
+	int Roll(int dice, int size, int add) const;
+	bool ReadItemTable(const ResRef& TableName, const std::string& Prefix);
+	bool ReadRandomItems();
+	CREItem* ReadItem(DataStream* str) const;
+	CREItem* ReadItem(DataStream* str, CREItem* itm) const;
+	void SanitizeItem(CREItem* item) const;
+	bool ResolveRandomItem(CREItem* itm) const;
+	std::unordered_map<ResRef, ItemList, ResRefHash> RtRows;
+	ResRef GoldResRef; // MISC07 in bg2
+
 	// InterfaceConfig: the port always runs as the game, never as a conversion library
 	struct {
 		bool UseAsLibrary = false;
@@ -113,6 +151,7 @@ public:
 	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
 	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }
 	Game* GetGame() { return &game; }
+	const Game* GetGame() const { return &game; }
 	// Interface::LoadSymbol / GetSymbol: IDS tables by index, loaded through GameData
 	int LoadSymbol(const ResRef& name);
 	IdsTable* GetSymbol(int index) const { return index >= 0 && size_t(index) < symbols.size() ? symbols[size_t(index)].get() : nullptr; }

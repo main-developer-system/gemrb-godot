@@ -60,6 +60,7 @@ public:
 		return k;
 	}
 	bool IsEmpty() const { return chars[0] == '\0'; }
+	size_t length() const { return strnlen(chars, 8); }
 	void Reset() { *this = ResRef(); } // FixedSizeString::Reset
 	bool BeginsWith(std::string_view sv) const noexcept { return sv.size() <= 8 && strncasecmp(chars, sv.data(), sv.size()) == 0; }
 	std::string Str() const { std::string s(chars, strnlen(chars, 8)); for (char& ch : s) if (ch >= 'A' && ch <= 'Z') ch = char(ch + 32); return s; }
@@ -90,6 +91,10 @@ struct ResKey {
 	uint16_t type = 0;
 	bool operator==(const ResKey& o) const { return ref == o.ref && type == o.type; }
 };
+struct ResRefHash {
+	size_t operator()(const ResRef& r) const noexcept { return std::hash<uint64_t>()(r.Key()); }
+};
+
 struct ResKeyHash {
 	size_t operator()(const ResKey& k) const noexcept
 	{
