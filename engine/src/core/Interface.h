@@ -17,6 +17,9 @@
 
 namespace ie {
 
+class Actor;
+class Container;
+
 //events that are called out of drawwindow
 //they wait until the condition is right
 #define EF_CONTROL     1 //updates the game window statuses
@@ -85,6 +88,15 @@ public:
 	// Interface::~Interface: stops the path scheduler's worker threads
 	void Shutdown();
 	// Interface::HasFeature
+	// Interface: the container the GUI shows (CurrentContainer, UseContainer)
+	Container* CurrentContainer = nullptr;
+	bool UseContainer = false;
+	Container* GetCurrentContainer() { return CurrentContainer; }
+	int CloseCurrentContainer();
+	void SetCurrentContainer(const Actor* actor, Container* arg, bool flag = false);
+	Actor* GetFirstSelectedPC(bool forced);
+	Actor* GetFirstSelectedActor();
+
 	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
 	void SetEventFlag(int flag) { EventFlag |= flag; }
 	int EventFlag = 0;

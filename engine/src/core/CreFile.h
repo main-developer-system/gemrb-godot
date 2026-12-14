@@ -6,6 +6,8 @@
 // Actor/Inventory layer and is applied there.
 #pragma once
 
+#include "Inventory.h" // CREItem
+#include "versions.h" // CREVersion
 #include "Common.h"
 #include "DataStream.h"
 #include "ResRef.h"
@@ -32,14 +34,6 @@ class GameData;
 #define MAX_SCRIPTS   8
 #define VERBAL_COUNT  100
 
-enum class CREVersion { V1_0, V1_1, V1_2, V2_2, V9_0, GemRB };
-
-struct CREItem {
-	ResRef ItemResRef;
-	uint16_t Expired = 0;
-	uint16_t Usages[3] = { 0, 0, 0 };
-	uint32_t Flags = 0;
-};
 struct CREKnownSpell { ResRef SpellResRef; uint16_t Level = 0, Type = 0; };
 struct CREMemorizedSpell { ResRef SpellResRef; uint32_t Flags = 0; };
 struct CRESpellMemorization {

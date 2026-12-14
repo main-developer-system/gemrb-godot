@@ -16,9 +16,11 @@
 #include <string>
 #include <vector>
 
+#include "versions.h"
+
 namespace ie {
 
-enum class AREVersion { V1_0 = 0, V9_1 = 16 }; // the value is the header growth
+// AREVersion is in versions.h; the value is the header growth
 
 // Map.h AreaType bits (MapEnv)
 #define AT_OUTDOOR        1

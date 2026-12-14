@@ -21,6 +21,9 @@ if not os.path.exists(deferred):
 blocks = re.split(r'^// ---- deferred: .*\n', open(deferred).read(), flags=re.M)[1:]
 stubs = []
 for b in blocks:
+    b = re.sub(r'/\*.*?\*/', '', b, flags=re.S)
+    if '*/' in b.split('{', 1)[0]:  # the tail of a comment opened above the marker
+        b = b[b.index('*/') + 2:]
     lines = [ln for ln in b.split('\n') if not ln.lstrip().startswith('//')]
     text = '\n'.join(lines)
     head = text[:text.index('{')].strip()

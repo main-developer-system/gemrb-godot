@@ -26,6 +26,11 @@ namespace ie {
 
 // ---- time (GemRB globals.h) -------------------------------------------------
 using tick_t = unsigned long; // milliseconds
+
+#define CHARGE_COUNTERS 3 // globals.h
+
+// Strings/String.h
+using String = std::u16string;
 // GemRB reads the steady clock directly; the Godot layer may install its own source
 // (for deterministic tests and screenshots).
 tick_t GetMilliseconds();
@@ -258,5 +263,20 @@ struct std::formatter<ie::FixedString<N>> : std::formatter<std::string_view> {
 	auto format(const ie::FixedString<N>& s, std::format_context& ctx) const
 	{
 		return std::formatter<std::string_view>::format(s.view(), ctx);
+	}
+};
+
+// fmt/ranges.h: GemRB logs std::arrays as "[a, b, c]"
+template<typename T, size_t N>
+struct std::formatter<std::array<T, N>> : std::formatter<std::string_view> {
+	auto format(const std::array<T, N>& a, std::format_context& ctx) const
+	{
+		std::string s = "[";
+		for (size_t i = 0; i < N; ++i) {
+			if (i) s += ", ";
+			s += std::format("{}", a[i]);
+		}
+		s += "]";
+		return std::formatter<std::string_view>::format(s, ctx);
 	}
 };

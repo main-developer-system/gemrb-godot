@@ -2,7 +2,11 @@
 #include "Interface.h"
 
 #include "GameData.h"
+#include "Actor.h"
+#include "Container.h"
+#include "Map.h"
 #include "PathFinderScheduler.h"
+#include "TileMap.h"
 #include "Tables.h"
 
 #include <algorithm>
@@ -57,6 +61,60 @@ void Interface::Init(GameData& gd)
 } // namespace ie
 
 namespace ie {
+
+int Interface::CloseCurrentContainer()
+{
+	UseContainer = false;
+	if (!CurrentContainer) {
+		return -1;
+	}
+	//remove empty ground piles on closeup
+	CurrentContainer->GetCurrentArea()->TMap->CleanupContainer(CurrentContainer);
+	CurrentContainer = nullptr;
+	return 0;
+}
+
+void Interface::SetCurrentContainer(const Actor* actor, Container* arg, bool flag)
+{
+	//abort action if the first selected PC isn't the original actor
+	if (actor != GetFirstSelectedPC(false)) {
+		CurrentContainer = nullptr;
+		return;
+	}
+	CurrentContainer = arg;
+	UseContainer = flag;
+}
+
+Actor* Interface::GetFirstSelectedPC(bool forced)
+{
+	Actor* ret = nullptr;
+	int slot = 0;
+	int partySize = game.GetPartySize(false);
+	if (!partySize) return nullptr;
+
+	for (int i = 0; i < partySize; i++) {
+		Actor* actor = game.GetPC(i, false);
+		if (!actor->IsSelected()) continue;
+
+		if (actor->InParty < slot || !ret) {
+			ret = actor;
+			slot = actor->InParty;
+		}
+	}
+
+	if (forced && !ret) {
+		return game.FindPC(1u);
+	}
+	return ret;
+}
+
+Actor* Interface::GetFirstSelectedActor()
+{
+	if (!game.selected.empty()) {
+		return game.selected[0];
+	}
+	return nullptr;
+}
 
 void Interface::Shutdown()
 {

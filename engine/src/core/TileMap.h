@@ -4,11 +4,14 @@
 // items (stage 9).
 #pragma once
 
+#include "Container.h"
 #include "Door.h"
 #include "InfoPoint.h"
 
 #include <memory>
 #include <vector>
+
+#define IE_CONTAINER_PILE 4
 
 namespace ie {
 
@@ -53,8 +56,18 @@ public:
 	size_t GetDoorCount() const { return doors.size(); }
 	void ClearDoors() { doors.clear(); }
 
-	// not yet ported: nothing to find
-	Scriptable* GetContainer(const ieVariable&) const { return nullptr; }
+	/* type is an optional filter for container type*/
+	void AddContainer(Holder<Container> c);
+	//gets container by active region (click target)
+	Container* GetContainer(const Point& position, int type = -1) const;
+	//gets container by activation position (spell target)
+	Container* GetContainerByPosition(const Point& position, int type = -1) const;
+	Container* GetContainer(const ieVariable& Name) const;
+	Container* GetContainer(size_t idx) const;
+	const auto& GetContainers() const { return containers; }
+	/* cleans up empty heaps, returns 1 if container removed*/
+	int CleanupContainer(Container* container);
+	size_t GetContainerCount() const { return containers.size(); }
 
 	// TileMap::AddInfoPoint and the info point lookups
 	InfoPoint* AddInfoPoint(const ieVariable& Name, unsigned short Type, const std::shared_ptr<Gem_Polygon>& outline);
@@ -70,6 +83,7 @@ public:
 private:
 	std::vector<std::unique_ptr<InfoPoint>> infoPoints;
 	std::vector<std::unique_ptr<Door>> doors;
+	std::vector<Holder<Container>> containers;
 };
 
 } // namespace ie

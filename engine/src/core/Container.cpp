@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "Container.h"
+
+#include "ie_stats.h"
+#include "strrefs.h"
+
+#include "GameData.h"
+#include "Interface.h"
+#include "Item.h"
+#include "TileMap.h"
+
+#include "script/GameScript.h"
+#include "Actor.h"
+
+namespace ie {
+
+Container::Container(void)
+	: Highlightable(ST_CONTAINER)
+{
+	inventory.SetInventoryType(ieInventoryType::HEAP);
+}
+
+Region Container::DrawingRegion() const
+{
+	Region r(Pos.x, Pos.y, 0, 0);
+
+	for (const auto& icon : groundicons) {
+		if (icon) {
+			Region frame = icon->Frame;
+			frame.x = Pos.x - frame.x;
+			frame.y = Pos.y - frame.y;
+			r.ExpandToRegion(frame);
+		}
+	}
+
+	return r;
+}
+
+
+// returns the appropriate cursor over a container (or pile)
+int Container::GetCursor(TargetMode targetMode, int lastCursor) const
+{
+	if (Flags & CONT_DISABLED) {
+		return lastCursor;
+	}
+
+	if (targetMode == TargetMode::Pick) {
+		if (VisibleTrap(0)) {
+			return IE_CURSOR_TRAP;
+		}
+		if (Flags & CONT_LOCKED) {
+			return IE_CURSOR_LOCK2;
+		}
+		return IE_CURSOR_STEALTH | IE_CURSOR_GRAY;
+	}
+
+	return IE_CURSOR_TAKE;
+}
+
+void Container::SetContainerLocked(bool lock)
+{
+	if (lock) {
+		Flags |= CONT_LOCKED;
+	} else {
+		Flags &= ~CONT_LOCKED;
+	}
+}
+
+
+
+
+void Container::TryPickLock(Actor* actor)
+{
+	if (!Highlightable::TryPickLock(actor, LockDifficulty, OpenFail, HCStrings::ContNotpickable)) return;
+
+	SetContainerLocked(false);
+}
+
+
+std::string Container::dump() const
+{
+	std::string buffer;
+	AppendFormat(buffer, "Debugdump of Container {}\n", GetScriptName());
+	AppendFormat(buffer, "Container Global ID: {}\n", GetGlobalID());
+	AppendFormat(buffer, "Position: {}\n", Pos);
+	AppendFormat(buffer, "Type: {}, Locked: {}, LockDifficulty: {}\n", containerType, YesNo(Flags & CONT_LOCKED), LockDifficulty);
+	AppendFormat(buffer, "Flags: {}, Trapped: {}, Detected: {}\n", Flags, YesNo(Trapped), TrapDetected);
+	AppendFormat(buffer, "Trap detection: {}%, Trap removal: {}%\n", TrapDetectionDiff,
+		     TrapRemovalDiff);
+	ResRef name = "NONE";
+	if (Scripts[0]) {
+		name = Scripts[0]->GetName();
+	}
+	AppendFormat(buffer, "Script: {}, Key: {}\n", name, KeyResRef);
+	buffer.append(inventory.dump(false));
+	Log(LogLevel::Debug, "Container", "{}", buffer);
+	return buffer;
+}
+
+bool Container::TryUnlock(Actor* actor) const
+{
+	if (!(Flags & CONT_LOCKED)) return true;
+
+	return Highlightable::TryUnlock(actor, false);
+}
+
+bool Container::CanDetectTrap() const
+{
+	return Trapped && (core->HasFeature(GFFlags::RULES_3ED) || TrapDetectionDiff != 0);
+}
+
+}

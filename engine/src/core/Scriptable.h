@@ -26,6 +26,7 @@ class GameScript;
 class Map;
 class Object;
 
+#define MAX_GROUND_ICON_DRAWN 3
 #define MAX_TRAVELING_DISTANCE 400
 
 #define SCR_OVERRIDE  0

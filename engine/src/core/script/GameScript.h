@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "Holder.h"
 #include "../Debug.h"
 #include "../DataStream.h"
 #include "../Log.h"
@@ -19,10 +20,6 @@
 
 namespace ie {
 
-template<class T>
-using Holder = std::shared_ptr<T>;
-template<class T, class... ARGS>
-Holder<T> MakeHolder(ARGS&&... args) { return std::make_shared<T>(std::forward<ARGS>(args)...); }
 
 class Scriptable;
 class Actor;

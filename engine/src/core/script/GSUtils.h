@@ -36,7 +36,7 @@ enum class DiffMode {
 class SrcVector;
 struct MouseEvent;
 class Inventory;
-struct CREItem;
+class CREItem;
 
 using VarContext = ResRef;
 

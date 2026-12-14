@@ -13,6 +13,8 @@ build, name = sys.argv[1], sys.argv[2]
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.dirname(here)
 src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', 'Scriptable', name + '.cpp')
+if not os.path.exists(src):  # a core class outside Scriptable/ (Item, Inventory, EffectQueue...)
+    src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', name + '.cpp')
 dst = os.path.join(root, 'src', 'core', name + '.cpp')
 subprocess.run([sys.executable, '-I', os.path.join(here, 'port.py'), src, dst], check=True)
 c = open(dst).read()
@@ -23,7 +25,7 @@ for a, b in (('#include "Scriptable/', '#include "'), ('#include "GameScript/', 
 def _exists(m):
     h = m.group(1)
     return m.group(0) if os.path.exists(os.path.join(root, 'src', 'core', h)) else ''
-c = re.sub(r'#include "([^"]+)"\n', _exists, c)
+c = re.sub(r'#include "([^"]+)"[^\n]*\n', _exists, c)
 # the overhead text widget arrives in stage 8; dumps show the string's strref meanwhile
 c = c.replace('"InfoString: {}\\n", fmt::WideToChar { overHead.GetText() }', '"InfoString: strref {}\\n", ieDword(StrRef)')
 c = re.sub(r'(?<![>.\w])gamedata->', 'core->gamedata->', c)
