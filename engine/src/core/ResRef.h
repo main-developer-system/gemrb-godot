@@ -29,6 +29,10 @@ public:
 	}
 	ResRef(const char* s) : ResRef(std::string_view(s ? s : "")) {} // NOLINT(google-explicit-constructor)
 	ResRef(const std::string& s) : ResRef(std::string_view(s)) {} // NOLINT(google-explicit-constructor)
+	// from GemRB's other fixed strings (script parameters, variable names), first 8 chars
+	template<class S>
+		requires requires(const S& s) { s.view(); }
+	ResRef(const S& s) : ResRef(s.view()) {} // NOLINT(google-explicit-constructor)
 	// GemRB FixedSizeString::Format: formats into this, false if it was cut to 8
 	template<class... Args>
 	bool Format(std::format_string<Args...> f, Args&&... args)

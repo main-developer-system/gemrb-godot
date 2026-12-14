@@ -216,6 +216,23 @@ void GameScript::ChangeStat(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetBase(parameters->int0Parameter, value);
 }
 
+// gemrb extension
+void GameScript::ChangeStatGlobal(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* scr = Sender;
+	if (parameters->objects[1]) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	}
+	Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return;
+	}
+	ieDword value = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter);
+	if (parameters->int1Parameter == 1) {
+		value += actor->GetBase(parameters->int0Parameter);
+	}
+	actor->SetBase(parameters->int0Parameter, value);
+}
 
 void GameScript::ChangeGender(Scriptable* Sender, Holder<Action> parameters)
 {

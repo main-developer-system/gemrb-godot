@@ -190,7 +190,7 @@ int GameScript::OnIsland(Scriptable* Sender, const Trigger* parameters)
 	return p->PointIn(scr->Pos);
 }
 
-// ---- deferred: no matching function for call to 'CheckVariable'
+// ---- deferred: no member named 'RealTime' in 'ie::Game'
 int GameScript::RealGlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
 {
 	bool valid = true;
@@ -203,7 +203,7 @@ int GameScript::RealGlobalTimerExact(Scriptable* Sender, const Trigger* paramete
 	return 0;
 }
 
-// ---- deferred: no matching function for call to 'CheckVariable'
+// ---- deferred: no member named 'RealTime' in 'ie::Game'
 int GameScript::RealGlobalTimerExpired(Scriptable* Sender, const Trigger* parameters)
 {
 	bool valid = true;
@@ -213,57 +213,13 @@ int GameScript::RealGlobalTimerExpired(Scriptable* Sender, const Trigger* parame
 	return 0;
 }
 
-// ---- deferred: no matching function for call to 'CheckVariable'
+// ---- deferred: no member named 'RealTime' in 'ie::Game'
 int GameScript::RealGlobalTimerNotExpired(Scriptable* Sender, const Trigger* parameters)
 {
 	bool valid = true;
 
 	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
 	if (valid && value1 && value1 > core->GetGame()->RealTime) return 1;
-	return 0;
-}
-
-// ---- deferred: no matching function for call to 'CheckVariable'
-int GameScript::GlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
-{
-	bool valid = true;
-
-	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
-	if (valid && value1 == core->GetGame()->GameTime) return 1;
-	return 0;
-}
-
-// ---- deferred: no matching function for call to 'CheckVariable'
-int GameScript::GlobalTimerExpired(Scriptable* Sender, const Trigger* parameters)
-{
-	bool valid = true;
-
-	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
-	if (valid && (core->HasFeature(GFFlags::ZERO_TIMER_IS_VALID) || value1)) {
-		if (value1 < core->GetGame()->GameTime) return 1;
-	}
-	return 0;
-}
-
-// ---- deferred: no matching function for call to 'CheckVariable'
-//globaltimernotexpired returns false if the timer doesn't exist or is zero
-int GameScript::GlobalTimerNotExpired(Scriptable* Sender, const Trigger* parameters)
-{
-	bool valid = true;
-
-	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
-	if (valid && value1 && value1 > core->GetGame()->GameTime) return 1;
-	return 0;
-}
-
-// ---- deferred: no matching function for call to 'VariableExists'
-//globaltimerstarted returns false if the timer doesn't exist
-int GameScript::GlobalTimerStarted(Scriptable* Sender, const Trigger* parameters)
-{
-	bool valid = VariableExists(Sender, parameters->string0Parameter, parameters->string1Parameter);
-	if (valid) {
-		return 1;
-	}
 	return 0;
 }
 
@@ -2169,14 +2125,6 @@ int GameScript::AreaCheckAllegiance(Scriptable* Sender, const Trigger* parameter
 		if (int(actor->GetStat(IE_EA)) == parameters->int0Parameter) return 1;
 	}
 
-	return 0;
-}
-
-// ---- deferred: no matching function for call to 'CheckVariable'
-int GameScript::Switch(Scriptable* Sender, const Trigger* parameters)
-{
-	ieDword value = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter);
-	Sender->weightsAsCases = static_cast<unsigned char>(value);
 	return 0;
 }
 

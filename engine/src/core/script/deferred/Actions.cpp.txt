@@ -148,25 +148,6 @@ inline void PermanentStatChangeFeedback(int stat, const Actor* actor)
 	// @35621 = ~Characteristic Points increased permanently [Nameless One]~
 }
 
-// ---- deferred: no matching function for call to 'CheckVariable'
-// gemrb extension
-void GameScript::ChangeStatGlobal(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* scr = Sender;
-	if (parameters->objects[1]) {
-		scr = GetScriptableFromObject(Sender, parameters);
-	}
-	Actor* actor = Scriptable::As<Actor>(scr);
-	if (!actor) {
-		return;
-	}
-	ieDword value = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter);
-	if (parameters->int1Parameter == 1) {
-		value += actor->GetBase(parameters->int0Parameter);
-	}
-	actor->SetBase(parameters->int0Parameter, value);
-}
-
 // ---- deferred: no member named 'timer' in 'ie::Interface'
 // not blocking in the originals, just sent a message
 void GameScript::FadeToColor(Scriptable* Sender, Holder<Action> parameters)
@@ -2045,7 +2026,7 @@ void GameScript::UnMakeGlobal(Scriptable* Sender, Holder<Action> /*parameters*/)
 	}
 }
 
-// ---- deferred: no matching function for call to 'CheckVariable'
+// ---- deferred: no member named 'AddGold' in 'ie::Game'
 //this apparently doesn't check the gold, thus could be used from non actors
 void GameScript::GivePartyGoldGlobal(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2183,7 +2164,7 @@ void GameScript::AddExperiencePartyCR(Scriptable* /*Sender*/, Holder<Action> par
 	core->GetGame()->ShareXP(parameters->int0Parameter, SX_DIVIDE | SX_CR);
 }
 
-// ---- deferred: no matching function for call to 'CheckVariable'
+// ---- deferred: no member named 'ShareXP' in 'ie::Game'
 void GameScript::AddExperiencePartyGlobal(Scriptable* Sender, Holder<Action> parameters)
 {
 	ieDword xp = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter);

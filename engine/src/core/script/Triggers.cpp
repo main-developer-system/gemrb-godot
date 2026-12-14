@@ -608,9 +608,45 @@ int GameScript::LocalsLT(Scriptable* Sender, const Trigger* parameters)
 
 
 
+int GameScript::GlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
 
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 == core->GetGame()->GameTime) return 1;
+	return 0;
+}
 
+int GameScript::GlobalTimerExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
 
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && (core->HasFeature(GFFlags::ZERO_TIMER_IS_VALID) || value1)) {
+		if (value1 < core->GetGame()->GameTime) return 1;
+	}
+	return 0;
+}
+
+//globaltimernotexpired returns false if the timer doesn't exist or is zero
+int GameScript::GlobalTimerNotExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 && value1 > core->GetGame()->GameTime) return 1;
+	return 0;
+}
+
+//globaltimerstarted returns false if the timer doesn't exist
+int GameScript::GlobalTimerStarted(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = VariableExists(Sender, parameters->string0Parameter, parameters->string1Parameter);
+	if (valid) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::WasInDialog(Scriptable* Sender, const Trigger* /*parameters*/)
 {
@@ -2967,6 +3003,12 @@ int GameScript::SecretDoorDetected(Scriptable* Sender, const Trigger* parameters
 
 
 
+int GameScript::Switch(Scriptable* Sender, const Trigger* parameters)
+{
+	ieDword value = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter);
+	Sender->weightsAsCases = static_cast<unsigned char>(value);
+	return 0;
+}
 
 int GameScript::Summoned(Scriptable* Sender, const Trigger* parameters)
 {

@@ -276,38 +276,6 @@ int GameScript::Frame(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::GlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalTimerExact");
-	return 0;
-}
-
-int GameScript::GlobalTimerExpired(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalTimerExpired");
-	return 0;
-}
-
-int GameScript::GlobalTimerNotExpired(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalTimerNotExpired");
-	return 0;
-}
-
-int GameScript::GlobalTimerStarted(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalTimerStarted");
-	return 0;
-}
-
 int GameScript::Happiness(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -1003,12 +971,6 @@ int GameScript::SummoningLimitLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Switch(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	ReportUnported("Switch");
-	return 0;
-}
-
 int GameScript::SystemVariable_Trigger(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -1384,13 +1346,6 @@ void GameScript::ChangeAnimationNoEffect(Scriptable* Sender, Holder<Action> para
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ChangeAnimationNoEffect");
-}
-
-void GameScript::ChangeStatGlobal(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ChangeStatGlobal");
 }
 
 void GameScript::ChangeStoreMarkup(Scriptable* Sender, Holder<Action> parameters)
