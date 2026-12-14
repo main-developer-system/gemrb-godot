@@ -31,7 +31,16 @@ public:
 	// Actor::AC.GetTotal: natural, armour, deflection and the rest come with items and
 	// effects (stage 9 and 10); until then the CRE's armour class stat
 	int GetTotalAC() const;
-	ieDword GetBase(unsigned int stat) const { return GetStat(stat); } // no effects yet: base == modified
+	// Actor::BaseStats: the creature's own stats; Modified adds effects (stage 10) on top
+	std::array<ieDword, MAX_STATS> BaseStats {};
+	ieDword GetBase(unsigned int stat) const { return stat < MAX_STATS ? BaseStats[stat] : 0; }
+	// Actor::SetBase / SetBaseNoPCF / SetBaseBit / SetStat. Stat clamping (the stat
+	// limit tables) and the post-change functions (death at 0 HP and the like) come
+	// with the rules in stage 9; until then the value is stored as given.
+	bool SetBase(unsigned int StatIndex, ieDword Value);
+	bool SetBaseNoPCF(unsigned int StatIndex, ieDword Value) { return SetBase(StatIndex, Value); }
+	bool SetBaseBit(unsigned int StatIndex, ieDword Value, bool setreset);
+	bool SetStat(unsigned int StatIndex, ieDword Value, int pcf);
 	bool IsSelected() const { return selected; }
 	ieDword TalkCount = 0; // Actor::TalkCount, times the party started a dialog with it
 	ieDword InteractCount = 0;

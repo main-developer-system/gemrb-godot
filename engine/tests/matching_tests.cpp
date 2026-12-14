@@ -68,6 +68,7 @@ int main(int argc, char** argv)
 	for (Actor* a : { &pc, &enemy, &neutral, &farEnemy }) {
 		a->Modified[IE_VISUALRANGE] = 30;
 		a->appearance = 0xffffff;
+		a->BaseStats = a->Modified;
 	}
 	core->GetGame()->PCs = { &pc };
 	pc.InParty = 1;

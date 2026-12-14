@@ -611,6 +611,47 @@ int Actor::GetTotalAC() const
 	return int(GetStat(IE_ARMORCLASS));
 }
 
+bool Actor::SetBase(unsigned int StatIndex, ieDword Value)
+{
+	if (StatIndex >= MAX_STATS) {
+		return false;
+	}
+	ieDword diff = Modified[StatIndex] - BaseStats[StatIndex];
+	BaseStats[StatIndex] = Value;
+	SetStat(StatIndex, Value + diff, 1);
+	return true;
+}
+
+bool Actor::SetBaseBit(unsigned int StatIndex, ieDword Value, bool setreset)
+{
+	if (StatIndex >= MAX_STATS) {
+		return false;
+	}
+	if (setreset) {
+		BaseStats[StatIndex] |= Value;
+	} else {
+		BaseStats[StatIndex] &= ~Value;
+	}
+	if (setreset) {
+		SetStat(StatIndex, Modified[StatIndex] | Value, 1);
+	} else {
+		SetStat(StatIndex, Modified[StatIndex] & ~Value, 1);
+	}
+	return true;
+}
+
+bool Actor::SetStat(unsigned int StatIndex, ieDword Value, int pcf)
+{
+	if (StatIndex >= MAX_STATS) {
+		return false;
+	}
+	if (pcf && Modified[StatIndex] != Value) {
+		ReportUnported("Actor::SetStat post-change functions");
+	}
+	Modified[StatIndex] = Value;
+	return true;
+}
+
 ieDword Actor::GetActiveClass() const
 {
 	if (!(Modified[IE_MC_FLAGS] & MC_WAS_ANY)) {
