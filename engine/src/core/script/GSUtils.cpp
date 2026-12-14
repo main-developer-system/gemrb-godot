@@ -1,0 +1,504 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Port of GemRB core/GameScript/GSUtils.cpp, made by tools/port_script_unit.py; the
+// definitions that need classes not ported yet are in deferred/GSUtils.cpp.txt.
+#include "GSUtils.h"
+
+#include "ScriptUnported.h"
+
+#include "../Actor.h"
+#include "../Door.h"
+#include "../Game.h"
+#include "../GameData.h"
+#include "../Geometry.h"
+#include "../Interface.h"
+#include "../Map.h"
+#include "../Tables.h"
+#include "../TileMap.h"
+#include "../ie_stats.h"
+
+#include <cstdio>
+
+namespace ie {
+
+Gem_Polygon** polygons;
+
+
+
+int GetHPPercent(const Scriptable* Sender)
+{
+	const Actor* ab = Scriptable::As<Actor>(Sender);
+	if (!ab) {
+		return 0;
+	}
+
+	int hp1 = ab->GetStat(IE_MAXHITPOINTS);
+	if (hp1 < 1) {
+		return 0;
+	}
+	int hp2 = ab->GetBase(IE_HITPOINTS);
+	if (hp2 < 1) {
+		return 0;
+	}
+	return hp2 * 100 / hp1;
+}
+
+void HandleBitMod(ieDword& value1, ieDword value2, BitOp opcode)
+{
+	SetBits(value1, value2, opcode);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+int CanSee(const Scriptable* Sender, const Scriptable* target, bool range, int seeflag, bool halveRange)
+{
+	if (target->Type == ST_ACTOR) {
+		const Actor* tar = static_cast<const Actor*>(target);
+
+		if (!tar->ValidTarget(seeflag, Sender)) {
+			return 0;
+		}
+	}
+
+	const Map* map = target->GetCurrentArea();
+	//if (!(seeflag&GA_GLOBAL)) {
+	if (!map || map != Sender->GetCurrentArea()) {
+		return 0;
+	}
+	//}
+
+	const Actor* snd = Scriptable::As<Actor>(Sender);
+	if (range) {
+		unsigned int dist;
+		bool los = true;
+		if (snd) {
+			dist = snd->GetVisualRange();
+			if (halveRange) dist /= 2;
+		} else {
+			dist = Scriptable::VOODOO_VISUAL_RANGE; // NOTE: perhaps we should use the parameter from LOS if that was used
+			// iwd2 ar6102 SeeDeadMandal would detect you over a thick side wall otherwise
+			los = core->HasFeature(GFFlags::RULES_3ED);
+		}
+
+		if (!WithinRange(target, Sender->Pos, dist)) {
+			return 0;
+		}
+		if (!los) {
+			return 1;
+		}
+	}
+
+	return map->IsVisibleLOS(target->SMPos, Sender->SMPos);
+}
+
+//non actors can see too (reducing function to LOS)
+//non actors can be seen too (reducing function to LOS)
+int SeeCore(Scriptable* Sender, const Trigger* parameters, int extraFlags)
+{
+	//see dead; unscheduled actors are never visible, though
+	int flags = GA_NO_UNSCHEDULED;
+
+	if (extraFlags & 2) { // Detect sees all
+		flags |= GA_DETECT;
+	}
+	if (extraFlags & 4) {
+		flags |= GA_NO_HIDDEN;
+	}
+	if (!parameters->int0Parameter) { // can See see deaders?
+		flags |= GA_NO_DEAD;
+	}
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters, flags);
+	if (!tar) {
+		return 0;
+	}
+
+	//both are actors
+	if (CanSee(Sender, tar, true, flags)) {
+		if (extraFlags & 1) { // just LOS
+			Sender->objects.LastTrigger = tar->GetGlobalID();
+			return 1;
+		}
+		// NOTE: Detect supposedly doesn't set LastMarked — disable on GA_DETECT if needed
+		// don't set LastSeen if this isn't an actor ... except in iwd2, since ar6104 61pvpost.bcs relies on it
+		bool setSeen = core->HasFeature(GFFlags::RULES_3ED) || Sender->Type == ST_ACTOR;
+		if (setSeen && tar->Type == ST_ACTOR && Sender != tar) {
+			Actor* snd = static_cast<Actor*>(Sender);
+			snd->objects.LastSeen = tar->GetGlobalID();
+			snd->objects.LastMarked = tar->GetGlobalID();
+		}
+		Sender->objects.LastTrigger = tar->GetGlobalID();
+		return 1;
+	}
+	return 0;
+}
+
+
+
+static bool InspectEdges(Point& walkableStartPoint, const Region& vp, int currentStep, int offset)
+{
+	bool isPassable = false;
+	switch (currentStep) {
+		// Top-edge with random x offset
+		case 0:
+			if (offset < vp.w) {
+				walkableStartPoint.x = vp.x + offset;
+				walkableStartPoint.y = vp.y;
+				isPassable = true;
+			}
+			break;
+		// Bottom-edge with random x offset
+		case 1:
+			if (offset < vp.w) {
+				walkableStartPoint.x = vp.x + offset;
+				walkableStartPoint.y = vp.y + vp.h;
+				isPassable = true;
+			}
+			break;
+		// Left-edge with random y offset
+		case 2:
+			if (offset < vp.h) {
+				walkableStartPoint.x = vp.x;
+				walkableStartPoint.y = vp.y + offset;
+				isPassable = true;
+			}
+			break;
+		// Right-edge with random y offset
+		case 3:
+			if (offset < vp.h) {
+				walkableStartPoint.x = vp.x + vp.w;
+				walkableStartPoint.y = vp.y + offset;
+				isPassable = true;
+			}
+			break;
+		default:
+			Log(LogLevel::Error, "GSUtils", "Someone broke FindOffScreenPoint, file a bug!");
+			break;
+	}
+	return isPassable;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// checks the odd HasAdditionalRect / ADDITIONAL_RECT matching
+// also returns true if the trigger is supposed to succeed
+// formats supported by the originals:
+// Normal (disabled) - If either the first or second parameter is negative.
+// Point form: [x.y.range.unused] - If the fourth parameter is negative.
+// Rect form: [left.top.right.bottom] (which we convert to a normal Region on load)
+
+
+
+
+void SetVariable(Scriptable* Sender, const StringParam& VarName, ieDword value, VarContext context)
+{
+	ieVariable key { VarName };
+
+	auto SetLocalVariable = [=](ieVarsMap& vars, const ieVariable& key, ieDword value) {
+		vars.UpdateOrCreate(key, value, NoCreate);
+	};
+
+	if (context.IsEmpty()) {
+		const char* varName = &VarName[6];
+		//some HoW triggers use a : to separate the scope from the variable name
+		if (*varName == ':') {
+			varName++;
+		}
+		context.Format("{:.6}", VarName);
+		key = ieVariable { varName };
+	}
+	ScriptDebugLog(DebugMode::VARIABLES, "Setting variable(\"{}{}\", {})", context, VarName, value);
+
+	if (context == "MYAREA") {
+		SetLocalVariable(Sender->GetCurrentArea()->locals, key, value);
+		return;
+	}
+	if (context == "LOCALS") {
+		SetLocalVariable(Sender->locals, key, value);
+		return;
+	}
+	Game* game = core->GetGame();
+	if (HasKaputz && context == "KAPUTZ") {
+		SetLocalVariable(game->kaputz, key, value);
+		return;
+	}
+	if (context == "GLOBAL") {
+		SetLocalVariable(game->locals, key, value);
+	} else {
+		// map name context, eg. AR1324
+		Map* map = game->GetMap(game->FindMap(context));
+		if (map) {
+			SetLocalVariable(map->locals, key, value);
+		} else if (InDebugMode(DebugMode::VARIABLES)) {
+			Log(LogLevel::Warning, "GameScript", "Invalid variable {} {} in SetVariable", context, VarName);
+		}
+	}
+}
+
+void SetPointVariable(Scriptable* Sender, const StringParam& VarName, const Point& p, const VarContext& Context)
+{
+	SetVariable(Sender, VarName, ((p.y & 0xFFFF) << 16) | (p.x & 0xFFFF), Context);
+}
+
+ieDword CheckVariable(const Scriptable* Sender, const StringParam& VarName, VarContext context, bool* valid)
+{
+	ieVariable key { VarName };
+
+	auto GetLocalVariable = [](const ieVarsMap& vars, VarContext context, const ieVariable& key) -> ieDword {
+		auto lookup = vars.find(key);
+		if (lookup != vars.cend()) {
+			ScriptDebugLog(DebugMode::VARIABLES, "CheckVariable {}{}: {}", context, key, lookup->second);
+			return lookup->second;
+		}
+
+		return 0;
+	};
+
+	if (context.IsEmpty()) {
+		const char* varName = &VarName[6];
+		//some HoW triggers use a : to separate the scope from the variable name
+		if (*varName == ':') {
+			varName++;
+		}
+		context.Format("{:.6}", VarName);
+		key = ieVariable { varName };
+	}
+
+	if (context == "MYAREA") {
+		return GetLocalVariable(Sender->GetCurrentArea()->locals, context, key);
+	}
+
+	if (context == "LOCALS") {
+		return GetLocalVariable(Sender->locals, context, key);
+	}
+
+	const Game* game = core->GetGame();
+	if (HasKaputz && context == "KAPUTZ") {
+		return GetLocalVariable(game->kaputz, context, key);
+	}
+
+	if (context == "GLOBAL") {
+		return GetLocalVariable(game->locals, context, key);
+	} else {
+		// map name context, eg. AR1324
+		const Map* map = game->GetMap(game->FindMap(context));
+		if (map) {
+			return GetLocalVariable(map->locals, context, key);
+		} else {
+			if (valid) *valid = false;
+			ScriptDebugLog(DebugMode::VARIABLES, "Invalid variable {} {} in checkvariable", context, VarName);
+		}
+	}
+
+	return 0;
+}
+
+Point CheckPointVariable(const Scriptable* Sender, const StringParam& VarName, const VarContext& Context, bool* valid)
+{
+	ieDword val = CheckVariable(Sender, VarName, Context, valid);
+	return Point(val & 0xFFFF, val >> 16);
+}
+
+// checks if a variable exists in any context
+bool VariableExists(const Scriptable* Sender, const StringParam& VarName, const VarContext& context)
+{
+	const Game* game = core->GetGame();
+
+	auto hasLocalVariable = [](const ieVarsMap& vars, const ieVariable& key) -> bool {
+		return vars.find(key) != vars.cend();
+	};
+
+	ieVariable key { VarName };
+
+	if (hasLocalVariable(Sender->GetCurrentArea()->locals, key)) {
+		return true;
+	} else if (hasLocalVariable(Sender->locals, key)) {
+		return true;
+	} else if (HasKaputz && hasLocalVariable(game->kaputz, key)) {
+		return true;
+	} else if (hasLocalVariable(game->locals, key)) {
+		return true;
+	} else {
+		const Map* map = game->GetMap(game->FindMap(context));
+		if (map && hasLocalVariable(map->locals, key)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool DiffCore(ieDword a, ieDword b, DiffMode diffMode)
+{
+	switch (diffMode) {
+		case DiffMode::LESS_THAN:
+			return a < b;
+		case DiffMode::EQUALS:
+			return a == b;
+		case DiffMode::GREATER_THAN:
+			return a > b;
+		case DiffMode::GREATER_OR_EQUALS:
+			return a >= b;
+		case DiffMode::NOT_EQUALS:
+			return a != b;
+		case DiffMode::BINARY_LESS_OR_EQUALS:
+			return (a & b) == a;
+		case DiffMode::BINARY_MORE:
+			return (a & b) != a;
+		case DiffMode::BINARY_MORE_OR_EQUALS:
+			return (a & b) == b;
+		case DiffMode::BINARY_LESS:
+			return (a & b) != b;
+		case DiffMode::BINARY_INTERSECT:
+			return static_cast<bool>(a & b);
+		case DiffMode::BINARY_NOT_INTERSECT:
+			return !(a & b);
+		default: //less or equals
+			return a <= b;
+	}
+}
+
+
+Actor* GetNearestEnemyOf(const Map* map, const Actor* origin, int whoseeswho)
+{
+	//determining the allegiance of the origin
+	GroupType type = GetGroup(origin);
+
+	//neutral has no enemies
+	if (type == GroupType::Neutral) {
+		return nullptr;
+	}
+
+	Targets* tgts = new Targets();
+
+	int i = map->GetActorCount(true);
+	Actor* ac;
+	while (i--) {
+		ac = map->GetActor(i, true);
+		if (ac == origin) continue;
+
+		if (whoseeswho & ENEMY_SEES_ORIGIN) {
+			if (!CanSee(ac, origin, true, GA_NO_DEAD | GA_NO_UNSCHEDULED)) {
+				continue;
+			}
+		}
+		if (whoseeswho & ORIGIN_SEES_ENEMY) {
+			if (!CanSee(ac, origin, true, GA_NO_DEAD | GA_NO_UNSCHEDULED)) {
+				continue;
+			}
+		}
+
+		int distance = Distance(ac, origin);
+		if (type == GroupType::PC) {
+			if (ac->GetStat(IE_EA) >= EA_EVILCUTOFF) {
+				tgts->AddTarget(ac, distance, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+			}
+		} else { // GroupType::Enemy
+			if (ac->GetStat(IE_EA) <= EA_GOODCUTOFF) {
+				tgts->AddTarget(ac, distance, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+			}
+		}
+	}
+	ac = static_cast<Actor*>(tgts->GetTarget(0, ST_ACTOR));
+	delete tgts;
+	return ac;
+}
+
+Actor* GetNearestOf(const Map* map, const Actor* origin, int whoseeswho)
+{
+	Targets* tgts = new Targets();
+
+	int i = map->GetActorCount(true);
+	Actor* ac;
+	while (i--) {
+		ac = map->GetActor(i, true);
+		if (ac == origin) continue;
+
+		if (whoseeswho & ENEMY_SEES_ORIGIN) {
+			if (!CanSee(ac, origin, true, GA_NO_DEAD | GA_NO_UNSCHEDULED)) {
+				continue;
+			}
+		}
+		if (whoseeswho & ORIGIN_SEES_ENEMY) {
+			if (!CanSee(ac, origin, true, GA_NO_DEAD | GA_NO_UNSCHEDULED)) {
+				continue;
+			}
+		}
+
+		int distance = Distance(ac, origin);
+		tgts->AddTarget(ac, distance, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+	}
+	ac = static_cast<Actor*>(tgts->GetTarget(0, ST_ACTOR));
+	delete tgts;
+	return ac;
+}
+
+
+/* returns a spell's casting distance, it depends on the caster (level), and targeting mode too
+ the used header is calculated from the caster level */
+
+/* returns an item's casting distance, it depends on the used header, and targeting mode too
+ the used header is explicitly given */
+
+
+
+#define MAX_ISLAND_POLYGONS 10
+
+
+
+
+
+
+
+
+
+
+
+
+// account for iwd2 stats.ids differences
+int OverrideStatsIDS(int stat)
+{
+	if (!core->HasFeature(GFFlags::RULES_3ED)) return stat;
+
+	// ideally we'd look it up again by symbol name, but we don't expect changes to these numbers
+	std::map<int, int> badStats { { 12, 25 }, { 25, 115 }, { 89, 152 }, { 90, 135 }, { 91, 177 }, { 92, 180 }, { 93, 222 }, { 94, 123 }, { 95, 216 }, { 96, 240 }, { 97, 241 }, { 98, 242 }, { 99, 243 }, { 100, 34 }, { 101, 244 }, { 102, 245 }, { 103, 246 }, { 104, 69 }, { 105, 247 }, { 106, 68 } };
+	auto it = badStats.find(stat);
+	if (it == badStats.end()) {
+		return stat;
+	} else {
+		return it->second;
+	}
+}
+
+}

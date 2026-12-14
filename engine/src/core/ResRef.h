@@ -7,7 +7,10 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <format>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace ie {
 
@@ -24,14 +27,40 @@ public:
 			chars[i] = c;
 		}
 	}
-	uint64_t Key() const { uint64_t k; std::memcpy(&k, chars, 8); return k; }
+	ResRef(const char* s) : ResRef(std::string_view(s ? s : "")) {} // NOLINT(google-explicit-constructor)
+	ResRef(const std::string& s) : ResRef(std::string_view(s)) {} // NOLINT(google-explicit-constructor)
+	// GemRB FixedSizeString::Format: formats into this, false if it was cut to 8
+	template<class... Args>
+	bool Format(std::format_string<Args...> f, Args&&... args)
+	{
+		std::string s = std::format(f, std::forward<Args>(args)...);
+		*this = ResRef(s);
+		return s.size() <= 8;
+	}
+	// NUL terminated only for a ResRef made as one (not one read through a script union)
+	const char* c_str() const { return chars; }
+	// lowercased here too: a ResRef read through a script parameter union keeps the
+	// script's case, and GemRB compares resrefs without case
+	// GemRB FixedSizeString's raw buffer access, for the text parser
+	char* begin() { return chars; }
+	const char* bufend() const { return chars + 8; }
+	char& operator[](size_t i) { return chars[i]; }
+	const char& operator[](size_t i) const { return chars[i]; }
+	uint64_t Key() const
+	{
+		char l[8] = {};
+		for (int i = 0; i < 8 && chars[i]; ++i) l[i] = (chars[i] >= 'A' && chars[i] <= 'Z') ? char(chars[i] + 32) : chars[i];
+		uint64_t k;
+		std::memcpy(&k, l, 8);
+		return k;
+	}
 	bool IsEmpty() const { return chars[0] == '\0'; }
-	std::string Str() const { return std::string(chars, strnlen(chars, 8)); }
+	std::string Str() const { std::string s(chars, strnlen(chars, 8)); for (char& ch : s) if (ch >= 'A' && ch <= 'Z') ch = char(ch + 32); return s; }
 	bool operator==(const ResRef& o) const { return Key() == o.Key(); }
 	bool operator!=(const ResRef& o) const { return Key() != o.Key(); }
 
 private:
-	char chars[8] = {};
+	char chars[9] = {}; // the ninth stays NUL, as in GemRB
 };
 
 // Resource type ids, from GemRB GUIScripts/ie_restype.py and core/Resource.h.
@@ -62,3 +91,12 @@ struct ResKeyHash {
 };
 
 } // namespace ie
+
+template<>
+struct std::formatter<ie::ResRef> : std::formatter<std::string_view> {
+	auto format(const ie::ResRef& r, std::format_context& ctx) const
+	{
+		const std::string s = r.Str();
+		return std::formatter<std::string_view>::format(s, ctx);
+	}
+};

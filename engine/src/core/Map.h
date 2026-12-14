@@ -4,6 +4,7 @@
 // backoff / DoStepForActor loop). Scripts, triggers and the rest of Map come later.
 #pragma once
 
+#include "Variables.h"
 #include "Actor.h"
 #include "TileMap.h"
 #include "TileProps.h"
@@ -23,6 +24,8 @@ public:
 	Map& operator=(const Map&) = delete;
 
 	TileProps tileProps;
+	ResRef areaName;  // GemRB keeps the area resref as the Map's script name
+	ieVarsMap locals; // the area's variables (MYAREA and ARxxxx scopes)
 	const AreaFog* fog = nullptr; // owned by the Godot area, which builds it from the ARE
 
 	// Map::IsExplored / IsVisible; an area without fog is all explored and visible

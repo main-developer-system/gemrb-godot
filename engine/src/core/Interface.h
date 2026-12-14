@@ -5,14 +5,19 @@
 // that script scheduling depends on. It always exists, so tests without a UI run.
 #pragma once
 
+#include "GFFlags.h"
 #include "Game.h"
 #include "Region.h"
 
+#include <bitset>
+#include <memory>
+#include <vector>
 #include <cstdint>
 
 namespace ie {
 
 class GameData;
+class IdsTable;
 class Scriptable;
 
 // GameControl DialogueFlags
@@ -46,6 +51,7 @@ public:
 
 	GameData* gamedata = nullptr;
 	Game game;
+	std::bitset<size_t(GFFlags::count)> gameFlags;
 
 	// GameControl / DialogHandler / WindowManager state
 	Region viewport;              // GameControl::Viewport, in area pixels
@@ -58,7 +64,17 @@ public:
 	Scriptable* cutSceneRunner = nullptr;
 
 	void Init(GameData& gd); // reads the features
+	// Interface::HasFeature
+	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
+	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }
 	Game* GetGame() { return &game; }
+	// Interface::LoadSymbol / GetSymbol: IDS tables by index, loaded through GameData
+	int LoadSymbol(const ResRef& name);
+	IdsTable* GetSymbol(int index) const { return index >= 0 && size_t(index) < symbols.size() ? symbols[size_t(index)].get() : nullptr; }
+	std::vector<std::shared_ptr<IdsTable>> symbols;
+	// Interface::GetDeathVarFormat: the global a creature's death counts in
+	static RuntimeFormat GetDeathVarFormat() { return { deathVarFormat }; }
+	static inline const char* deathVarFormat = "SPRITE_IS_DEAD{}";
 	bool InCutSceneMode() const { return cutscene; }
 	bool DialogInvolves(const Scriptable* s) const { return inDialog && (s == dialogTarget || s == dialogSpeaker); }
 };

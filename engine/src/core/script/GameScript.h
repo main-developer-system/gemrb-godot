@@ -98,8 +98,8 @@ enum class EscapeArea {
 #define MAX_OBJECT_FIELDS 10
 #define MAX_NESTING       5
 
-// GemRB overlays StringParam, ieVariable and ResRef in unions; here one 64-char string
-// is kept and actions convert it (Variable0()/ResRef0()) where GemRB reads the overlay
+// GemRB overlays StringParam, ieVariable and ResRef in unions, and so do we: the
+// three views read the same bytes (ResRef the first 8, compared without case)
 using StringParam = FixedString<64>;
 
 class Canary {
@@ -137,7 +137,11 @@ public:
 	int objectFilters[MAX_NESTING] {}; // eg. Myself or LastTargetedBy(LastAttackerOf(Player1))
 	Region objectRect {};
 
-	StringParam objectName;
+	union {
+		StringParam objectName;
+		ieVariable objectNameVar;
+		ResRef objectNameRef;
+	};
 
 public:
 	Object() noexcept
@@ -163,9 +167,17 @@ public:
 	// set by a preceding NextTriggerObject(), replaces the Sender
 	Holder<Object> senderObject;
 
-	StringParam string0Parameter;
+	union {
+		StringParam string0Parameter; // keep largest type first to 0 fill everything
+		ieVariable variable0Parameter;
+		ResRef resref0Parameter;
+	};
 
-	StringParam string1Parameter;
+	union {
+		StringParam string1Parameter; // keep largest type first to 0 fill everything
+		ieVariable variable1Parameter;
+		ResRef resref1Parameter;
+	};
 
 	std::string dump() const;
 };
@@ -196,9 +208,17 @@ public:
 	int int1Parameter = 0;
 	int int2Parameter = 0;
 
-	StringParam string0Parameter;
+	union {
+		StringParam string0Parameter; // keep largest type first to 0 fill everything
+		ieVariable variable0Parameter;
+		ResRef resref0Parameter;
+	};
 
-	StringParam string1Parameter;
+	union {
+		StringParam string1Parameter; // keep largest type first to 0 fill everything
+		ieVariable variable1Parameter;
+		ResRef resref1Parameter;
+	};
 
 	uint32_t flags = 0;
 

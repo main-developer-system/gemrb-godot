@@ -781,6 +781,7 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 	resources = res;
 	are = std::move(data);
 	areName = are_resref.to_lower();
+	if (nav) nav->areaName = areRef; // Map's scriptName is the area resref in GemRB
 
 	// GetActor: creatures stand exactly where the area puts them
 	for (auto& ac : are->actors) {

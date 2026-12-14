@@ -1,0 +1,2364 @@
+// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
+//-------------------------------------------------------------
+// Trigger Functions
+//-------------------------------------------------------------
+// bg1 and bg2 have some dead bcs code - perhaps the first implementation
+// of morale, since the uses suggest being able to detect panic
+int GameScript::BreakingPoint(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value < -300;
+}
+
+// ---- deferred: use of undeclared identifier 'GetReaction'
+int GameScript::Reaction(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		parameters->dump();
+		return 0;
+	}
+
+	int value = GetReaction(actor, Sender);
+	bool matched = value == parameters->int0Parameter;
+	if (matched) {
+		Sender->SetLastTrigger(trigger_reaction, scr->GetGlobalID());
+	}
+	return matched;
+}
+
+// ---- deferred: use of undeclared identifier 'GetReaction'
+int GameScript::ReactionGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		parameters->dump();
+		return 0;
+	}
+
+	int value = GetReaction(actor, Sender);
+	bool matched = value > parameters->int0Parameter;
+	if (matched) {
+		Sender->SetLastTrigger(trigger_reaction, scr->GetGlobalID());
+	}
+	return matched;
+}
+
+// ---- deferred: use of undeclared identifier 'GetReaction'
+int GameScript::ReactionLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		parameters->dump();
+		return 0;
+	}
+
+	int value = GetReaction(actor, Sender);
+	bool matched = value < parameters->int0Parameter;
+	if (matched) {
+		Sender->SetLastTrigger(trigger_reaction, scr->GetGlobalID());
+	}
+	return matched;
+}
+
+// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
+int GameScript::Happiness(Scriptable* Sender, const Trigger* parameters)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value == parameters->int0Parameter;
+}
+
+// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
+int GameScript::HappinessGT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value > parameters->int0Parameter;
+}
+
+// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
+int GameScript::HappinessLT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value < parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'GetScriptableByDialog' in 'ie::Map'
+int GameScript::NearbyDialog(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = Sender->GetCurrentArea()->GetScriptableByDialog(parameters->resref0Parameter);
+	if (!target) {
+		return 0;
+	}
+	return CanSee(Sender, target, true, GA_NO_DEAD | GA_NO_HIDDEN | GA_NO_UNSCHEDULED);
+}
+
+// ---- deferred: unknown type name 'GameControl'
+//atm this checks for InParty and See, it is unsure what is required
+int GameScript::IsValidForPartyDialog(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* target = Scriptable::As<Actor>(scr);
+	if (!target) {
+		return 0;
+	}
+
+	if (core->GetGame()->InParty(target) == -1) {
+		return 0;
+	}
+	//don't accept parties currently in dialog!
+	//this might disturb some modders, but this is the correct behaviour
+	//for example the aaquatah dialog in irenicus dungeon depends on it
+	const GameControl* gc = core->GetGameControl();
+	if (gc->dialoghandler->InDialog(scr)) {
+		return 0;
+	}
+
+	//don't accept parties with the no interrupt flag
+	//this fixes bug #2573808 on gamescript level
+	//(still someone has to turn the no interrupt flag off)
+	if (target->GetDialog(GD_CHECK).IsEmpty()) {
+		return 0;
+	}
+	return CanSee(Sender, target, false, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+}
+
+// ---- deferred: no member named 'GetGameControl' in 'ie::Interface'
+int GameScript::IsGabber(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr || scr->Type != ST_ACTOR) {
+		return 0;
+	}
+	if (core->GetGameControl()->dialoghandler->IsSpeaker(scr))
+		return 1;
+	return 0;
+}
+
+// ---- deferred: unknown type name 'AmbientMgr'
+//returns true if the trap or infopoint is active
+//returns true if the actor is active
+//returns true if the sound source is active
+//returns true if container is active
+int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		const AmbientMgr& ambientmgr = core->GetAmbientManager();
+		if (ambientmgr.IsActive(parameters->objectParameter->objectName)) {
+			return 1;
+		}
+		return 0;
+	}
+
+	switch (scr->Type) {
+		case ST_ACTOR:
+			if (static_cast<const Actor*>(scr)->Schedule(core->GetGame()->GameTime, true)) return 1;
+			return 0;
+		case ST_CONTAINER:
+			if (static_cast<const Container*>(scr)->Flags & CONT_DISABLED) return 0;
+			return 1;
+
+		case ST_PROXIMITY:
+		case ST_TRIGGER:
+		case ST_TRAVEL:
+			if (static_cast<const InfoPoint*>(scr)->Flags & (TRAP_DEACTIVATED | INFO_DOOR)) {
+				return 0;
+			}
+			return 1;
+		default:
+			return 0;
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'GetPolygon2DA'
+int GameScript::OnIsland(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+	const Gem_Polygon* p = GetPolygon2DA(parameters->int0Parameter);
+	if (!p) {
+		return 0;
+	}
+	return p->PointIn(scr->Pos);
+}
+
+// ---- deferred: no matching function for call to 'CheckVariable'
+int GameScript::RealGlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1) {
+		ieDword value2 = core->GetGame()->RealTime;
+		if (value1 == value2) return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no matching function for call to 'CheckVariable'
+int GameScript::RealGlobalTimerExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 && value1 < core->GetGame()->RealTime) return 1;
+	return 0;
+}
+
+// ---- deferred: no matching function for call to 'CheckVariable'
+int GameScript::RealGlobalTimerNotExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 && value1 > core->GetGame()->RealTime) return 1;
+	return 0;
+}
+
+// ---- deferred: no matching function for call to 'CheckVariable'
+int GameScript::GlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 == core->GetGame()->GameTime) return 1;
+	return 0;
+}
+
+// ---- deferred: no matching function for call to 'CheckVariable'
+int GameScript::GlobalTimerExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && (core->HasFeature(GFFlags::ZERO_TIMER_IS_VALID) || value1)) {
+		if (value1 < core->GetGame()->GameTime) return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no matching function for call to 'CheckVariable'
+//globaltimernotexpired returns false if the timer doesn't exist or is zero
+int GameScript::GlobalTimerNotExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 && value1 > core->GetGame()->GameTime) return 1;
+	return 0;
+}
+
+// ---- deferred: no matching function for call to 'VariableExists'
+//globaltimerstarted returns false if the timer doesn't exist
+int GameScript::GlobalTimerStarted(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = VariableExists(Sender, parameters->string0Parameter, parameters->string1Parameter);
+	if (valid) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'CountSummons' in 'ie::Map'
+int GameScript::SummoningLimit(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) return 0;
+
+	int sl = map->CountSummons(GA_NO_DEAD, SEX_SUMMON);
+	if (sl == parameters->int0Parameter) return 1;
+	return 0;
+}
+
+// ---- deferred: no member named 'CountSummons' in 'ie::Map'
+int GameScript::SummoningLimitGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) return 0;
+
+	int sl = map->CountSummons(GA_NO_DEAD, SEX_SUMMON);
+	if (sl > parameters->int0Parameter) return 1;
+	return 0;
+}
+
+// ---- deferred: no member named 'CountSummons' in 'ie::Map'
+int GameScript::SummoningLimitLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) return 0;
+
+	int sl = map->CountSummons(GA_NO_DEAD, SEX_SUMMON);
+	if (sl < parameters->int0Parameter) return 1;
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::NumItemsParty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int cnt = 0;
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		cnt += actor->inventory.CountItems(parameters->resref0Parameter, true, true);
+	}
+	return cnt == parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::NumItemsPartyGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int cnt = 0;
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		cnt += actor->inventory.CountItems(parameters->resref0Parameter, true, true);
+	}
+	return cnt > parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::NumItemsPartyLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int cnt = 0;
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		cnt += actor->inventory.CountItems(parameters->resref0Parameter, true, true);
+	}
+	return cnt < parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::TotalItemCnt(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true); //shall we count heaps or not?
+	return cnt == parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::TotalItemCntExclude(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true) - actor->inventory.CountItems(parameters->resref0Parameter, true); //shall we count heaps or not?
+	return cnt == parameters->int0Parameter;
+}
+
+// ---- deferred: use of undeclared identifier 'NumItemsCore'
+int GameScript::NumItems(Scriptable* Sender, const Trigger* parameters)
+{
+	int num = NumItemsCore(Sender, parameters);
+	return num == parameters->int0Parameter;
+}
+
+// ---- deferred: use of undeclared identifier 'NumItemsCore'
+int GameScript::NumItemsGT(Scriptable* Sender, const Trigger* parameters)
+{
+	int num = NumItemsCore(Sender, parameters);
+	return num > parameters->int0Parameter;
+}
+
+// ---- deferred: use of undeclared identifier 'NumItemsCore'
+int GameScript::NumItemsLT(Scriptable* Sender, const Trigger* parameters)
+{
+	int num = NumItemsCore(Sender, parameters);
+	return num < parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::TotalItemCntGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true); //shall we count heaps or not?
+	return cnt > parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::TotalItemCntExcludeGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true) - actor->inventory.CountItems(parameters->resref0Parameter, true); //shall we count heaps or not?
+	return cnt > parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::TotalItemCntLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true); //shall we count heaps or not?
+	return cnt < parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::TotalItemCntExcludeLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true) - actor->inventory.CountItems(parameters->resref0Parameter, true); //shall we count heaps or not?
+	return cnt < parameters->int0Parameter;
+}
+
+// ---- deferred: unknown type name 'Container'; did you mean 'AreContainer'?
+//the int0 parameter is an addition, normally it is 0
+int GameScript::Contains(Scriptable* Sender, const Trigger* parameters)
+{
+	//actually this should be a container
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Container* cnt = Scriptable::As<Container>(tar);
+	if (!cnt) {
+		return 0;
+	}
+
+	if (HasItemCore(&cnt->inventory, parameters->resref0Parameter, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: use of undeclared identifier 'StoreHasItemCore'; did you mean 'StoreHasItem'?
+// gemrb extension
+int GameScript::StoreHasItem(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	return StoreHasItemCore(parameters->resref0Parameter, parameters->resref1Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'IE_INV_ITEM_DESTRUCTIBLE'
+//the int0 parameter is an addition, normally it is 0
+// also as a variant: HasItemType(object, flags, ignoreDestructible)
+// returns true if there's any matching item
+// HasItemType can't look into bags due to flags type, while HasItem does
+int GameScript::HasItem(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+
+	if (parameters->resref0Parameter.IsEmpty()) { // HasItemType
+		const Actor* actor = Scriptable::As<Actor>(scr);
+		if (!actor) {
+			return 0;
+		}
+		// it's using itemflag.ids like DestroyAllFragileEquipment, so the bits
+		// are IE_ITEM_* not IE_INV_ITEM_* that we need for StoreHasItemCore
+		ieDword flags = parameters->int0Parameter;
+		ieDword creFlags = parameters->int1Parameter ? static_cast<ieDword>(IE_INV_ITEM_DESTRUCTIBLE) : 0;
+		if (HasItemCore(&actor->inventory, "", creFlags, flags, 1)) {
+			return 1;
+		}
+		return 0;
+	}
+
+	const Inventory* inventory = nullptr;
+	switch (scr->Type) {
+		case ST_ACTOR:
+			inventory = &(static_cast<const Actor*>(scr))->inventory;
+			break;
+		case ST_CONTAINER:
+			inventory = &(static_cast<const Container*>(scr))->inventory;
+			break;
+		default:
+			break;
+	}
+	if (inventory && HasItemCore(inventory, parameters->resref0Parameter, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::ItemIsIdentified(Scriptable* Sender, const Trigger* parameters)
+{
+	// hardcode the Nothing filtering exception (needed for most iwd2 dialog uses)
+	bool nothing = parameters->objectParameter->objectFilters[0] == 255;
+	if (nothing) {
+		// reset the filter to 19 LastTalkedToBy
+		parameters->objectParameter->objectFilters[0] = 19;
+	}
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	if (HasItemCore(&actor->inventory, parameters->resref0Parameter, IE_INV_ITEM_IDENTIFIED)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::HasItemSlot(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	//this might require a conversion of the slots
+	if (actor->inventory.HasItemInSlot(parameters->resref0Parameter, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+// gemrb extension
+//HasItemTypeSlot(Object, SLOT, ItemType)
+//returns true if the item in SLOT is of ItemType
+int GameScript::HasItemTypeSlot(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+	const Inventory* inv = &actor->inventory;
+	if (parameters->int0Parameter >= inv->GetSlotCount()) {
+		return 0;
+	}
+	const CREItem* slot = inv->GetSlotItem(parameters->int0Parameter);
+	if (!slot) {
+		return 0;
+	}
+	const Item* itm = core->gamedata->GetItem(slot->ItemResRef);
+	if (!itm) {
+		return 0;
+	}
+	int itemtype = itm->ItemType;
+	core->gamedata->FreeItem(itm, slot->ItemResRef);
+	if (itemtype == parameters->int1Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::HasItemEquipped(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	int slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE);
+	int skip = 0;
+	while (slot != -1) {
+		// instead of looking for IE_INV_ITEM_EQUIPPED, which we set only on weapons,
+		// just inspect in which part of the inventory the slot is
+		// bg2/ddguard7.baf needs it (strohm mask) and the bg1re (Branwen) girdle of gender banter
+		// confirmed by RE: only checked the item is not in the magic slot or general inventory
+		if (!actor->inventory.InBackpack(slot) && slot != Inventory::GetMagicSlot()) {
+			return 1;
+		}
+		slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE, ++skip);
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+// this is only used for Lilarcor in the originals, where it matter that the weapon is actually being used
+// same as HasItemEquipped, but only the currently equipped weapon slot is checked alongside the rest
+int GameScript::HasItemEquippedReal(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	int slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE);
+	int skip = 0;
+	int firstWeaponSlot = Inventory::GetWeaponSlot();
+	while (slot != -1) {
+		if (slot >= firstWeaponSlot && slot <= firstWeaponSlot + 3) {
+			const CREItem* item = actor->inventory.GetSlotItem(slot);
+			if (item->Flags & IE_INV_ITEM_EQUIPPED) {
+				return 1;
+			}
+		} else if (!actor->inventory.InBackpack(slot) && slot != Inventory::GetMagicSlot()) {
+			return 1;
+		}
+		slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE, ++skip);
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::Acquired(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->inventory.HasItem(parameters->resref0Parameter, IE_INV_ITEM_ACQUIRED)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::PartyHasItem(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		if (!actor) continue;
+		if (HasItemCore(&actor->inventory, parameters->resref0Parameter, parameters->int0Parameter)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::PartyHasItemIdentified(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		if (HasItemCore(&actor->inventory, parameters->resref0Parameter, IE_INV_ITEM_IDENTIFIED)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::InventoryFull(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->inventory.FindCandidateSlot(SLOT_INVENTORY, 0) == -1) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'spellbook' in 'ie::Actor'
+int GameScript::HasInnateAbility(Scriptable* Sender, const Trigger* parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		return actor->spellbook.HaveSpell(parameters->resref0Parameter, 0);
+	}
+	return actor->spellbook.HaveSpell(parameters->int0Parameter, 0);
+}
+
+// ---- deferred: no member named 'spellbook' in 'ie::Actor'
+int GameScript::HaveSpell(Scriptable* Sender, const Trigger* parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		return actor->spellbook.HaveSpell(parameters->resref0Parameter, 0);
+	}
+
+	if (parameters->int0Parameter == 0 && Sender->objects.LastMarkedSpell == 0) {
+		return false;
+	}
+
+	int spellNum = parameters->int0Parameter;
+	if (!spellNum) spellNum = Sender->objects.LastMarkedSpell;
+	return actor->spellbook.HaveSpell(spellNum, 0);
+}
+
+// ---- deferred: no member named 'spellbook' in 'ie::Actor'
+int GameScript::HaveAnySpells(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	for (int type = 0; type < actor->spellbook.GetTypes(); type++) {
+		if (actor->spellbook.GetMemorizedSpellsCount(type, true)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'spellbook' in 'ie::Actor'
+int GameScript::HaveSpellParty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		while (i--) {
+			Actor* actor = game->GetPC(i, true);
+			if (actor->spellbook.HaveSpell(parameters->resref0Parameter, 0)) {
+				return 1;
+			}
+		}
+	} else {
+		while (i--) {
+			Actor* actor = game->GetPC(i, true);
+			if (actor->spellbook.HaveSpell(parameters->int0Parameter, 0)) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'spellbook' in 'ie::Actor'
+// gemrb extension
+int GameScript::KnowSpell(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		return actor->spellbook.KnowSpell(parameters->resref0Parameter);
+	}
+	return actor->spellbook.KnowSpell(parameters->int0Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'MAX_INTERACT'
+int GameScript::NumTimesInteracted(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	ieDword npcid = parameters->int0Parameter;
+	if (npcid >= MAX_INTERACT) return 0;
+	if (!actor->PCStats) return 0;
+	return actor->PCStats->Interact[npcid] == (ieDword) parameters->int1Parameter ? 1 : 0;
+}
+
+// ---- deferred: use of undeclared identifier 'MAX_INTERACT'
+int GameScript::NumTimesInteractedGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	ieDword npcid = parameters->int0Parameter;
+	if (npcid >= MAX_INTERACT) return 0;
+	if (!actor->PCStats) return 0;
+	return actor->PCStats->Interact[npcid] > (ieDword) parameters->int1Parameter ? 1 : 0;
+}
+
+// ---- deferred: use of undeclared identifier 'MAX_INTERACT'
+int GameScript::NumTimesInteractedLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	ieDword npcid = parameters->int0Parameter;
+	if (npcid >= MAX_INTERACT) return 0;
+	if (!actor->PCStats) return 0;
+	return actor->PCStats->Interact[npcid] < (ieDword) parameters->int1Parameter ? 1 : 0;
+}
+
+// ---- deferred: no matching function for call to 'WithinPersonalRange'
+int GameScript::PersonalSpaceDistance(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+
+	if (WithinPersonalRange(scr, Sender, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: unknown type name 'InfoPoint'
+int GameScript::Range(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+	if (Sender->GetCurrentArea() != scr->GetCurrentArea()) {
+		return 0;
+	}
+	SearchmapPoint senderPos;
+	// similar to GetPositionFromScriptable, but everything is handled differently
+	// actors are using MostLikelyPosition which should be fine here as well
+	// TrapLaunch would be incorrect for infopoints, doors and containers
+	// extract to GetMoveToPositionFromScriptable if more users pop up
+	switch (Sender->Type) {
+		case ST_ACTOR:
+			Sender->objects.LastMarked = scr->GetGlobalID();
+			senderPos = Scriptable::As<Actor>(Sender)->SMPos;
+			break;
+		case ST_PROXIMITY:
+		case ST_TRAVEL:
+		case ST_TRIGGER:
+			const InfoPoint* ip;
+			ip = Scriptable::As<InfoPoint>(Sender);
+			if (ip->GetUsePoint()) {
+				senderPos = SearchmapPoint(ip->UsePoint);
+			} else {
+				senderPos = SearchmapPoint(Sender->Pos);
+			}
+			break;
+		case ST_DOOR:
+			unsigned int distance;
+			senderPos = SearchmapPoint(*Scriptable::As<Door>(Sender)->GetClosestApproach(Sender, distance));
+			break;
+		case ST_CONTAINER:
+		default:
+			senderPos = SearchmapPoint(Sender->Pos);
+			break;
+	}
+	SearchmapPoint targetPos { scr->Pos };
+	int distance = SquaredDistance(senderPos, targetPos);
+	bool matched = DiffCore(distance, (parameters->int0Parameter + 1) * (parameters->int0Parameter + 1), static_cast<DiffMode>(parameters->int1Parameter));
+	if (matched) {
+		Sender->SetLastTrigger(trigger_range, scr->GetGlobalID());
+	}
+	return matched;
+}
+
+// ---- deferred: unknown type name 'Highlightable'
+int GameScript::IsOverMe(Scriptable* Sender, const Trigger* parameters)
+{
+	if (Sender->Type != ST_PROXIMITY) {
+		return 0;
+	}
+	const Highlightable* trap = (Highlightable*) Sender;
+
+	Targets* tgts = GetAllObjects(Sender->GetCurrentArea(), Sender, parameters, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+	ieDword ret = 0;
+	if (tgts) {
+		targetlist::iterator m;
+		const targettype* tt = tgts->GetFirstTarget(m, ST_ACTOR);
+		while (tt) {
+			const Actor* actor = (Actor*) tt->actor;
+			if (trap->IsOver(actor->Pos)) {
+				ret = actor->GetGlobalID();
+				break;
+			}
+			tt = tgts->GetNextTarget(m, ST_ACTOR);
+		}
+	}
+	delete tgts;
+
+	// manually set LastTrigger, since IsOverMe is not in svtriobj
+	if (ret != 0) {
+		Sender->objects.LastTrigger = ret;
+		ret = 1;
+	}
+	return ret;
+}
+
+// ---- deferred: assigning to 'bool' from incompatible type 'void'
+//this function is different in every engines, if you use a string0parameter
+//then it will be considered as a variable check
+//you can also use an object parameter (like in iwd)
+int GameScript::Dead(Scriptable* Sender, const Trigger* parameters)
+{
+	if (!parameters->variable0Parameter.IsEmpty()) {
+		ieDword value;
+		ieVariable Variable;
+		bool valid;
+
+		if (core->HasFeature(GFFlags::HAS_KAPUTZ)) {
+			valid = Variable.Format("{}_DEAD", parameters->string0Parameter);
+			value = CheckVariable(Sender, Variable, "KAPUTZ");
+		} else {
+			valid = Variable.Format(Interface::GetDeathVarFormat(), parameters->string0Parameter);
+			value = CheckVariable(Sender, Variable, "GLOBAL");
+		}
+		if (!valid) {
+			Log(LogLevel::Error, "GameScript", "Scriptname {} (sender: {}) is too long for generating death globals!", parameters->string0Parameter, Sender->GetScriptName());
+		}
+		if (value > 0) {
+			return 1;
+		}
+		return 0;
+	}
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(target);
+	if (!actor) {
+		return 1;
+	}
+
+	// actors not meeting AreaDifficulty get deleted before we have to worry about them
+	if (actor->GetStat(IE_STATE_ID) & STATE_DEAD) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetSkill' in 'ie::Actor'
+int GameScript::CheckSkill(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(target);
+	if (!actor) {
+		return 0;
+	}
+
+	int sk = actor->GetSkill(parameters->int1Parameter, true);
+	if (sk < 0) return 0;
+	if (sk == parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetSkill' in 'ie::Actor'
+int GameScript::CheckSkillGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int sk = actor->GetSkill(parameters->int1Parameter, true);
+	if (sk < 0) return 0;
+	if (sk > parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetSkill' in 'ie::Actor'
+int GameScript::CheckSkillLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int sk = actor->GetSkill(parameters->int1Parameter, true);
+	if (sk < 0) return 0;
+	if (sk < parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'InvalidSpellTarget' in 'ie::Actor'
+int GameScript::IsSpellTargetValid(Scriptable* Sender, const Trigger* parameters)
+{
+	Actor* scr = Scriptable::As<Actor>(Sender);
+	if (!scr) {
+		return 0;
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	const Actor* actor = Scriptable::As<Actor>(tar);
+
+	int flags = parameters->int1Parameter;
+	if (!(flags & MSO_IGNORE_NULL) && !actor) {
+		return 0;
+	}
+	if (!(flags & MSO_IGNORE_INVALID) && actor && actor->InvalidSpellTarget()) {
+		return 0;
+	}
+	int splnum = parameters->int0Parameter;
+	if (!(flags & MSO_IGNORE_HAVE) && !scr->spellbook.HaveSpell(splnum, 0)) {
+		return 0;
+	}
+	int range;
+	if ((flags & MSO_IGNORE_RANGE) || !actor) {
+		range = 0;
+	} else {
+		range = Distance(scr, actor);
+	}
+	if (!(flags & MSO_IGNORE_INVALID) && actor && actor->InvalidSpellTarget(splnum, scr, range)) {
+		return 0;
+	}
+	return 1;
+}
+
+// ---- deferred: no member named 'spellStates' in 'ie::Actor'
+int GameScript::CheckSpellState(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (parameters->int0Parameter > 255) {
+		return 0;
+	}
+	unsigned int position = parameters->int0Parameter >> 5;
+	unsigned int bit = 1 << (parameters->int0Parameter & 31);
+	if (actor->spellStates[position] & bit) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: unknown type name 'Container'; did you mean 'AreContainer'?
+int GameScript::OpenState(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		if (InDebugMode(DebugMode::TRIGGERS)) {
+			Log(LogLevel::Error, "GameScript", "Couldn't find door/container: {}",
+			    parameters->objectParameter ? parameters->objectParameter->objectName : "<NULL>");
+			Log(LogLevel::Debug, "GameScript", "Sender: {}", Sender->GetScriptName());
+		}
+		return 0;
+	}
+	switch (tar->Type) {
+		case ST_DOOR:
+			{
+				const Door* door = static_cast<const Door*>(tar);
+				return !door->IsOpen() == !parameters->int0Parameter;
+			}
+		case ST_CONTAINER:
+			{
+				const Container* cont = static_cast<const Container*>(tar);
+				return !cont->IsLocked() == !parameters->int0Parameter;
+			}
+		default:; //to remove a warning
+	}
+	Log(LogLevel::Error, "GameScript", "OpenState: Not a door/container: {}", tar->GetScriptName());
+	return 0;
+}
+
+// ---- deferred: unknown type name 'Highlightable'
+int GameScript::IsLocked(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Log(LogLevel::Error, "GameScript", "Couldn't find door/container 2: {}",
+		    parameters->objectParameter ? parameters->objectParameter->objectName : "<NULL>");
+		Log(LogLevel::Debug, "GameScript", "Sender: {}", Sender->GetScriptName());
+		return 0;
+	}
+	const Highlightable* lockMount = Scriptable::As<Highlightable>(tar);
+	if (lockMount) {
+		return lockMount->IsLocked();
+	}
+	Log(LogLevel::Error, "GameScript", "IsLocked: Not a door/container: {}", tar->GetScriptName());
+	return 0;
+}
+
+// ---- deferred: no member named 'GetLevelInClass' in 'ie::Actor'
+// works intuitively only with single-classed characters — the way the originals use it
+// ees support classcat.ids
+int GameScript::ClassLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int0Parameter) == (unsigned) parameters->int1Parameter;
+}
+
+// ---- deferred: no member named 'GetLevelInClass' in 'ie::Actor'
+// iwd2 and pst have different order of parameters:
+// ClassLevelGT(Protagonist,MAGE,10)
+// LevelInClass(Myself,10,CLERIC)
+int GameScript::LevelInClass(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int1Parameter) == (unsigned) parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'GetLevelInClass' in 'ie::Actor'
+int GameScript::ClassLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int0Parameter) > (unsigned) parameters->int1Parameter;
+}
+
+// ---- deferred: no member named 'GetLevelInClass' in 'ie::Actor'
+int GameScript::LevelInClassGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int1Parameter) > (unsigned) parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'GetLevelInClass' in 'ie::Actor'
+int GameScript::ClassLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int0Parameter) < (unsigned) parameters->int1Parameter;
+}
+
+// ---- deferred: no member named 'GetLevelInClass' in 'ie::Actor'
+int GameScript::LevelInClassLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int1Parameter) < (unsigned) parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
+int GameScript::AreaCheck(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* area = Sender->GetCurrentArea();
+	if (!area) return 0;
+
+	if (area->GetScriptRef() == parameters->resref0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
+int GameScript::AreaCheckObject(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+
+	if (!tar) {
+		return 0;
+	}
+	const Map* map = tar->GetCurrentArea();
+	if (!map) {
+		return 0;
+	}
+	if (map->GetScriptRef() == parameters->string0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
+//lame iwd2 uses a numeric area identifier, this reduces its usability
+int GameScript::CurrentAreaIs(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+
+	if (!tar) {
+		return 0;
+	}
+	ResRef arearesref;
+	arearesref.Format("AR{:04d}", parameters->int0Parameter);
+	if (arearesref == tar->GetCurrentArea()->GetScriptRef()) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
+//lame bg2 uses a constant areaname prefix, this reduces its usability
+//but in the spirit of flexibility, gemrb extension allows arbitrary prefixes
+int GameScript::AreaStartsWith(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+
+	if (!tar) {
+		return 0;
+	}
+	ResRef arearesref;
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		arearesref = parameters->resref0Parameter;
+	} else {
+		arearesref = "ar30"; //InWatchersKeep
+	}
+	if (arearesref == tar->GetCurrentArea()->GetScriptRef()) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'AreaType' in 'ie::Map'
+int GameScript::AreaType(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	return (map->AreaType & parameters->int0Parameter) > 0;
+}
+
+// ---- deferred: no member named 'AreaType' in 'ie::Map'
+int GameScript::IsExtendedNight(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	if (map->AreaType & AT_EXTENDED_NIGHT) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'AreaFlags' in 'ie::Map'
+// gemrb extension
+int GameScript::AreaFlag(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	return (map->AreaFlags & parameters->int0Parameter) > 0;
+}
+
+// ---- deferred: no member named 'AreaFlags' in 'ie::Map'
+int GameScript::AreaRestDisabled(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	if (map->AreaFlags & 2) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'overHead' in 'ie::Scriptable'
+int GameScript::OwnsFloaterMessage(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	return tar->overHead.IsDisplaying();
+}
+
+// ---- deferred: no member named 'GetProficiency' in 'ie::Actor'
+// ees added bg2-style proficiency matching on top of what pst supported
+// and limited it to lower bits matching probably to account for dualclassing
+// we store all of them in the same range of stats
+int GameScript::Proficiency(Scriptable* Sender, const Trigger* parameters)
+{
+	ieByte idx = ieByte(parameters->int0Parameter);
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return (actor->GetProficiency(idx) & 7) == parameters->int1Parameter;
+}
+
+// ---- deferred: no member named 'GetProficiency' in 'ie::Actor'
+int GameScript::ProficiencyGT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieByte idx = ieByte(parameters->int0Parameter);
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return (actor->GetProficiency(idx) & 7) > parameters->int1Parameter;
+}
+
+// ---- deferred: no member named 'GetProficiency' in 'ie::Actor'
+int GameScript::ProficiencyLT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieByte idx = ieByte(parameters->int0Parameter);
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return (actor->GetProficiency(idx) & 7) < parameters->int1Parameter;
+}
+
+// ---- deferred: unknown type name 'GameControl'
+//we check if target is currently in dialog or not
+int GameScript::NullDialog(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	if (tar->Type != ST_ACTOR) {
+		return 0;
+	}
+	const GameControl* gc = core->GetGameControl();
+	if (!gc->dialoghandler->InDialog(tar)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetShortName' in 'ie::Actor'
+//This is checking on the character's name as it was typed in
+int GameScript::CharName(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetShortName() == StringFromTLK(parameters->string0Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'Schedule'
+//this trigger uses hours
+int GameScript::Time(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int hour = parameters->int0Parameter;
+	if (hour < 0 || hour > 23) return 0;
+
+	if (!hour) hour = 24;
+	return Schedule(1 << (hour - 1), core->GetGame()->GameTime);
+}
+
+// ---- deferred: use of undeclared identifier 'Schedule'
+//this trigger uses hours
+int GameScript::TimeGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	if (parameters->int0Parameter < 0 || parameters->int0Parameter > 22) return 0;
+
+	return Schedule((0xFFFFFFu << parameters->int0Parameter) & 0x7FFFFFu, core->GetGame()->GameTime);
+}
+
+// ---- deferred: use of undeclared identifier 'Schedule'
+//this trigger uses hours
+int GameScript::TimeLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	if (parameters->int0Parameter < 1 || parameters->int0Parameter > 23) return 0;
+
+	return Schedule((0xFFFFFFu >> (25 - parameters->int0Parameter)) | 1 << 23, core->GetGame()->GameTime);
+}
+
+// ---- deferred: unknown type name 'GameControl'
+int GameScript::InteractingWith(Scriptable* Sender, const Trigger* parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		return 0;
+	}
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	const GameControl* gc = core->GetGameControl();
+	if (!gc->dialoghandler->InDialog(Sender)) {
+		return 0;
+	}
+	if (!gc->dialoghandler->InDialog(tar)) {
+		return 0;
+	}
+	return 1;
+}
+
+// ---- deferred: no member named 'version' in 'ie::Game'
+int GameScript::NightmareModeOn(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	ieDword diff = 0;
+	const Game* game = core->GetGame();
+
+	if (game->version == GAMVersion::IWD) {
+		diff = core->GetDictionary().Get("Nightmare Mode", 0);
+	} else if (game->version == GAMVersion::IWD2) {
+		diff = game->HOFMode;
+	}
+
+	if (diff) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetDictionary' in 'ie::Interface'
+int GameScript::StoryModeOn(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	ieDword mode = core->GetDictionary().Get("Story Mode", 0);
+	if (mode) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'AreaDifficulty' in 'ie::Map'
+// the original was more complicated, but we simplify by doing more work in AREImporter
+int GameScript::CheckAreaDiffLevel(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Map* map = core->GetGame()->GetCurrentArea();
+	if (!map) return 0;
+	return map->AreaDifficulty == 1 << (parameters->int0Parameter - 1);
+}
+
+// ---- deferred: no member named 'GetDictionary' in 'ie::Interface'
+int GameScript::Difficulty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	ieDword diff = core->GetDictionary().Get("Difficulty Level", 0);
+	DiffMode mode = static_cast<DiffMode>(parameters->int1Parameter);
+	//hack for compatibility
+	if (!mode) {
+		mode = DiffMode::EQUALS;
+	}
+	return DiffCore(diff + 1, (ieDword) parameters->int0Parameter, mode);
+}
+
+// ---- deferred: no member named 'GetDictionary' in 'ie::Interface'
+int GameScript::DifficultyGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	ieDword diff = core->GetDictionary().Get("Difficulty Level", 0);
+
+	return diff + 1 > (ieDword) parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'GetDictionary' in 'ie::Interface'
+int GameScript::DifficultyLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	ieDword diff = core->GetDictionary().Get("Difficulty Level", 0);
+
+	return diff + 1 < (ieDword) parameters->int0Parameter;
+}
+
+// ---- deferred: static_cast from 'Scriptable *' to 'Map *', which are not related by inheritance, is not allowed
+// supposedly returns true only if the area is about to be unloaded because
+// no player characters were present in the last script round
+int GameScript::Vacant(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	if (Sender->Type != ST_AREA) {
+		return 0;
+	}
+	const Map* map = static_cast<Map*>(Sender);
+
+	int i = map->GetActorCount(true);
+	while (i--) {
+		const Actor* actor = map->GetActor(i, true);
+		bool usedExit = actor->GetInternalFlag() & IF_USEEXIT;
+		if (!usedExit && actor->IsInExtendedParty()) {
+			return 0;
+		}
+	}
+	return 1;
+}
+
+// ---- deferred: unknown type name 'ITMExtHeader'
+//this trigger always checks the right hand weapon?
+int GameScript::InWeaponRange(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+
+	unsigned int range = 0;
+	const ITMExtHeader* header = actor->GetWeapon(false);
+	if (header) {
+		range = actor->GetWeaponRange(false);
+	}
+	// checking also the left hand, in case they're dualwielding
+	header = actor->GetWeapon(true);
+	if (header) {
+		range = std::max(actor->GetWeaponRange(true), range);
+	}
+	if (WithinPersonalRange(actor, tar, range)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+//it is impossible to equip a bow without projectile (it will be fist)
+//So outofammo equals fist is equipped
+int GameScript::OutOfAmmo(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = Sender;
+	if (parameters->objectParameter) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	//if a bow is equipped, but out of ammo, the core system will swap to fist anyway
+	if (actor->inventory.GetEquippedSlot() == Inventory::GetFistSlot()) {
+		return 1;
+	}
+
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+// gemrb extension
+//returns true if a weapon is equipped and target is in range
+//if a bow is equipped without projectile, it is useless (but it will be a fist)!
+int GameScript::HaveUsableWeaponEquipped(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	//if a bow is equipped, but out of ammo, the core system will swap to fist anyway
+	if (actor->inventory.GetEquippedSlot() == Inventory::GetFistSlot()) {
+		return 0;
+	}
+
+	return 1;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+//if the equipped slot is not a fist, this is true
+int GameScript::HasWeaponEquipped(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->inventory.GetEquippedSlot() == Inventory::GetFistSlot()) {
+		return 0;
+	}
+	return 1;
+}
+
+// ---- deferred: no member named 'GetCurrentStore' in 'ie::Interface'
+int GameScript::PCInStore(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	if (core->GetCurrentStore()) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetGameControl' in 'ie::Interface'
+//this checks if the launch point is onscreen, a more elaborate check
+//would see if any piece of the Scriptable is onscreen, what is the original
+//behaviour?
+int GameScript::OnScreen(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	Region vp = core->GetGameControl()->Viewport();
+	if (vp.PointInside(Sender->Pos)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+// 0 - ability, 1 - number, 2 - mode
+int GameScript::ChargeCount(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int Slot = actor->inventory.FindItem(parameters->resref0Parameter, 0);
+	if (Slot < 0) {
+		return 0;
+	}
+	const CREItem* item = actor->inventory.GetSlotItem(Slot);
+	if (!item) { //bah
+		return 0;
+	}
+	if (parameters->int0Parameter > 2) {
+		return 0;
+	}
+	int charge = item->Usages[parameters->int0Parameter];
+	switch (static_cast<DiffMode>(parameters->int2Parameter)) {
+		case DiffMode::EQUALS:
+			if (charge == parameters->int1Parameter)
+				return 1;
+			break;
+		case DiffMode::LESS_THAN:
+			if (charge < parameters->int1Parameter)
+				return 1;
+			break;
+		case DiffMode::GREATER_THAN:
+			if (charge > parameters->int1Parameter)
+				return 1;
+			break;
+		default:
+			return 0;
+	}
+	return 0;
+}
+
+// ---- deferred: unknown type name 'AreaAnimation'
+// works only on animations?
+// Be careful when converting to GetScriptableFromObject, it won't return animations (those are not scriptable)
+int GameScript::Frame(Scriptable* Sender, const Trigger* parameters)
+{
+	//to avoid a crash
+	if (!parameters->objectParameter) {
+		return 0;
+	}
+	const AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->objectParameter->objectNameVar);
+	if (!anim) {
+		return 0;
+	}
+	int frame = anim->frame;
+	if ((frame >= parameters->int0Parameter) &&
+	    (frame <= parameters->int1Parameter)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'Modal' in 'ie::Actor'
+//Modalstate in IWD2 allows specifying an object
+int GameScript::ModalState(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr;
+
+	if (parameters->objectParameter) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	} else {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->Modal.State == (Modal) parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'Modal' in 'ie::Actor'
+int GameScript::IsCreatureHiddenInShadows(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->Modal.State == Modal::Stealth) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'WeatherBits' in 'ie::Game'
+// gemrb extension
+int GameScript::IsWeather(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
+	ieDword weather = game->WeatherBits & parameters->int0Parameter;
+	if (weather == (ieDword) parameters->int1Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetHour' in 'ie::Interface::TimeConstants'
+int GameScript::TimeOfDay(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int hour = core->Time.GetHour(core->GetGame()->GameTime);
+	enum {
+		TIMEOFDAY_DAY, /* 7-21 */
+		TIMEOFDAY_DUSK, /* 21-22 */
+		TIMEOFDAY_NIGHT, /* 22-6 */
+		TIMEOFDAY_MORNING, /* 6-7 */
+	};
+
+	if ((parameters->int0Parameter == TIMEOFDAY_DAY && hour >= 7 && hour < 21) || (parameters->int0Parameter == TIMEOFDAY_DUSK && hour == 21) || (parameters->int0Parameter == TIMEOFDAY_NIGHT && (hour >= 22 || hour < 6)) || (parameters->int0Parameter == TIMEOFDAY_MORNING && hour == 6)) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'Roll' in 'ie::Interface'
+static int Bones(ieDword value)
+{
+	return core->Roll((value & 0xf000) >> 12, (value & 0xff0) >> 8, value & 15);
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::IsWeaponRanged(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->inventory.GetEquipped() < 0) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: unknown type name 'AreaAnimation'
+//HoW applies sequence on area animations
+int GameScript::Sequence(Scriptable* Sender, const Trigger* parameters)
+{
+	//to avoid a crash, check if object is NULL
+	if (parameters->objectParameter) {
+		const AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->objectParameter->objectNameVar);
+		if (anim) {
+			//this is the cycle count for the area animation
+			//very much like stance for avatar anims
+			if (anim->sequence == parameters->int0Parameter) {
+				return 1;
+			}
+			return 0;
+		}
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->GetStance() == parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'AnyPCInCombat' in 'ie::Game'
+// gemrb extension
+int GameScript::ActuallyInCombat(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	const Game* game = core->GetGame();
+	if (game->AnyPCInCombat()) return 1;
+	return 0;
+}
+
+// ---- deferred: no member named 'GetLoadedMapCount' in 'ie::Game'
+int GameScript::AnyPCSeesEnemy(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	const Game* game = core->GetGame();
+	unsigned int i = (unsigned int) game->GetLoadedMapCount();
+	while (i--) {
+		const Map* map = game->GetMap(i);
+		if (map->AnyPCSeesEnemy()) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+// ---- deferred: unknown type name 'Item'
+int GameScript::Unusable(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	const Item* item = core->gamedata->GetItem(parameters->resref0Parameter);
+	if (!item) {
+		return 0;
+	}
+	int ret;
+	if (actor->Unusable(item) == HCStrings::count) {
+		ret = 0;
+	} else {
+		ret = 1;
+	}
+	core->gamedata->FreeItem(item, parameters->resref0Parameter, true);
+	return ret;
+}
+
+// ---- deferred: use of undeclared identifier 'IMM_GUARDIAN'
+//returns true if the immunity flag is set
+//(attacker has to make a successful spell save to hit the target)
+int GameScript::IsInGuardianMantle(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->GetStat(IE_IMMUNITY) & IMM_GUARDIAN) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetGameControl' in 'ie::Interface'
+// gemrb extension
+int GameScript::SystemVariable_Trigger(Scriptable* Sender, const Trigger* parameters)
+{
+	ieDword value;
+
+	switch (parameters->int0Parameter) {
+		case SYSV_SCREENFLAGS:
+			value = core->GetGameControl()->GetScreenFlags().to_ulong();
+			break;
+		case SYSV_CONTROLSTATUS:
+			value = core->GetGame()->ControlStatus;
+			break;
+		case SYSV_REPUTATION:
+			value = core->GetGame()->Reputation;
+			break;
+		case SYSV_PARTYGOLD:
+			value = core->GetGame()->PartyGold;
+			break;
+		default:
+			return 0;
+	}
+
+	SetVariable(Sender, parameters->string0Parameter, value);
+	return 1;
+}
+
+// ---- deferred: no member named 'GetCalendar' in 'ie::Interface'
+// gemrb extension
+int GameScript::CalendarDay(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int day = core->GetCalendar()->GetCalendarDay(core->GetGame()->GameTime / core->Time.day_size);
+	if (day == parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetCalendar' in 'ie::Interface'
+// gemrb extension
+int GameScript::CalendarDayGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int day = core->GetCalendar()->GetCalendarDay(core->GetGame()->GameTime / core->Time.day_size);
+	if (day > parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetCalendar' in 'ie::Interface'
+// gemrb extension
+int GameScript::CalendarDayLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int day = core->GetCalendar()->GetCalendarDay(core->GetGame()->GameTime / core->Time.day_size);
+	if (day < parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'LastArea' in 'ie::Actor'
+// gemrb extension
+//This is used for pst portals
+//usage: UsedExit(Protagonist, "sigil")
+//where sigil.2da contains all the exits that should trigger the teleport
+int GameScript::UsedExit(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->GetInternalFlag() & IF_USEEXIT) {
+		return 0;
+	}
+
+	if (actor->LastArea.IsEmpty()) {
+		return 0;
+	}
+
+	auto tm = core->gamedata->LoadTable(parameters->resref0Parameter);
+	if (!tm) {
+		return 0;
+	}
+
+	TableMgr::index_t count = tm->GetRowCount();
+	for (TableMgr::index_t i = 0; i < count; ++i) {
+		const ResRef area = tm->QueryField(i, 0);
+		if (actor->LastArea != area) {
+			continue;
+		}
+		const ieVariable exit = tm->QueryField(i, 1);
+		if (actor->UsedExit != exit) {
+			continue;
+		}
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: use of undeclared identifier 'EventMgr'
+int GameScript::IsTouchGUI(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	return EventMgr::TouchInputEnabled;
+}
+
+// ---- deferred: unknown type name 'EffectRef'
+static EffectRef fx_level_bounce_ref = { "Bounce:SpellLevel", -1 };
+
+// ---- deferred: unknown type name 'EffectRef'
+static EffectRef fx_level_bounce_dec_ref = { "Bounce:SpellLevelDec", -1 };
+
+// ---- deferred: no member named 'fxqueue' in 'ie::Actor'
+int GameScript::BouncingSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->fxqueue.HasEffectWithPower(fx_level_bounce_ref, parameters->int0Parameter) ||
+		actor->fxqueue.HasEffectWithPower(fx_level_bounce_dec_ref, parameters->int0Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'NumBouncingSpellLevelCore'
+int GameScript::NumBouncingSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumBouncingSpellLevelCore(Sender, parameters);
+	return bounceCount == static_cast<unsigned>(parameters->int1Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'NumBouncingSpellLevelCore'
+int GameScript::NumBouncingSpellLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumBouncingSpellLevelCore(Sender, parameters);
+	return bounceCount > static_cast<unsigned>(parameters->int1Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'NumBouncingSpellLevelCore'
+int GameScript::NumBouncingSpellLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumBouncingSpellLevelCore(Sender, parameters);
+	return bounceCount < static_cast<unsigned>(parameters->int1Parameter);
+}
+
+// ---- deferred: unknown type name 'EffectRef'
+static EffectRef fx_level_immunity_ref = { "Protection:Spelllevel", -1 };
+
+// ---- deferred: unknown type name 'EffectRef'
+static EffectRef fx_level_immunity_dec_ref = { "Protection:SpellLevelDec", -1 };
+
+// ---- deferred: no member named 'fxqueue' in 'ie::Actor'
+// was added to EEs
+int GameScript::ImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->fxqueue.HasEffectWithPower(fx_level_immunity_ref, parameters->int0Parameter) ||
+		actor->fxqueue.HasEffectWithPower(fx_level_immunity_dec_ref, parameters->int0Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'NumImmuneToSpellLevelCore'
+int GameScript::NumImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumImmuneToSpellLevelCore(Sender, parameters);
+	return bounceCount == static_cast<unsigned>(parameters->int1Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'NumImmuneToSpellLevelCore'
+int GameScript::NumImmuneToSpellLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumImmuneToSpellLevelCore(Sender, parameters);
+	return bounceCount > static_cast<unsigned>(parameters->int1Parameter);
+}
+
+// ---- deferred: use of undeclared identifier 'NumImmuneToSpellLevelCore'
+int GameScript::NumImmuneToSpellLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumImmuneToSpellLevelCore(Sender, parameters);
+	return bounceCount < static_cast<unsigned>(parameters->int1Parameter);
+}
+
+// ---- deferred: no member named 'GetTimestopOwner' in 'ie::Game'
+// Returns true if the the target sprite specified by Object is the caster of time stop
+int GameScript::TimeStopObject(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar || tar->Type != ST_ACTOR) {
+		return 0;
+	}
+
+	return tar == core->GetGame()->GetTimestopOwner();
+}
+
+// ---- deferred: unknown type name 'EffectRef'
+// Compares the number of spell traps remaining on the target creature specified
+// by Object at the power Level to Amount.
+static EffectRef fx_spelltrap = { "SpellTrap", -1 };
+
+// ---- deferred: unknown type name 'Effect'
+int GameScript::NumTrappingSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int bounceCount = 0;
+	const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_spelltrap, parameters->int0Parameter);
+	if (fx) {
+		bounceCount = fx->Parameter1;
+	}
+
+	return bounceCount == parameters->int1Parameter;
+}
+
+// ---- deferred: unknown type name 'Effect'
+int GameScript::NumTrappingSpellLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int bounceCount = 0;
+	const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_spelltrap, parameters->int0Parameter);
+	if (fx) {
+		bounceCount = fx->Parameter1;
+	}
+
+	return bounceCount > parameters->int1Parameter;
+}
+
+// ---- deferred: unknown type name 'Effect'
+int GameScript::NumTrappingSpellLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int bounceCount = 0;
+	const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_spelltrap, parameters->int0Parameter);
+	if (fx) {
+		bounceCount = fx->Parameter1;
+	}
+
+	return bounceCount < parameters->int1Parameter;
+}
+
+// ---- deferred: no member named 'WasClass' in 'ie::Actor'
+// Returns true if the target creature specified by Object is dual-classed and
+// the original class matches Class.
+// was added to EEs
+int GameScript::OriginalClass(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	// we need to look up the bit mapping again
+	return actor->WasClass(parameters->int0Parameter);
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::CurrentAmmo(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int eqslot = actor->inventory.GetEquippedSlot();
+	int effect = core->QuerySlotEffects(eqslot);
+	if (effect != SLOT_EFFECT_MISSILE) {
+		return 0;
+	}
+
+	int ammoslot = core->FindSlot(eqslot);
+	if (ammoslot == -1) {
+		return 0;
+	}
+
+	return actor->inventory.HasItemInSlot(parameters->resref0Parameter, ammoslot);
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+// does the object have an item of the specified type (itemcat.ids)? Is it equipped as well?
+int GameScript::HasItemCategory(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) return 0;
+	if (!actor->inventory.HasItemType(parameters->int0Parameter)) return 0;
+
+	int i = actor->inventory.GetSlotCount();
+	while (i--) {
+		const CREItem* itemSlot = actor->inventory.GetSlotItem(i);
+		if (!itemSlot) continue;
+
+		// different equipped status?
+		if (int(itemSlot->Flags & IE_INV_ITEM_EQUIPPED) != parameters->int1Parameter) continue;
+
+		const Item* item = core->gamedata->GetItem(itemSlot->ItemResRef);
+		if (!item) continue;
+
+		// different category?
+		if (item->ItemType != parameters->int0Parameter) {
+			core->gamedata->FreeItem(item, itemSlot->ItemResRef);
+			continue;
+		}
+
+		core->gamedata->FreeItem(item, itemSlot->ItemResRef);
+		return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'GetResourceStream' in 'ie::GameData'
+int GameScript::INI(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	std::string search = std::format("SetPrivateProfileString('Script','{}','{}')", parameters->string0Parameter, parameters->int0Parameter);
+	std::string strBuf;
+	static DataStream* str = core->gamedata->GetResourceStream("baldur", IE_LUA_CLASS_ID);
+	if (!str) str = core->gamedata->GetResourceStream("engine", IE_LUA_CLASS_ID); // linux
+	if (!str) return 0;
+
+	str->Rewind();
+	while (str->ReadLine(strBuf) != DataStream::Error) {
+		if (strBuf.length() < 40) continue;
+		if (strBuf.find(search) != std::string::npos) return 1;
+	}
+	return 0;
+}
+
+// ---- deferred: no member named 'PCStats' in 'ie::Actor'
+int GameScript::NumKilledByParty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Actor* actor = core->GetGame()->GetPC(0, false);
+	if (!actor) return 0;
+
+	return int(actor->PCStats->KillsTotalCount) == parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'PCStats' in 'ie::Actor'
+int GameScript::NumKilledByPartyGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Actor* actor = core->GetGame()->GetPC(0, false);
+	if (!actor) return 0;
+
+	return int(actor->PCStats->KillsTotalCount) > parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'PCStats' in 'ie::Actor'
+int GameScript::NumKilledByPartyLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Actor* actor = core->GetGame()->GetPC(0, false);
+	if (!actor) return 0;
+
+	return int(actor->PCStats->KillsTotalCount) < parameters->int0Parameter;
+}
+
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
+int GameScript::CanEquipRanged(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) return 0;
+
+	// check all weapon slots to see if any ranged weapon can be switched to
+	// we need to check for presence of ammo as well
+	int damage = -1;
+	ieDword bestSlot;
+	return actor->inventory.CanEquipRanged(damage, bestSlot);
+}
+
+// ---- deferred: unknown type name 'WorldMap'
+// true only if a random encounter to the specified area has been initialized by
+// a preceding call of ForceRandomEncounter() or ForceRandomEncounterEntry()
+// we cheat a bit, assuming it's always a new area
+int GameScript::IsForcedRandomEncounterActive(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	WorldMap* worldMap = core->GetWorldMap();
+	return worldMap->GetArea(parameters->resref0Parameter) != nullptr;
+}
+
+// ---- deferred: use of undeclared identifier 'ACT_BARDSONG'
+// is the specified button disabled? Values are from button.ids and match ACT_STEALTH ...
+// except ACT_QSLOT4 is their BATTLE_SONG and
+// ACT_DEFEND is SCREEN_INVENTORY, whatever that's supposed to mean
+int GameScript::ButtonDisabled(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) return 0;
+	if (parameters->int0Parameter == 10) {
+		return actor->GetStat(IE_DISABLEDBUTTON) & (1 << ACT_BARDSONG);
+	} else if (parameters->int0Parameter == 14) {
+		return 0;
+	} else {
+		return actor->GetStat(IE_DISABLEDBUTTON) & (1 << parameters->int0Parameter);
+	}
+}
+
+// ---- deferred: no member named 'GetAllActors' in 'ie::Map'
+int GameScript::AreaCheckAllegiance(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* area = Sender->GetCurrentArea();
+	if (!area) return 0;
+
+	const std::vector<Actor*>& actors = area->GetAllActors();
+	for (const auto& actor : actors) {
+		if (int(actor->GetStat(IE_EA)) == parameters->int0Parameter) return 1;
+	}
+
+	return 0;
+}
+
+// ---- deferred: no matching function for call to 'CheckVariable'
+int GameScript::Switch(Scriptable* Sender, const Trigger* parameters)
+{
+	ieDword value = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter);
+	Sender->weightsAsCases = static_cast<unsigned char>(value);
+	return 0;
+}
+
+// ---- deferred: unknown type name 'Highlightable'
+// unused, but perhaps wrong; for us Sender and target will always match
+// target could be the trap triggerer, but then we need to change what we emit
+int GameScript::Reset(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Highlightable* trap = Scriptable::As<Highlightable>(target);
+	if (!trap) return 0;
+
+	return Sender->MatchTrigger(trigger_reset, trap->GetGlobalID());
+}
+
+// ---- deferred: use of undeclared identifier 'Bones'
+//this is a PST action, it's using delta.ids, not diffmode.ids
+int GameScript::RandomStatCheck(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	ieDword stat = actor->GetStat(parameters->int0Parameter);
+	ieDword value = Bones(parameters->int2Parameter);
+	switch (parameters->int1Parameter) {
+		case DM_SET:
+			if (stat == value)
+				return 1;
+			break;
+		case DM_LOWER:
+			if (stat < value)
+				return 1;
+			break;
+		case DM_RAISE:
+			if (stat > value)
+				return 1;
+			break;
+		default:
+			Log(LogLevel::Error, "GameScript", "RandomStatCheck: unknown int parameter 1 passed: {}, ignoring!", parameters->int1Parameter);
+			break;
+	}
+	return 0;
+}
+

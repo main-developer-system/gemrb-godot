@@ -183,8 +183,10 @@ bool IdsTable::Open(DataStream& str)
 	return true;
 }
 
-int IdsTable::GetValue(const std::string& symbol) const
+int IdsTable::GetValue(const std::string& symbolIn) const
 {
+	// GemRB callers pass fixed buffers padded with NULs; the symbol ends at the first
+	const std::string symbol(symbolIn.c_str());
 	for (const auto& p : pairs) {
 		if (EqualsNoCase(p.second, symbol)) return p.first;
 	}
@@ -209,10 +211,10 @@ int IdsTable::GetValueIndex(size_t index) const
 	return index < pairs.size() ? pairs[index].first : 0;
 }
 
-int IdsTable::FindString(const std::string& prefix) const
+int IdsTable::FindString(std::string_view prefix) const
 {
 	for (int i = int(pairs.size()); i--;) {
-		if (strncasecmp(pairs[i].second.c_str(), prefix.c_str(), prefix.size()) == 0) return i;
+		if (strncasecmp(pairs[i].second.c_str(), std::string(prefix).c_str(), prefix.size()) == 0) return i;
 	}
 	return -1;
 }

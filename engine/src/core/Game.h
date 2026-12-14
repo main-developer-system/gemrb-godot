@@ -3,6 +3,7 @@
 // Grows into the full Game (party, maps, journal, saving) in stage 9 and 11.
 #pragma once
 
+#include "ResRef.h"
 #include "Variables.h"
 
 #include <vector>
@@ -27,6 +28,17 @@ public:
 	bool StateOverrideFlag = false;
 	ieDword StateOverrideTime = 0;
 	ieVarsMap locals; // GLOBAL variables
+	ieVarsMap kaputz; // PST's KAPUTZ variables
+	ieDword PartyGold = 0;  // read from the saved game in stage 11
+	ieDword Reputation = 0; // x10, as GemRB keeps it
+	ieDword timestopEnd = 0;
+	int MapIndex = -1; // the area the party is in
+
+	// Game::GetCurrentArea, RemainingTimestop, IsTimestopActive, GetTotalPartyLevel
+	Map* GetCurrentArea() const { return GetMap(MapIndex); }
+	int RemainingTimestop() const { int remaining = int(timestopEnd - GameTime); return remaining > 0 ? remaining : 0; }
+	bool IsTimestopActive() const { return timestopEnd > GameTime; }
+	int GetTotalPartyLevel(bool onlyAlive) const;
 
 	std::vector<Actor*> PCs;  // the party, in join order
 	std::vector<Actor*> NPCs; // global (non-party) actors the game keeps
@@ -43,6 +55,9 @@ public:
 	Actor* GetActorByGlobalID(ieDword globalID) const;
 	int InParty(const Actor* pc) const;
 	void AddMap(Map* map);
+	// Game::FindMap / GetMap: loaded areas by resref
+	int FindMap(const ResRef& resRef) const;
+	Map* GetMap(int index) const { return index >= 0 && size_t(index) < Maps.size() ? Maps[size_t(index)] : nullptr; }
 	void RemoveMap(Map* map);
 };
 

@@ -6,14 +6,6 @@
 
 namespace ie {
 
-int GameScript::ActionListEmpty(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ActionListEmpty");
-	return 0;
-}
-
 int GameScript::ActuallyInCombat(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -27,46 +19,6 @@ int GameScript::Acquired(Scriptable* Sender, const Trigger* parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Acquired");
-	return 0;
-}
-
-int GameScript::Alignment(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Alignment");
-	return 0;
-}
-
-int GameScript::Allegiance(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Allegiance");
-	return 0;
-}
-
-int GameScript::AnimationID(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AnimationID");
-	return 0;
-}
-
-int GameScript::AnimState(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AnimState");
-	return 0;
-}
-
-int GameScript::AnyPCOnMap(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AnyPCOnMap");
 	return 0;
 }
 
@@ -134,67 +86,6 @@ int GameScript::AreaType(Scriptable* Sender, const Trigger* parameter)
 	return 0;
 }
 
-int GameScript::Assign(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	ReportUnported("Assign");
-	return 0;
-}
-
-int GameScript::AtLocation(Scriptable* Sender, const Trigger* parameter)
-{
-	(void) Sender;
-	(void) parameter;
-	ReportUnported("AtLocation");
-	return 0;
-}
-
-int GameScript::AttackedBy(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AttackedBy");
-	return 0;
-}
-
-int GameScript::BecameVisible(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("BecameVisible");
-	return 0;
-}
-
-int GameScript::BeenInParty(Scriptable* Sender, const Trigger* /*parameters*/)
-{
-	(void) Sender;
-	ReportUnported("BeenInParty");
-	return 0;
-}
-
-int GameScript::BitCheck(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("BitCheck");
-	return 0;
-}
-
-int GameScript::BitCheckExact(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("BitCheckExact");
-	return 0;
-}
-
-int GameScript::BitGlobal_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("BitGlobal_Trigger");
-	return 0;
-}
-
 int GameScript::BouncingSpellLevel(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -243,26 +134,10 @@ int GameScript::CalendarDayLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::CalledByName(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CalledByName");
-	return 0;
-}
-
 int GameScript::CanEquipRanged(Scriptable* Sender, const Trigger* /*parameters*/)
 {
 	(void) Sender;
 	ReportUnported("CanEquipRanged");
-	return 0;
-}
-
-int GameScript::CanTurn(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CanTurn");
 	return 0;
 }
 
@@ -286,30 +161,6 @@ int GameScript::CheckAreaDiffLevel(Scriptable* /*Sender*/, const Trigger* parame
 {
 	(void) parameters;
 	ReportUnported("CheckAreaDiffLevel");
-	return 0;
-}
-
-int GameScript::CheckDoorFlags(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CheckDoorFlags");
-	return 0;
-}
-
-int GameScript::CheckPartyAverageLevel(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CheckPartyAverageLevel");
-	return 0;
-}
-
-int GameScript::CheckPartyLevel(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CheckPartyLevel");
 	return 0;
 }
 
@@ -345,46 +196,6 @@ int GameScript::CheckSpellState(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::CheckStat(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CheckStat");
-	return 0;
-}
-
-int GameScript::CheckStatGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CheckStatGT");
-	return 0;
-}
-
-int GameScript::CheckStatLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CheckStatLT");
-	return 0;
-}
-
-int GameScript::Class(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Class");
-	return 0;
-}
-
-int GameScript::ClassEx(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ClassEx");
-	return 0;
-}
-
 int GameScript::ClassLevel(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -409,59 +220,11 @@ int GameScript::ClassLevelLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Clicked(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Clicked");
-	return 0;
-}
-
-int GameScript::Closed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Closed");
-	return 0;
-}
-
-int GameScript::CombatCounter(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CombatCounter");
-	return 0;
-}
-
-int GameScript::CombatCounterGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CombatCounterGT");
-	return 0;
-}
-
-int GameScript::CombatCounterLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CombatCounterLT");
-	return 0;
-}
-
 int GameScript::Contains(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Contains");
-	return 0;
-}
-
-int GameScript::CreatureHidden(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CreatureHidden");
 	return 0;
 }
 
@@ -481,81 +244,11 @@ int GameScript::CurrentAreaIs(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::CutSceneBroken(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	ReportUnported("CutSceneBroken");
-	return 0;
-}
-
-int GameScript::DamageTaken(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DamageTaken");
-	return 0;
-}
-
-int GameScript::DamageTakenGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DamageTakenGT");
-	return 0;
-}
-
-int GameScript::DamageTakenLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DamageTakenLT");
-	return 0;
-}
-
 int GameScript::Dead(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Dead");
-	return 0;
-}
-
-int GameScript::Delay(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Delay");
-	return 0;
-}
-
-int GameScript::Detect(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Detect");
-	return 0;
-}
-
-int GameScript::Detected(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Detected");
-	return 0;
-}
-
-int GameScript::Die(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Die");
-	return 0;
-}
-
-int GameScript::Died(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Died");
 	return 0;
 }
 
@@ -583,264 +276,11 @@ int GameScript::DifficultyLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Disarmed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Disarmed");
-	return 0;
-}
-
-int GameScript::DisarmFailed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisarmFailed");
-	return 0;
-}
-
-int GameScript::E(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	(void) parameters;
-	ReportUnported("E");
-	return 0;
-}
-
-int GameScript::Entered(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Entered");
-	return 0;
-}
-
-int GameScript::EntirePartyOnMap(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("EntirePartyOnMap");
-	return 0;
-}
-
-int GameScript::Exists(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Exists");
-	return 0;
-}
-
-int GameScript::ExtendedStateCheck(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ExtendedStateCheck");
-	return 0;
-}
-
-int GameScript::ExtraProficiency(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ExtraProficiency");
-	return 0;
-}
-
-int GameScript::ExtraProficiencyGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ExtraProficiencyGT");
-	return 0;
-}
-
-int GameScript::ExtraProficiencyLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ExtraProficiencyLT");
-	return 0;
-}
-
-int GameScript::Eval(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	ReportUnported("Eval");
-	return 0;
-}
-
-int GameScript::Faction(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Faction");
-	return 0;
-}
-
-int GameScript::FallenPaladin(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("FallenPaladin");
-	return 0;
-}
-
-int GameScript::FallenRanger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("FallenRanger");
-	return 0;
-}
-
-int GameScript::False(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("False");
-	return 0;
-}
-
-int GameScript::ForceMarkedSpell_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ForceMarkedSpell_Trigger");
-	return 0;
-}
-
 int GameScript::Frame(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Frame");
-	return 0;
-}
-
-int GameScript::Gender(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Gender");
-	return 0;
-}
-
-int GameScript::General(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("General");
-	return 0;
-}
-
-int GameScript::G_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("G_Trigger");
-	return 0;
-}
-
-int GameScript::Global(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Global");
-	return 0;
-}
-
-int GameScript::GlobalAndGlobal_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalAndGlobal_Trigger");
-	return 0;
-}
-
-int GameScript::GlobalBAndGlobal_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalBAndGlobal_Trigger");
-	return 0;
-}
-
-int GameScript::GlobalBAndGlobalExact(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalBAndGlobalExact");
-	return 0;
-}
-
-int GameScript::GlobalBitGlobal_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalBitGlobal_Trigger");
-	return 0;
-}
-
-int GameScript::GlobalGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalGT");
-	return 0;
-}
-
-int GameScript::GlobalGTGlobal(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalGTGlobal");
-	return 0;
-}
-
-int GameScript::GlobalLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalLT");
-	return 0;
-}
-
-int GameScript::GlobalLTGlobal(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalLTGlobal");
-	return 0;
-}
-
-int GameScript::GlobalOrGlobal_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalOrGlobal_Trigger");
-	return 0;
-}
-
-int GameScript::GlobalsEqual(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalsEqual");
-	return 0;
-}
-
-int GameScript::GlobalsGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalsGT");
-	return 0;
-}
-
-int GameScript::GlobalsLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GlobalsLT");
 	return 0;
 }
 
@@ -876,29 +316,6 @@ int GameScript::GlobalTimerStarted(Scriptable* Sender, const Trigger* parameters
 	return 0;
 }
 
-int GameScript::GGT_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GGT_Trigger");
-	return 0;
-}
-
-int GameScript::GLT_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GLT_Trigger");
-	return 0;
-}
-
-int GameScript::GT(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	(void) parameters;
-	ReportUnported("GT");
-	return 0;
-}
-
 int GameScript::Happiness(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -920,52 +337,6 @@ int GameScript::HappinessLT(Scriptable* Sender, const Trigger* parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("HappinessLT");
-	return 0;
-}
-
-int GameScript::HarmlessClosed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HarmlessClosed");
-	return 0;
-}
-
-int GameScript::HarmlessEntered(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HarmlessEntered");
-	return 0;
-}
-
-int GameScript::HarmlessOpened(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HarmlessOpened");
-	return 0;
-}
-
-int GameScript::HasBounceEffects(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HasBounceEffects");
-	return 0;
-}
-
-int GameScript::HasDLC(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	ReportUnported("HasDLC");
-	return 0;
-}
-
-int GameScript::HasImmunityEffects(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HasImmunityEffects");
 	return 0;
 }
 
@@ -1073,118 +444,6 @@ int GameScript::HaveUsableWeaponEquipped(Scriptable* Sender, const Trigger* para
 	return 0;
 }
 
-int GameScript::Heard(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Heard");
-	return 0;
-}
-
-int GameScript::Help_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Help_Trigger");
-	return 0;
-}
-
-int GameScript::HelpEX(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HelpEX");
-	return 0;
-}
-
-int GameScript::HitBy(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HitBy");
-	return 0;
-}
-
-int GameScript::HotKey(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HotKey");
-	return 0;
-}
-
-int GameScript::HP(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HP");
-	return 0;
-}
-
-int GameScript::HPGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPGT");
-	return 0;
-}
-
-int GameScript::HPLost(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPLost");
-	return 0;
-}
-
-int GameScript::HPLostGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPLostGT");
-	return 0;
-}
-
-int GameScript::HPLostLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPLostLT");
-	return 0;
-}
-
-int GameScript::HPLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPLT");
-	return 0;
-}
-
-int GameScript::HPPercent(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPPercent");
-	return 0;
-}
-
-int GameScript::HPPercentGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPPercentGT");
-	return 0;
-}
-
-int GameScript::HPPercentLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HPPercentLT");
-	return 0;
-}
-
 int GameScript::ImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -1193,107 +452,11 @@ int GameScript::ImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters
 	return 0;
 }
 
-int GameScript::InActiveArea(Scriptable* Sender, const Trigger* parameter)
-{
-	(void) Sender;
-	(void) parameter;
-	ReportUnported("InActiveArea");
-	return 0;
-}
-
-int GameScript::InCutSceneMode(Scriptable* Sender, const Trigger* parameter)
-{
-	(void) Sender;
-	(void) parameter;
-	ReportUnported("InCutSceneMode");
-	return 0;
-}
-
-int GameScript::InLine(Scriptable* Sender, const Trigger* parameter)
-{
-	(void) Sender;
-	(void) parameter;
-	ReportUnported("InLine");
-	return 0;
-}
-
-int GameScript::InMyArea(Scriptable* Sender, const Trigger* parameter)
-{
-	(void) Sender;
-	(void) parameter;
-	ReportUnported("InMyArea");
-	return 0;
-}
-
-int GameScript::InMyGroup(Scriptable* Sender, const Trigger* parameter)
-{
-	(void) Sender;
-	(void) parameter;
-	ReportUnported("InMyGroup");
-	return 0;
-}
-
-int GameScript::InParty(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("InParty");
-	return 0;
-}
-
-int GameScript::InPartyAllowDead(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("InPartyAllowDead");
-	return 0;
-}
-
-int GameScript::InPartySlot(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("InPartySlot");
-	return 0;
-}
-
 int GameScript::InteractingWith(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("InteractingWith");
-	return 0;
-}
-
-int GameScript::Internal(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Internal");
-	return 0;
-}
-
-int GameScript::InternalGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("InternalGT");
-	return 0;
-}
-
-int GameScript::InternalLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("InternalLT");
-	return 0;
-}
-
-int GameScript::InTrap(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("InTrap");
 	return 0;
 }
 
@@ -1320,27 +483,11 @@ int GameScript::INI(Scriptable* /*Sender*/, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::IsAClown(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsAClown");
-	return 0;
-}
-
 int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("IsActive");
-	return 0;
-}
-
-int GameScript::IsCreatureAreaFlag(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsCreatureAreaFlag");
 	return 0;
 }
 
@@ -1368,22 +515,6 @@ int GameScript::IsExtendedNight(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::IsFacingObject(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsFacingObject");
-	return 0;
-}
-
-int GameScript::IsFacingSavedRotation(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsFacingSavedRotation");
-	return 0;
-}
-
 int GameScript::IsForcedRandomEncounterActive(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
 {
 	ReportUnported("IsForcedRandomEncounterActive");
@@ -1406,14 +537,6 @@ int GameScript::IsLocked(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::IsMarkedSpell(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsMarkedSpell");
-	return 0;
-}
-
 int GameScript::IsOverMe(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -1422,43 +545,11 @@ int GameScript::IsOverMe(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::IsPathCriticalObject(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsPathCriticalObject");
-	return 0;
-}
-
-int GameScript::IsPlayerNumber(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsPlayerNumber");
-	return 0;
-}
-
-int GameScript::IsRotation(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsRotation");
-	return 0;
-}
-
 int GameScript::IsSpellTargetValid(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("IsSpellTargetValid");
-	return 0;
-}
-
-int GameScript::IsTeamBitOn(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsTeamBitOn");
 	return 0;
 }
 
@@ -1500,83 +591,11 @@ int GameScript::ItemIsIdentified(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Joins(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Joins");
-	return 0;
-}
-
-int GameScript::Kit(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Kit");
-	return 0;
-}
-
-int GameScript::Killed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Killed");
-	return 0;
-}
-
 int GameScript::KnowSpell(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("KnowSpell");
-	return 0;
-}
-
-int GameScript::LastMarkedObject_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LastMarkedObject_Trigger");
-	return 0;
-}
-
-int GameScript::LastPersonTalkedTo(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LastPersonTalkedTo");
-	return 0;
-}
-
-int GameScript::Leaves(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Leaves");
-	return 0;
-}
-
-int GameScript::Level(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Level");
-	return 0;
-}
-
-int GameScript::LevelGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LevelGT");
-	return 0;
-}
-
-int GameScript::LevelLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LevelLT");
 	return 0;
 }
 
@@ -1604,130 +623,11 @@ int GameScript::LevelInClassLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::LevelParty(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LevelParty");
-	return 0;
-}
-
-int GameScript::LevelPartyGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LevelPartyGT");
-	return 0;
-}
-
-int GameScript::LevelPartyLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LevelPartyLT");
-	return 0;
-}
-
-int GameScript::LocalsEqual(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LocalsEqual");
-	return 0;
-}
-
-int GameScript::LocalsGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LocalsGT");
-	return 0;
-}
-
-int GameScript::LocalsLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LocalsLT");
-	return 0;
-}
-
-int GameScript::LOS(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LOS");
-	return 0;
-}
-
-int GameScript::LT(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	(void) parameters;
-	ReportUnported("LT");
-	return 0;
-}
-
 int GameScript::ModalState(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ModalState");
-	return 0;
-}
-
-int GameScript::Morale(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Morale");
-	return 0;
-}
-
-int GameScript::MoraleGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoraleGT");
-	return 0;
-}
-
-int GameScript::MoraleLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoraleLT");
-	return 0;
-}
-
-int GameScript::MovementRate(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MovementRate");
-	return 0;
-}
-
-int GameScript::MovementRateGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MovementRateGT");
-	return 0;
-}
-
-int GameScript::MovementRateLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MovementRateLT");
-	return 0;
-}
-
-int GameScript::NamelessBitTheDust(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NamelessBitTheDust");
 	return 0;
 }
 
@@ -1739,35 +639,11 @@ int GameScript::NearbyDialog(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::NearLocation(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NearLocation");
-	return 0;
-}
-
-int GameScript::NearSavedLocation(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NearSavedLocation");
-	return 0;
-}
-
 int GameScript::NightmareModeOn(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("NightmareModeOn");
-	return 0;
-}
-
-int GameScript::NotStateCheck(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NotStateCheck");
 	return 0;
 }
 
@@ -1800,102 +676,6 @@ int GameScript::NumBouncingSpellLevelLT(Scriptable* Sender, const Trigger* param
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("NumBouncingSpellLevelLT");
-	return 0;
-}
-
-int GameScript::NumCreatures(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreatures");
-	return 0;
-}
-
-int GameScript::NumCreaturesAtMyLevel(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreaturesAtMyLevel");
-	return 0;
-}
-
-int GameScript::NumCreaturesGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreaturesGT");
-	return 0;
-}
-
-int GameScript::NumCreaturesGTMyLevel(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreaturesGTMyLevel");
-	return 0;
-}
-
-int GameScript::NumCreaturesLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreaturesLT");
-	return 0;
-}
-
-int GameScript::NumCreaturesLTMyLevel(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreaturesLTMyLevel");
-	return 0;
-}
-
-int GameScript::NumCreatureVsParty(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreatureVsParty");
-	return 0;
-}
-
-int GameScript::NumCreatureVsPartyGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreatureVsPartyGT");
-	return 0;
-}
-
-int GameScript::NumCreatureVsPartyLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumCreatureVsPartyLT");
-	return 0;
-}
-
-int GameScript::NumDead(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumDead");
-	return 0;
-}
-
-int GameScript::NumDeadGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumDeadGT");
-	return 0;
-}
-
-int GameScript::NumDeadLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumDeadLT");
 	return 0;
 }
 
@@ -1971,30 +751,6 @@ int GameScript::NumItemsPartyLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::NumMirrorImages(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumMirrorImages");
-	return 0;
-}
-
-int GameScript::NumMirrorImagesGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumMirrorImagesGT");
-	return 0;
-}
-
-int GameScript::NumMirrorImagesLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumMirrorImagesLT");
-	return 0;
-}
-
 int GameScript::NumKilledByParty(Scriptable* /*Sender*/, const Trigger* parameters)
 {
 	(void) parameters;
@@ -2040,54 +796,6 @@ int GameScript::NumTimesInteractedLT(Scriptable* Sender, const Trigger* paramete
 	return 0;
 }
 
-int GameScript::NumTimesInteractedObject(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumTimesInteractedObject");
-	return 0;
-}
-
-int GameScript::NumTimesInteractedObjectGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumTimesInteractedObjectGT");
-	return 0;
-}
-
-int GameScript::NumTimesInteractedObjectLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumTimesInteractedObjectLT");
-	return 0;
-}
-
-int GameScript::NumTimesTalkedTo(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumTimesTalkedTo");
-	return 0;
-}
-
-int GameScript::NumTimesTalkedToGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumTimesTalkedToGT");
-	return 0;
-}
-
-int GameScript::NumTimesTalkedToLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NumTimesTalkedToLT");
-	return 0;
-}
-
 int GameScript::NumTrappingSpellLevel(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -2112,22 +820,6 @@ int GameScript::NumTrappingSpellLevelLT(Scriptable* Sender, const Trigger* param
 	return 0;
 }
 
-int GameScript::ObjectActionListEmpty(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ObjectActionListEmpty");
-	return 0;
-}
-
-int GameScript::OnCreation(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("OnCreation");
-	return 0;
-}
-
 int GameScript::OnIsland(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -2144,35 +836,11 @@ int GameScript::OnScreen(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Opened(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Opened");
-	return 0;
-}
-
-int GameScript::OpenFailed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("OpenFailed");
-	return 0;
-}
-
 int GameScript::OpenState(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("OpenState");
-	return 0;
-}
-
-int GameScript::Or(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Or");
 	return 0;
 }
 
@@ -2200,78 +868,6 @@ int GameScript::OwnsFloaterMessage(Scriptable* Sender, const Trigger* parameters
 	return 0;
 }
 
-int GameScript::PartyCountEQ(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyCountEQ");
-	return 0;
-}
-
-int GameScript::PartyCountGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyCountGT");
-	return 0;
-}
-
-int GameScript::PartyCountLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyCountLT");
-	return 0;
-}
-
-int GameScript::PartyCountAliveEQ(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyCountAliveEQ");
-	return 0;
-}
-
-int GameScript::PartyCountAliveGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyCountAliveGT");
-	return 0;
-}
-
-int GameScript::PartyCountAliveLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyCountAliveLT");
-	return 0;
-}
-
-int GameScript::PartyGold(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyGold");
-	return 0;
-}
-
-int GameScript::PartyGoldGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyGoldGT");
-	return 0;
-}
-
-int GameScript::PartyGoldLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyGoldLT");
-	return 0;
-}
-
 int GameScript::PartyHasItem(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -2288,30 +884,6 @@ int GameScript::PartyHasItemIdentified(Scriptable* Sender, const Trigger* parame
 	return 0;
 }
 
-int GameScript::PartyMemberDied(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyMemberDied");
-	return 0;
-}
-
-int GameScript::PartyRested(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyRested");
-	return 0;
-}
-
-int GameScript::PCCanSeePoint(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PCCanSeePoint");
-	return 0;
-}
-
 int GameScript::PCInStore(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -2325,22 +897,6 @@ int GameScript::PersonalSpaceDistance(Scriptable* Sender, const Trigger* paramet
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("PersonalSpaceDistance");
-	return 0;
-}
-
-int GameScript::PickLockFailed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PickLockFailed");
-	return 0;
-}
-
-int GameScript::PickpocketFailed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PickpocketFailed");
 	return 0;
 }
 
@@ -2365,38 +921,6 @@ int GameScript::ProficiencyLT(Scriptable* Sender, const Trigger* parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ProficiencyLT");
-	return 0;
-}
-
-int GameScript::Race(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Race");
-	return 0;
-}
-
-int GameScript::RandomNum(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RandomNum");
-	return 0;
-}
-
-int GameScript::RandomNumGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RandomNumGT");
-	return 0;
-}
-
-int GameScript::RandomNumLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RandomNumLT");
 	return 0;
 }
 
@@ -2464,38 +988,6 @@ int GameScript::RealGlobalTimerNotExpired(Scriptable* Sender, const Trigger* par
 	return 0;
 }
 
-int GameScript::ReceivedOrder(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ReceivedOrder");
-	return 0;
-}
-
-int GameScript::Reputation(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Reputation");
-	return 0;
-}
-
-int GameScript::ReputationGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ReputationGT");
-	return 0;
-}
-
-int GameScript::ReputationLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ReputationLT");
-	return 0;
-}
-
 int GameScript::Reset(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -2504,115 +996,11 @@ int GameScript::Reset(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::School(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("School");
-	return 0;
-}
-
-int GameScript::SecretDoorDetected(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SecretDoorDetected");
-	return 0;
-}
-
-int GameScript::See(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("See");
-	return 0;
-}
-
 int GameScript::Sequence(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Sequence");
-	return 0;
-}
-
-int GameScript::SetLastMarkedObject(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetLastMarkedObject");
-	return 0;
-}
-
-int GameScript::SetMarkedSpell_Trigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetMarkedSpell_Trigger");
-	return 0;
-}
-
-int GameScript::SetSpellTarget(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetSpellTarget");
-	return 0;
-}
-
-int GameScript::Specifics(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Specifics");
-	return 0;
-}
-
-int GameScript::SpellCast(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SpellCast");
-	return 0;
-}
-
-int GameScript::SpellCastInnate(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SpellCastInnate");
-	return 0;
-}
-
-int GameScript::SpellCastOnMe(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SpellCastOnMe");
-	return 0;
-}
-
-int GameScript::SpellCastPriest(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SpellCastPriest");
-	return 0;
-}
-
-int GameScript::StateCheck(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StateCheck");
-	return 0;
-}
-
-int GameScript::StealFailed(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StealFailed");
 	return 0;
 }
 
@@ -2628,30 +1016,6 @@ int GameScript::StoryModeOn(Scriptable* Sender, const Trigger* /*parameters*/)
 {
 	(void) Sender;
 	ReportUnported("StoryModeOn");
-	return 0;
-}
-
-int GameScript::StuffGlobalRandom(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StuffGlobalRandom");
-	return 0;
-}
-
-int GameScript::SubRace(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SubRace");
-	return 0;
-}
-
-int GameScript::Summoned(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Summoned");
 	return 0;
 }
 
@@ -2693,22 +1057,6 @@ int GameScript::SystemVariable_Trigger(Scriptable* Sender, const Trigger* parame
 	return 0;
 }
 
-int GameScript::TargetUnreachable(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TargetUnreachable");
-	return 0;
-}
-
-int GameScript::Team(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Team");
-	return 0;
-}
-
 int GameScript::Time(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -2741,56 +1089,11 @@ int GameScript::TimeOfDay(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::TimerActive(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TimerActive");
-	return 0;
-}
-
-int GameScript::TimerExpired(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TimerExpired");
-	return 0;
-}
-
-int GameScript::TimeStopCounter(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	(void) parameters;
-	ReportUnported("TimeStopCounter");
-	return 0;
-}
-
-int GameScript::TimeStopCounterGT(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	(void) parameters;
-	ReportUnported("TimeStopCounterGT");
-	return 0;
-}
-
-int GameScript::TimeStopCounterLT(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	(void) parameters;
-	ReportUnported("TimeStopCounterLT");
-	return 0;
-}
-
 int GameScript::TimeStopObject(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("TimeStopObject");
-	return 0;
-}
-
-int GameScript::TookDamage(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TookDamage");
 	return 0;
 }
 
@@ -2842,78 +1145,6 @@ int GameScript::TotalItemCntLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::TrapTriggered(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TrapTriggered");
-	return 0;
-}
-
-int GameScript::TriggerTrigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TriggerTrigger");
-	return 0;
-}
-
-int GameScript::TriggerSetGlobal(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TriggerSetGlobal");
-	return 0;
-}
-
-int GameScript::True(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("True");
-	return 0;
-}
-
-int GameScript::TurnedBy(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TurnedBy");
-	return 0;
-}
-
-int GameScript::Unlocked(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Unlocked");
-	return 0;
-}
-
-int GameScript::UnselectableVariable(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("UnselectableVariable");
-	return 0;
-}
-
-int GameScript::UnselectableVariableGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("UnselectableVariableGT");
-	return 0;
-}
-
-int GameScript::UnselectableVariableLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("UnselectableVariableLT");
-	return 0;
-}
-
 int GameScript::Unusable(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -2935,70 +1166,6 @@ int GameScript::Vacant(Scriptable* Sender, const Trigger* parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Vacant");
-	return 0;
-}
-
-int GameScript::WalkedToTrigger(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("WalkedToTrigger");
-	return 0;
-}
-
-int GameScript::WasInDialog(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("WasInDialog");
-	return 0;
-}
-
-int GameScript::WeaponCanDamage(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("WeaponCanDamage");
-	return 0;
-}
-
-int GameScript::WeaponEffectiveVs(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("WeaponEffectiveVs");
-	return 0;
-}
-
-int GameScript::Xor(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Xor");
-	return 0;
-}
-
-int GameScript::XP(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("XP");
-	return 0;
-}
-
-int GameScript::XPGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("XPGT");
-	return 0;
-}
-
-int GameScript::XPLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("XPLT");
 	return 0;
 }
 

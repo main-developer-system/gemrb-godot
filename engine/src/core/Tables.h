@@ -51,7 +51,7 @@ public:
 	const std::string& GetStringIndex(size_t index) const;
 	int GetValueIndex(size_t index) const;
 	size_t GetSize() const { return pairs.size(); }
-	int FindString(const std::string& prefix) const; // last index whose symbol starts with prefix
+	int FindString(std::string_view prefix) const; // last index whose symbol starts with prefix
 	int FindValue(int value) const;                  // last index with this value
 	int GetHighestValue() const;
 	void AddSymbol(const std::string& symbol, int value) { pairs.emplace_back(value, symbol); }

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Compile one ported GemRB source file and move every top-level definition that does
+not compile yet out of it, into src/core/script/deferred/<name>.txt with the first
+error it hit. Repeats until the file compiles. The script engine's stub generator then
+gives each moved script function a reporting stub, so what is left in the file is real
+GemRB code and what is missing is listed in one place, waiting for the classes it needs.
+
+usage: defer_unbuildable.py <build dir> <source file>"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+build, src = sys.argv[1], os.path.abspath(sys.argv[2])
+cmds = json.load(open(os.path.join(build, 'compile_commands.json')))
+entry = next(c for c in cmds if os.path.abspath(c['file']) == src)
+cmd = entry['command'].split()
+# syntax check only, every error
+args = [a for a in cmd if a not in ('-o',)]
+out_i = cmd.index('-o')
+args = cmd[:out_i] + cmd[out_i + 2:]
+args = [a for a in args if a != '-c'] + ['-fsyntax-only', '-ferror-limit=0']
+
+deferred_dir = os.path.join(os.path.dirname(src), 'deferred')
+os.makedirs(deferred_dir, exist_ok=True)
+deferred_path = os.path.join(deferred_dir, os.path.basename(src) + '.txt')
+
+
+def blocks(lines):
+    """top-level definitions as (start, end) line indexes, end inclusive"""
+    res = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        line = lines[i]
+        if not line or line[0] in ' \t#/}' or line.startswith('namespace') or line.startswith('using'):
+            i += 1
+            continue
+        # a one-line declaration or definition
+        if line.rstrip().endswith(';') and '{' not in line:
+            res.append((i, i))
+            i += 1
+            continue
+        j = i
+        depth = 0
+        seen = False
+        while j < n:
+            depth += lines[j].count('{') - lines[j].count('}')
+            seen = seen or '{' in lines[j]
+            if seen and depth <= 0:
+                break
+            j += 1
+        # take the comment block just above with it
+        s = i
+        while s > 0 and lines[s - 1].startswith('//'):
+            s -= 1
+        res.append((s, j))
+        i = j + 1
+    return res
+
+
+for round_ in range(40):
+    p = subprocess.run(args, cwd=entry['directory'], capture_output=True, text=True)
+    errs = []
+    outside = False
+    for m in re.finditer(r'^(.*?):(\d+):\d+: error: (.*)$', p.stderr, re.M):
+        if os.path.abspath(os.path.join(entry['directory'], m.group(1))) == src:
+            errs.append((int(m.group(2)) - 1, m.group(3)))
+        else:
+            outside = True  # an error in a header: fix that first, defer nothing
+    if outside:
+        print(p.stderr[:4000])
+        sys.exit('errors outside the file; fix those first')
+    if p.returncode == 0:
+        print(f'{os.path.basename(src)} compiles after {round_} rounds')
+        break
+    if not errs:
+        print(p.stderr[:4000])
+        sys.exit('errors outside the file; fix those first')
+    lines = open(src).read().split('\n')
+    bl = blocks(lines)
+    drop = {}
+    for ln, msg in errs:
+        for b in bl:
+            if b[0] <= ln <= b[1]:
+                drop.setdefault(b, msg)
+                break
+    if not drop:
+        print(p.stderr[:4000])
+        sys.exit('errors outside any definition')
+    with open(deferred_path, 'a') as f:
+        for (s, e), msg in sorted(drop.items()):
+            f.write(f'// ---- deferred: {msg}\n' + '\n'.join(lines[s:e + 1]) + '\n\n')
+    keep = []
+    dropset = set()
+    for (s, e) in drop:
+        dropset.update(range(s, e + 1))
+    keep = [l for i, l in enumerate(lines) if i not in dropset]
+    open(src, 'w').write('\n'.join(keep))
+    print(f'round {round_}: deferred {len(drop)} definitions')

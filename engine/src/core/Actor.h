@@ -33,6 +33,10 @@ public:
 	int GetTotalAC() const;
 	ieDword GetBase(unsigned int stat) const { return GetStat(stat); } // no effects yet: base == modified
 	bool IsSelected() const { return selected; }
+	ieDword TalkCount = 0; // Actor::TalkCount, times the party started a dialog with it
+	ieDword InteractCount = 0;
+	int LastDamageType = 0;
+	int LastDamage = 0;
 	bool selected = false; // Selectable::Selected (stage 8)
 	// Actor::GetActiveClass: the class, or for an inactive dual-class the old one
 	ieDword GetActiveClass() const;

@@ -13,6 +13,7 @@
 #include "../src/core/WedFile.h"
 #include "../src/core/ie_stats.h"
 #include "../src/core/script/Matching.h"
+#include "../src/core/script/GSUtils.h"
 #include "../src/core/script/ScriptEngine.h"
 
 #include <cstdio>
@@ -101,6 +102,33 @@ int main(int argc, char** argv)
 	Check(GetScriptableFromObject(&pc, Obj(255).get()) == nullptr, "invisible enemies are not seen");
 	pc.Modified[IE_SEEINVISIBLE] = 1;
 	Check(GetScriptableFromObject(&pc, Obj(255).get()) == &enemy, "unless the viewer sees invisible");
+
+	pc.Modified[IE_SEEINVISIBLE] = 0;
+	enemy.Modified[IE_STATE_ID] = 0;
+
+	// triggers, through the compiled form a BCS uses
+	std::printf("triggers\n");
+	map.areaName = "ar0602";
+	auto Tr = [&](const char* text, Scriptable* who) {
+		Holder<Trigger> t = GenerateTrigger(text);
+		return t && t->Evaluate(who) != 0;
+	};
+	Check(!Tr("Global(\"TESTVAR\",\"GLOBAL\",1)", &pc), "Global unset is 0");
+	SetVariable(&pc, "TESTVAR", 1, "GLOBAL");
+	Check(Tr("Global(\"TESTVAR\",\"GLOBAL\",1)", &pc), "Global after SetVariable");
+	Check(Tr("GlobalGT(\"TESTVAR\",\"GLOBAL\",0)", &pc), "GlobalGT");
+	SetVariable(&enemy, "SEEN", 3, "LOCALS");
+	Check(Tr("Global(\"SEEN\",\"LOCALS\",3)", &enemy) && !Tr("Global(\"SEEN\",\"LOCALS\",3)", &pc),
+	      "LOCALS belong to one creature");
+	SetVariable(&pc, "AREAVAR", 2, "MYAREA");
+	Check(Tr("Global(\"AREAVAR\",\"AR0602\",2)", &enemy), "MYAREA is the area's own scope");
+	Check(Tr("See([ENEMY])", &pc), "See([ENEMY])");
+	Check(!Tr("See(\"faraway\")", &pc), "See fails out of range");
+	Check(Tr("!See(\"faraway\")", &pc), "negated trigger");
+	Check(Tr("Allegiance(Myself,ENEMY)", &enemy), "Allegiance(Myself,ENEMY)");
+	Check(Tr("InParty(\"hero\")", &enemy) && !Tr("InParty(\"goblin\")", &pc), "InParty");
+	// Range waits for InfoPoint (region triggers); its check returns with them
+	Check(Tr("True()", &pc) && !Tr("False()", &pc), "True and False");
 
 	for (Actor* a : { &pc, &enemy, &neutral, &farEnemy }) map.RemoveActor(a);
 	core->GetGame()->PCs.clear();

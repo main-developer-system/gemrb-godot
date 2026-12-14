@@ -95,11 +95,36 @@ int Game::InParty(const Actor* pc) const
 void Game::AddMap(Map* map)
 {
 	if (std::find(Maps.begin(), Maps.end(), map) == Maps.end()) Maps.push_back(map);
+	// the viewer has one area at a time, and the party is in it
+	MapIndex = int(Maps.size()) - 1;
+}
+
+int Game::GetTotalPartyLevel(bool onlyAlive) const
+{
+	int amount = 0;
+
+	for (const auto& pc : PCs) {
+		if (onlyAlive && pc->GetStat(IE_STATE_ID) & STATE_DEAD) {
+			continue;
+		}
+		amount += pc->GetXPLevel(0);
+	}
+
+	return amount;
+}
+
+int Game::FindMap(const ResRef& resRef) const
+{
+	for (size_t i = 0; i < Maps.size(); ++i) {
+		if (Maps[i]->areaName == resRef) return int(i);
+	}
+	return -1;
 }
 
 void Game::RemoveMap(Map* map)
 {
 	std::erase(Maps, map);
+	MapIndex = Maps.empty() ? -1 : int(Maps.size()) - 1;
 }
 
 } // namespace ie

@@ -155,6 +155,21 @@ struct EnumArray : std::array<T, size_t(E::count)> {
 
 // ---- FixedSizeString (GemRB Strings/StringView + FixedSizeString) -------------
 // Case-preserving, compares case-insensitively, silently truncates to N chars.
+// GemRB StringView and DataStream strpos_t
+using StringView = std::string_view;
+using strpos_t = size_t;
+
+// GemRB StringToLower
+inline void StringToLower(std::string& s)
+{
+	for (char& ch : s) ch = char(std::tolower((unsigned char) ch));
+}
+
+// a format string known only at run time; see FixedString::Format
+struct RuntimeFormat {
+	const char* f;
+};
+
 template<size_t N>
 class FixedString {
 public:
@@ -176,6 +191,12 @@ public:
 	{
 		Assign(std::format(fmt, std::forward<Args>(args)...));
 	}
+	// a format chosen at run time (GemRB's fmt takes those too), e.g. the death variable
+	template<typename... Args>
+	void Format(RuntimeFormat fmt, Args&&... args)
+	{
+		Assign(std::vformat(fmt.f, std::make_format_args(args...)));
+	}
 	template<size_t M>
 	void Append(const FixedString<M>& s) { Append(s.view()); }
 	void Append(std::string_view s) { Assign(std::string(view()) + std::string(s)); }
@@ -188,7 +209,8 @@ public:
 	char* begin() { return buf; }
 	const char* begin() const { return buf; }
 	char& operator[](size_t i) { return buf[i]; }
-	char operator[](size_t i) const { return buf[i]; }
+	const char& operator[](size_t i) const { return buf[i]; }
+
 	bool operator==(std::string_view o) const
 	{
 		auto v = view();

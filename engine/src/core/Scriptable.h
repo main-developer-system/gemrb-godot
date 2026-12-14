@@ -329,3 +329,8 @@ public:
 };
 
 } // namespace ie
+
+template<>
+struct std::formatter<ie::ScriptableType> : std::formatter<int> {
+	auto format(ie::ScriptableType t, std::format_context& ctx) const { return std::formatter<int>::format(int(t), ctx); }
+};
