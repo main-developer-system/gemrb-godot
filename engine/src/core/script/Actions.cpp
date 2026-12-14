@@ -48,12 +48,30 @@ void GameScript::SetGlobal(Scriptable* Sender, Holder<Action> parameters)
 	SetVariable(Sender, parameters->string0Parameter, parameters->int0Parameter);
 }
 
+void GameScript::SetGlobalRandom(Scriptable* Sender, Holder<Action> parameters)
+{
+	// in iwd2 all the calls but one (1, 6) are with 0, 1 — plain rolls would always give a 0
+	// while SetGlobalRandomPlus supposedly rolls
+	int max = parameters->int1Parameter - parameters->int0Parameter + 1;
+	ieDword value = 0;
+	if (parameters->int2Parameter) {
+		value = core->Roll(parameters->int0Parameter, parameters->int1Parameter, parameters->int2Parameter);
+	} else if (max > 0) {
+		value = RandomNumValue % max + parameters->int0Parameter; // should be +1 instead?
+	}
+	SetVariable(Sender, parameters->string0Parameter, value, parameters->resref1Parameter);
+}
 
 void GameScript::StartTimer(Scriptable* Sender, Holder<Action> parameters)
 {
 	Sender->StartTimer(parameters->int0Parameter, parameters->int1Parameter);
 }
 
+void GameScript::StartRandomTimer(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword value = core->Roll(1, parameters->int2Parameter - parameters->int1Parameter, parameters->int2Parameter - 1);
+	Sender->StartTimer(parameters->int0Parameter, value);
+}
 
 void GameScript::SetGlobalTimer(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -395,8 +413,6 @@ void GameScript::TriggerActivation(Scriptable* Sender, Holder<Action> parameters
 
 
 
-/** instant jump to location saved in stats */
-/** default subject is the current actor */
 
 
 
@@ -545,8 +561,6 @@ void GameScript::SaveObjectLocation(Scriptable* Sender, Holder<Action> parameter
 	SetPointVariable(Sender, parameters->string0Parameter, tar->Pos);
 }
 
-/** you may omit the string0Parameter, in this case this will be a */
-/** CreateCreatureAtSavedLocation */
 
 void GameScript::WaitRandom(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -906,7 +920,6 @@ void GameScript::ForceFacing(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetOrientation(ClampToOrientation(parameters->int0Parameter), false);
 }
 
-/* A -1 means random facing? */
 
 void GameScript::FaceObject(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -946,7 +959,6 @@ void GameScript::FaceSavedLocation(Scriptable* Sender, Holder<Action> parameters
 
 
 
-/*iwd2 can set an areasong slot*/
 
 
 void GameScript::PlaySoundPoint(Scriptable* /*Sender*/, Holder<Action> parameters)
@@ -1069,7 +1081,42 @@ void GameScript::DetectSecretDoor(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+//this is an immediate action without checking Sender
+void GameScript::Lock(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	if (!tar) {
+		return;
+	}
+	switch (tar->Type) {
+		case ST_DOOR:
+			static_cast<Door*>(tar)->SetDoorLocked(true, true);
+			break;
+		case ST_CONTAINER:
+			static_cast<Container*>(tar)->SetContainerLocked(true);
+			break;
+		default:
+			return;
+	}
+}
 
+void GameScript::Unlock(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	if (!tar) {
+		return;
+	}
+	switch (tar->Type) {
+		case ST_DOOR:
+			static_cast<Door*>(tar)->SetDoorLocked(false, true);
+			break;
+		case ST_CONTAINER:
+			static_cast<Container*>(tar)->SetContainerLocked(false);
+			break;
+		default:
+			return;
+	}
+}
 
 void GameScript::SetDoorLocked(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1146,6 +1193,20 @@ void GameScript::CloseDoor(Scriptable* Sender, Holder<Action> parameters)
 }
 
 
+void GameScript::ContainerEnable(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Container* cnt = Scriptable::As<Container>(tar);
+	if (!cnt) {
+		return;
+	}
+
+	if (parameters->int0Parameter) {
+		cnt->Flags &= ~CONT_DISABLED;
+	} else {
+		cnt->Flags |= CONT_DISABLED;
+	}
+}
 
 
 
@@ -1584,7 +1645,6 @@ void GameScript::SetNumTimesTalkedTo(Scriptable* Sender, Holder<Action> paramete
 
 
 
-/*iwd2 sets the high MC bits this way*/
 
 
 void GameScript::BitGlobal(Scriptable* Sender, Holder<Action> parameters)
@@ -1689,7 +1749,6 @@ void GameScript::DestroyGold(Scriptable* Sender, Holder<Action> parameters)
 }
 
 
-/* this is a gemrb extension */
 
 
 
@@ -2004,7 +2063,6 @@ void GameScript::TurnAMT(Scriptable* Sender, Holder<Action> parameters)
 
 
 
-/*getting a handle of a temporary actor resource to copy its selected attributes*/
 
 
 // NOTE: pst has PolymorphEx (aliased) with RangeModes int1 that we ignore
@@ -2038,11 +2096,9 @@ void GameScript::PolymorphCopyBase(Scriptable* Sender, Holder<Action> parameters
 
 
 
-/*EscapeAreaMove(S:Area*,I:X*,I:Y*,I:Face*)*/
 
 
 
-/*EscapeAreaObjectMove(S:Area*,I:X*,I:Y*,I:Face*)*/
 
 
 
@@ -2336,6 +2392,21 @@ void GameScript::MultiPlayerSync(Scriptable* Sender, Holder<Action> /*parameters
 
 
 
+void GameScript::DestroyGroundPiles(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) return;
+	TileMap* tm = map->GetTileMap();
+	size_t containerCount = tm->GetContainerCount();
+	while (containerCount--) {
+		Container* pile = tm->GetContainer(containerCount);
+		if (pile->containerType != IE_CONTAINER_PILE) continue;
+
+		pile->inventory.DestroyItem("", 0, (ieDword) ~0); //destroy any and all
+		pile->RemoveItem(0, 0); // force ground icon refresh
+		tm->CleanupContainer(pile);
+	}
+}
 
 
 

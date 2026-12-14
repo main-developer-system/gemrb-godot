@@ -63,7 +63,7 @@ enum class MNT {
 };
 
 // deferred: int GetReaction(const Actor* target, const Scriptable* Sender);
-// deferred: ieWordSigned GetHappiness(const Scriptable* Sender, int reputation);
+ieWordSigned GetHappiness(const Scriptable* Sender, int reputation);
 int GetHPPercent(const Scriptable* Sender);
 // deferred: unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName);
 // deferred: bool StoreHasItemCore(const ResRef& storename, const ResRef& itemname);
@@ -116,7 +116,7 @@ Holder<Trigger> GenerateTriggerCore(const char* src, const char* str, int trInde
 // deferred: void AmbientActivateCore(const Scriptable* Sender, const Holder<Action>& parameters, bool flag);
 // deferred: void SpellCore(Scriptable* Sender, Holder<Action> parameters, int flags);
 // deferred: void SpellPointCore(Scriptable* Sender, Holder<Action> parameters, int flags);
-// deferred: Gem_Polygon* GetPolygon2DA(ieDword index);
+Gem_Polygon* GetPolygon2DA(ieDword index);
 // deferred: void AddXPCore(const Holder<Action>& parameters, bool divide = false);
 // deferred: int NumItemsCore(Scriptable* Sender, const Trigger* parameters);
 // deferred: unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters);

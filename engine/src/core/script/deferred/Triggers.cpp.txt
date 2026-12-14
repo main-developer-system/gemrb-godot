@@ -1,15 +1,3 @@
-// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
-//-------------------------------------------------------------
-// Trigger Functions
-//-------------------------------------------------------------
-// bg1 and bg2 have some dead bcs code - perhaps the first implementation
-// of morale, since the uses suggest being able to detect panic
-int GameScript::BreakingPoint(Scriptable* Sender, const Trigger* /*parameters*/)
-{
-	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
-	return value < -300;
-}
-
 // ---- deferred: use of undeclared identifier 'GetReaction'
 int GameScript::Reaction(Scriptable* Sender, const Trigger* parameters)
 {
@@ -62,27 +50,6 @@ int GameScript::ReactionLT(Scriptable* Sender, const Trigger* parameters)
 		Sender->SetLastTrigger(trigger_reaction, scr->GetGlobalID());
 	}
 	return matched;
-}
-
-// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
-int GameScript::Happiness(Scriptable* Sender, const Trigger* parameters)
-{
-	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
-	return value == parameters->int0Parameter;
-}
-
-// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
-int GameScript::HappinessGT(Scriptable* Sender, const Trigger* parameters)
-{
-	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
-	return value > parameters->int0Parameter;
-}
-
-// ---- deferred: use of undeclared identifier 'GetHappiness'; did you mean 'Happiness'?
-int GameScript::HappinessLT(Scriptable* Sender, const Trigger* parameters)
-{
-	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
-	return value < parameters->int0Parameter;
 }
 
 // ---- deferred: no member named 'GetScriptableByDialog' in 'ie::Map'
@@ -174,20 +141,6 @@ int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
 		default:
 			return 0;
 	}
-}
-
-// ---- deferred: use of undeclared identifier 'GetPolygon2DA'
-int GameScript::OnIsland(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
-	if (!scr) {
-		return 0;
-	}
-	const Gem_Polygon* p = GetPolygon2DA(parameters->int0Parameter);
-	if (!p) {
-		return 0;
-	}
-	return p->PointIn(scr->Pos);
 }
 
 // ---- deferred: no member named 'RealTime' in 'ie::Game'
@@ -397,7 +350,7 @@ int GameScript::TotalItemCntExcludeLT(Scriptable* Sender, const Trigger* paramet
 	return cnt < parameters->int0Parameter;
 }
 
-// ---- deferred: unknown type name 'Container'
+// ---- deferred: use of undeclared identifier 'HasItemCore'
 //the int0 parameter is an addition, normally it is 0
 int GameScript::Contains(Scriptable* Sender, const Trigger* parameters)
 {
@@ -421,7 +374,7 @@ int GameScript::StoreHasItem(Scriptable* /*Sender*/, const Trigger* parameters)
 	return StoreHasItemCore(parameters->resref0Parameter, parameters->resref1Parameter);
 }
 
-// ---- deferred: use of undeclared identifier 'IE_INV_ITEM_DESTRUCTIBLE'
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
 //the int0 parameter is an addition, normally it is 0
 // also as a variant: HasItemType(object, flags, ignoreDestructible)
 // returns true if there's any matching item
@@ -487,6 +440,8 @@ int GameScript::ItemIsIdentified(Scriptable* Sender, const Trigger* parameters)
 }
 
 // ---- deferred: no member named 'inventory' in 'ie::Actor'
+/** if the string is zero, then it will return true if there is any item in the slot (BG2)*/
+/** if the string is non-zero, it will return true, if the given item was in the slot (IWD2)*/
 int GameScript::HasItemSlot(Scriptable* Sender, const Trigger* parameters)
 {
 	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
@@ -600,6 +555,9 @@ int GameScript::Acquired(Scriptable* Sender, const Trigger* parameters)
 }
 
 // ---- deferred: no member named 'inventory' in 'ie::Actor'
+/** this trigger accepts a numeric parameter, this number is the same as inventory flags
+ like: 1 - identified, 2 - unstealable, 4 - stolen, 8 - undroppable, etc. */
+/** this is a GemRB extension */
 int GameScript::PartyHasItem(Scriptable* /*Sender*/, const Trigger* parameters)
 {
 	const Game* game = core->GetGame();
@@ -792,6 +750,7 @@ int GameScript::NumTimesInteractedLT(Scriptable* Sender, const Trigger* paramete
 }
 
 // ---- deferred: no matching function for call to 'WithinPersonalRange'
+/* i guess this is a range of circle edges (instead of centers) */
 int GameScript::PersonalSpaceDistance(Scriptable* Sender, const Trigger* parameters)
 {
 	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
@@ -910,35 +869,6 @@ int GameScript::CheckSpellState(Scriptable* Sender, const Trigger* parameters)
 	if (actor->spellStates[position] & bit) {
 		return 1;
 	}
-	return 0;
-}
-
-// ---- deferred: unknown type name 'Container'
-int GameScript::OpenState(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	if (!tar) {
-		if (InDebugMode(DebugMode::TRIGGERS)) {
-			Log(LogLevel::Error, "GameScript", "Couldn't find door/container: {}",
-			    parameters->objectParameter ? parameters->objectParameter->objectName : "<NULL>");
-			Log(LogLevel::Debug, "GameScript", "Sender: {}", Sender->GetScriptName());
-		}
-		return 0;
-	}
-	switch (tar->Type) {
-		case ST_DOOR:
-			{
-				const Door* door = static_cast<const Door*>(tar);
-				return !door->IsOpen() == !parameters->int0Parameter;
-			}
-		case ST_CONTAINER:
-			{
-				const Container* cont = static_cast<const Container*>(tar);
-				return !cont->IsLocked() == !parameters->int0Parameter;
-			}
-		default:; //to remove a warning
-	}
-	Log(LogLevel::Error, "GameScript", "OpenState: Not a door/container: {}", tar->GetScriptName());
 	return 0;
 }
 
@@ -1149,7 +1079,7 @@ int GameScript::CharName(Scriptable* Sender, const Trigger* parameters)
 	return actor->GetShortName() == StringFromTLK(parameters->string0Parameter);
 }
 
-// ---- deferred: use of undeclared identifier 'Schedule'
+// ---- deferred: use of undeclared identifier 'Schedule'; did you mean 'GameTime::Schedule'?
 //this trigger uses hours
 int GameScript::Time(Scriptable* /*Sender*/, const Trigger* parameters)
 {
@@ -1160,7 +1090,7 @@ int GameScript::Time(Scriptable* /*Sender*/, const Trigger* parameters)
 	return Schedule(1 << (hour - 1), core->GetGame()->GameTime);
 }
 
-// ---- deferred: use of undeclared identifier 'Schedule'
+// ---- deferred: use of undeclared identifier 'Schedule'; did you mean 'GameTime::Schedule'?
 //this trigger uses hours
 int GameScript::TimeGT(Scriptable* /*Sender*/, const Trigger* parameters)
 {
@@ -1169,7 +1099,7 @@ int GameScript::TimeGT(Scriptable* /*Sender*/, const Trigger* parameters)
 	return Schedule((0xFFFFFFu << parameters->int0Parameter) & 0x7FFFFFu, core->GetGame()->GameTime);
 }
 
-// ---- deferred: use of undeclared identifier 'Schedule'
+// ---- deferred: use of undeclared identifier 'Schedule'; did you mean 'GameTime::Schedule'?
 //this trigger uses hours
 int GameScript::TimeLT(Scriptable* /*Sender*/, const Trigger* parameters)
 {
@@ -1263,7 +1193,7 @@ int GameScript::DifficultyLT(Scriptable* /*Sender*/, const Trigger* parameters)
 	return diff + 1 < (ieDword) parameters->int0Parameter;
 }
 
-// ---- deferred: unknown type name 'ITMExtHeader'
+// ---- deferred: no member named 'GetWeapon' in 'ie::Actor'
 //this trigger always checks the right hand weapon?
 int GameScript::InWeaponRange(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1456,6 +1386,7 @@ int GameScript::ModalState(Scriptable* Sender, const Trigger* parameters)
 }
 
 // ---- deferred: no member named 'Modal' in 'ie::Actor'
+/* a special redundant trigger for iwd2 - could do something extra */
 int GameScript::IsCreatureHiddenInShadows(Scriptable* Sender, const Trigger* /*parameters*/)
 {
 	const Actor* actor = Scriptable::As<Actor>(Sender);
@@ -1498,12 +1429,6 @@ int GameScript::TimeOfDay(Scriptable* /*Sender*/, const Trigger* parameters)
 	return 0;
 }
 
-// ---- deferred: no member named 'Roll' in 'ie::Interface'
-static int Bones(ieDword value)
-{
-	return core->Roll((value & 0xf000) >> 12, (value & 0xff0) >> 8, value & 15);
-}
-
 // ---- deferred: no member named 'inventory' in 'ie::Actor'
 int GameScript::IsWeaponRanged(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1519,7 +1444,7 @@ int GameScript::IsWeaponRanged(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-// ---- deferred: unknown type name 'AreaAnimation'
+// ---- deferred: unknown type name 'AreaAnimation'; did you mean 'Animation'?
 //HoW applies sequence on area animations
 int GameScript::Sequence(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1571,7 +1496,7 @@ int GameScript::AnyPCSeesEnemy(Scriptable* /*Sender*/, const Trigger* /*paramete
 	return 0;
 }
 
-// ---- deferred: unknown type name 'Item'
+// ---- deferred: no member named 'Unusable' in 'ie::Actor'
 int GameScript::Unusable(Scriptable* Sender, const Trigger* parameters)
 {
 	const Actor* actor = Scriptable::As<Actor>(Sender);
@@ -1718,6 +1643,10 @@ int GameScript::IsTouchGUI(Scriptable* /*Sender*/, const Trigger* /*parameters*/
 }
 
 // ---- deferred: unknown type name 'EffectRef'
+/* Returns true if the target creature specified by Object is bouncing spells of power Level.
+ * This returns true for both Bounce Spell Level (199) and Decrementing Bounce Spells (200) effects.
+ * (fx_bounce_spelllevel and fx_bounce_spelllevel_dec respectively)
+ */
 static EffectRef fx_level_bounce_ref = { "Bounce:SpellLevel", -1 };
 
 // ---- deferred: unknown type name 'EffectRef'
@@ -1737,6 +1666,11 @@ int GameScript::BouncingSpellLevel(Scriptable* Sender, const Trigger* parameters
 }
 
 // ---- deferred: use of undeclared identifier 'NumBouncingSpellLevelCore'
+/* Compares the number of spell bounces remaining on the target creature specified by Object
+ * at the power Level to Amount. If Object has the Bounce Spell Level (199) opcode, then the
+ * number of spell bounces is unsigned 0xFFFFFFFF.
+ * NOTE: does not check for multiple bounce effects (if that's even possible)
+ */
 int GameScript::NumBouncingSpellLevel(Scriptable* Sender, const Trigger* parameters)
 {
 	unsigned int bounceCount = NumBouncingSpellLevelCore(Sender, parameters);
@@ -1758,6 +1692,9 @@ int GameScript::NumBouncingSpellLevelLT(Scriptable* Sender, const Trigger* param
 }
 
 // ---- deferred: unknown type name 'EffectRef'
+/* Returns true if the target creature specified by Object is protected from spells of power Level.
+ * This returns true for both Protection from Spell Levels (102) and Decrementing Spell Immunity (201) effects.
+ */
 static EffectRef fx_level_immunity_ref = { "Protection:Spelllevel", -1 };
 
 // ---- deferred: unknown type name 'EffectRef'
@@ -1778,6 +1715,10 @@ int GameScript::ImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters
 }
 
 // ---- deferred: use of undeclared identifier 'NumImmuneToSpellLevelCore'
+/* Compares the number of spell protections remaining on the target creature specified by Object
+ * at the power Level to Amount. If Object has the Protection from Spell Levels (102) opcode,
+ * then the number of spell protections is unsigned 0xFFFFFFFF.
+ */
 int GameScript::NumImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters)
 {
 	unsigned int bounceCount = NumImmuneToSpellLevelCore(Sender, parameters);
@@ -2022,37 +1963,5 @@ int GameScript::ButtonDisabled(Scriptable* Sender, const Trigger* parameters)
 	} else {
 		return actor->GetStat(IE_DISABLEDBUTTON) & (1 << parameters->int0Parameter);
 	}
-}
-
-// ---- deferred: use of undeclared identifier 'Bones'
-//this is a PST action, it's using delta.ids, not diffmode.ids
-int GameScript::RandomStatCheck(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	const Actor* actor = Scriptable::As<Actor>(tar);
-	if (!actor) {
-		return 0;
-	}
-
-	ieDword stat = actor->GetStat(parameters->int0Parameter);
-	ieDword value = Bones(parameters->int2Parameter);
-	switch (parameters->int1Parameter) {
-		case DM_SET:
-			if (stat == value)
-				return 1;
-			break;
-		case DM_LOWER:
-			if (stat < value)
-				return 1;
-			break;
-		case DM_RAISE:
-			if (stat > value)
-				return 1;
-			break;
-		default:
-			Log(LogLevel::Error, "GameScript", "RandomStatCheck: unknown int parameter 1 passed: {}, ignoring!", parameters->int1Parameter);
-			break;
-	}
-	return 0;
 }
 

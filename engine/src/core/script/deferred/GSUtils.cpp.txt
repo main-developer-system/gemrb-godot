@@ -1,4 +1,4 @@
-// ---- deferred: too few arguments to function call, single argument 'row' was not specified
+// ---- deferred: no member named 'GetRacialEnemyBonus' in 'ie::Actor'
 int GetReaction(const Actor* target, const Scriptable* Sender)
 {
 	int reaction = 10;
@@ -28,28 +28,6 @@ int GetReaction(const Actor* target, const Scriptable* Sender)
 	}
 
 	return reaction;
-}
-
-// ---- deferred: 'QueryFieldSigned' does not name a template but is followed by template arguments
-ieWordSigned GetHappiness(const Scriptable* Sender, int reputation)
-{
-	const Actor* ab = Scriptable::As<Actor>(Sender);
-	if (!ab) {
-		return 0;
-	}
-
-	int alignment = ab->GetStat(IE_ALIGNMENT) & AL_GE_MASK; //good / evil
-	// handle unset alignment
-	if (!alignment) {
-		alignment = AL_GE_NEUTRAL;
-	}
-	reputation = Clamp(reputation, 10, 200);
-
-	auto happyTable = core->gamedata->LoadTable("happy", true);
-	if (happyTable) {
-		return happyTable->QueryFieldSigned<ieWordSigned>(reputation / 10 - 1, alignment - 1);
-	}
-	return 0;
 }
 
 // ---- deferred: use of undeclared identifier 'IE_SPL_CLASS_ID'
@@ -82,7 +60,7 @@ bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot)
 	return false;
 }
 
-// ---- deferred: unknown type name 'Store'
+// ---- deferred: no member named 'GetStore' in 'ie::GameData'
 unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName)
 {
 	const Store* store = core->gamedata->GetStore(storeName);
@@ -95,7 +73,7 @@ unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName)
 	return count;
 }
 
-// ---- deferred: unknown type name 'Store'
+// ---- deferred: no member named 'GetStore' in 'ie::GameData'
 bool StoreHasItemCore(const ResRef& storename, const ResRef& itemname)
 {
 	const Store* store = core->gamedata->GetStore(storename);
@@ -113,7 +91,7 @@ bool StoreHasItemCore(const ResRef& storename, const ResRef& itemname)
 	return ret;
 }
 
-// ---- deferred: unknown type name 'Store'
+// ---- deferred: no member named 'GetStore' in 'ie::GameData'
 static bool StoreGetItemCore(CREItem& item, const ResRef& storename, const ResRef& itemname, unsigned int count)
 {
 	Store* store = core->gamedata->GetStore(storename);
@@ -256,7 +234,7 @@ void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool only
 	}
 }
 
-// ---- deferred: member access into incomplete type 'const Inventory'
+// ---- deferred: no member named 'CheckItemType' in 'ie::Interface'
 //check if an inventory (container or actor) has item (could be recursive ?)
 bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword flags, ieDword itemFlags, int negate)
 {
@@ -285,7 +263,7 @@ bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword fla
 	return false;
 }
 
-// ---- deferred: unknown type name 'Store'
+// ---- deferred: no member named 'GetStore' in 'ie::GameData'
 bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword count)
 {
 	Store* store = core->gamedata->GetStore(storeName);
@@ -299,7 +277,7 @@ bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword co
 	return true;
 }
 
-// ---- deferred: member access into incomplete type 'const Inventory'
+// ---- deferred: no member named 'CheckItemType' in 'ie::Interface'
 //finds and takes an item from a container in the given inventory
 static bool GetItemContainer(CREItem& itemslot2, const Inventory* inventory, const ResRef& itemname, int count)
 {
@@ -1218,7 +1196,7 @@ void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword fla
 	}
 }
 
-// ---- deferred: no member named 'ResolveRandomItem' in 'ie::Interface'
+// ---- deferred: member access into incomplete type 'const Item'
 bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ieWord expiry)
 {
 	item->ItemResRef = resref;
@@ -1435,6 +1413,8 @@ Point GetEntryPoint(const ResRef& areaname, const ResRef& entryname)
 }
 
 // ---- deferred: unknown type name 'Spell'
+/* returns a spell's casting distance, it depends on the caster (level), and targeting mode too
+ the used header is calculated from the caster level */
 unsigned int GetSpellDistance(const ResRef& spellRes, Scriptable* Sender, const Point& target)
 {
 	unsigned int dist;
@@ -1464,7 +1444,9 @@ unsigned int GetSpellDistance(const ResRef& spellRes, Scriptable* Sender, const 
 	return 0;
 }
 
-// ---- deferred: unknown type name 'Item'
+// ---- deferred: member access into incomplete type 'const Item'
+/* returns an item's casting distance, it depends on the used header, and targeting mode too
+ the used header is explicitly given */
 unsigned int GetItemDistance(const ResRef& itemres, int header, float_t angle)
 {
 	const Item* itm = core->gamedata->GetItem(itemres);
@@ -1482,68 +1464,6 @@ unsigned int GetItemDistance(const ResRef& itemres, int header, float_t angle)
 	}
 
 	return Feet2Pixels(dist, angle);
-}
-
-// ---- deferred: use of undeclared identifier 'TableMgr'
-//read the wish 2da
-void SetupWishCore(Scriptable* Sender, TableMgr::index_t column, int picks)
-{
-	// in the original, picks was at first the number of wish choices to set up,
-	// but then it was hard coded to 5 (and SetupWishObject disused)
-	if (picks == 1) picks = 5;
-
-	auto tm = core->gamedata->LoadTable("wish");
-	if (!tm) {
-		Log(LogLevel::Error, "GameScript", "Cannot find wish.2da.");
-		return;
-	}
-
-	std::vector<int> selects(picks, -1);
-	int count = tm->GetRowCount();
-	// handle the unused SetupWishObject, which passes WIS instead of a column
-	// just cutting the 1-25 range into four pieces (roughly how the djinn dialog works)
-	TableMgr::index_t cols = tm->GetColumnCount();
-	if (column > cols) {
-		column = (column - 1) / 6;
-		if (column == 4) column = RAND(0, 3);
-	}
-
-	ieVariable varname;
-	for (int i = 0; i < 99; i++) {
-		varname.Format("wishpower{:02d}", i);
-		if (CheckVariable(Sender, varname, "GLOBAL")) {
-			SetVariable(Sender, varname, 0, "GLOBAL");
-		}
-	}
-
-	if (count < picks) {
-		for (int i = 0; i < count; i++) {
-			selects[i] = i;
-		}
-	} else {
-		for (int i = 0; i < picks; i++) {
-			selects[i] = RAND(0, count - 1);
-
-			int j = 0;
-			while (j < i) {
-				if (selects[i] == selects[j]) {
-					selects[i]++;
-					j = 0; // retry from the start
-					continue;
-				}
-				j++;
-			}
-		}
-	}
-
-	for (int i = 0; i < picks; i++) {
-		if (selects[i] < 0) continue;
-		std::string cell = tm->QueryField(selects[i], column - 1);
-		if (cell == "*") continue;
-		int spnum = atoi(cell.c_str());
-		varname.Format("wishpower{:02d}", spnum);
-		SetVariable(Sender, varname, 1, "GLOBAL");
-	}
 }
 
 // ---- deferred: unknown type name 'AreaAnimation'
@@ -1569,42 +1489,6 @@ void AmbientActivateCore(const Scriptable* Sender, Holder<Action> parameters, bo
 	for (size_t i = 0; i < anim->animation.size(); ++i) {
 		SetBits(anim->animation[i].flags, Animation::Flags::Active, op);
 	}
-}
-
-// ---- deferred: use of undeclared identifier 'TableMgr'
-//read a polygon 2da
-Gem_Polygon* GetPolygon2DA(ieDword index)
-{
-	ResRef resRef;
-
-	if (index >= MAX_ISLAND_POLYGONS) {
-		return nullptr;
-	}
-
-	if (!polygons) {
-		polygons = (Gem_Polygon**) calloc(MAX_ISLAND_POLYGONS, sizeof(Gem_Polygon*));
-	}
-	if (polygons[index]) {
-		return polygons[index];
-	}
-	resRef.Format("ISLAND{:02d}", index);
-	auto tm = core->gamedata->LoadTable(resRef);
-	if (!tm) {
-		return nullptr;
-	}
-	TableMgr::index_t cnt = tm->GetRowCount();
-	if (!cnt) {
-		return nullptr;
-	}
-
-	std::vector<Point> p(cnt);
-	while (cnt--) {
-		p[cnt].x = tm->QueryFieldSigned<int>(cnt, 0);
-		p[cnt].y = tm->QueryFieldSigned<int>(cnt, 1);
-	}
-
-	polygons[index] = new Gem_Polygon(std::move(p), nullptr);
-	return polygons[index];
 }
 
 // ---- deferred: use of undeclared identifier 'displaymsg'

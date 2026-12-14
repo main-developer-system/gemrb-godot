@@ -62,14 +62,6 @@ int GameScript::BouncingSpellLevel(Scriptable* Sender, const Trigger* parameters
 	return 0;
 }
 
-int GameScript::BreakingPoint(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("BreakingPoint");
-	return 0;
-}
-
 int GameScript::ButtonDisabled(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -233,30 +225,6 @@ int GameScript::Frame(Scriptable* Sender, const Trigger* parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Frame");
-	return 0;
-}
-
-int GameScript::Happiness(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Happiness");
-	return 0;
-}
-
-int GameScript::HappinessGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HappinessGT");
-	return 0;
-}
-
-int GameScript::HappinessLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HappinessLT");
 	return 0;
 }
 
@@ -724,27 +692,11 @@ int GameScript::NumTrappingSpellLevelLT(Scriptable* Sender, const Trigger* param
 	return 0;
 }
 
-int GameScript::OnIsland(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("OnIsland");
-	return 0;
-}
-
 int GameScript::OnScreen(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("OnScreen");
-	return 0;
-}
-
-int GameScript::OpenState(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("OpenState");
 	return 0;
 }
 
@@ -825,14 +777,6 @@ int GameScript::ProficiencyLT(Scriptable* Sender, const Trigger* parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ProficiencyLT");
-	return 0;
-}
-
-int GameScript::RandomStatCheck(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RandomStatCheck");
 	return 0;
 }
 
@@ -1370,13 +1314,6 @@ void GameScript::ClickRButtonPoint(Scriptable* Sender, Holder<Action> parameters
 	ReportUnported("ClickRButtonPoint");
 }
 
-void GameScript::ContainerEnable(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ContainerEnable");
-}
-
 void GameScript::CopyGroundPilesTo(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -1561,12 +1498,6 @@ void GameScript::DestroyAllEquipment(Scriptable* Sender, Holder<Action> paramete
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("DestroyAllEquipment");
-}
-
-void GameScript::DestroyGroundPiles(Scriptable* Sender, Holder<Action> /*parameters*/)
-{
-	(void) Sender;
-	ReportUnported("DestroyGroundPiles");
 }
 
 void GameScript::DestroyItem(Scriptable* Sender, Holder<Action> parameters)
@@ -2218,13 +2149,6 @@ void GameScript::LeaveParty(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("LeaveParty");
-}
-
-void GameScript::Lock(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Lock");
 }
 
 void GameScript::LockScroll(Scriptable* Sender, Holder<Action> parameters)
@@ -2910,13 +2834,6 @@ void GameScript::SetGabber(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("SetGabber");
 }
 
-void GameScript::SetGlobalRandom(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetGlobalRandom");
-}
-
 void GameScript::SetGlobalTint(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -3282,13 +3199,6 @@ void GameScript::StartRainNow(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("StartRainNow");
 }
 
-void GameScript::StartRandomTimer(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartRandomTimer");
-}
-
 void GameScript::StartSong(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -3504,13 +3414,6 @@ void GameScript::UnhideGUI(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("UnhideGUI");
-}
-
-void GameScript::Unlock(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Unlock");
 }
 
 void GameScript::UnlockScroll(Scriptable* Sender, Holder<Action> parameters)

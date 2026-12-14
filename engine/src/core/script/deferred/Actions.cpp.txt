@@ -58,28 +58,6 @@ void GameScript::RemoveAreaType(Scriptable* Sender, Holder<Action> parameters)
 	map->AreaType &= ~MapEnv(parameters->int0Parameter);
 }
 
-// ---- deferred: no member named 'Roll' in 'ie::Interface'
-void GameScript::SetGlobalRandom(Scriptable* Sender, Holder<Action> parameters)
-{
-	// in iwd2 all the calls but one (1, 6) are with 0, 1 — plain rolls would always give a 0
-	// while SetGlobalRandomPlus supposedly rolls
-	int max = parameters->int1Parameter - parameters->int0Parameter + 1;
-	ieDword value = 0;
-	if (parameters->int2Parameter) {
-		value = core->Roll(parameters->int0Parameter, parameters->int1Parameter, parameters->int2Parameter);
-	} else if (max > 0) {
-		value = RandomNumValue % max + parameters->int0Parameter; // should be +1 instead?
-	}
-	SetVariable(Sender, parameters->string0Parameter, value, parameters->resref1Parameter);
-}
-
-// ---- deferred: no member named 'Roll' in 'ie::Interface'
-void GameScript::StartRandomTimer(Scriptable* Sender, Holder<Action> parameters)
-{
-	ieDword value = core->Roll(1, parameters->int2Parameter - parameters->int1Parameter, parameters->int2Parameter - 1);
-	Sender->StartTimer(parameters->int0Parameter, value);
-}
-
 // ---- deferred: no member named 'RealTime' in 'ie::Game'
 void GameScript::RealSetGlobalTimer(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -194,6 +172,8 @@ void GameScript::JumpToPointInstant(Scriptable* Sender, Holder<Action> parameter
 }
 
 // ---- deferred: no member named 'SetPosition' in 'ie::Actor'
+/** instant jump to location saved in stats */
+/** default subject is the current actor */
 void GameScript::JumpToSavedLocation(Scriptable* Sender, Holder<Action> parameters)
 {
 	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
@@ -537,6 +517,8 @@ void GameScript::VerbalConstant(Scriptable* Sender, Holder<Action> parameters)
 }
 
 // ---- deferred: use of undeclared identifier 'CreateCreatureCore'
+/** you may omit the string0Parameter, in this case this will be a */
+/** CreateCreatureAtSavedLocation */
 void GameScript::CreateCreatureAtLocation(Scriptable* Sender, Holder<Action> parameters)
 {
 	if (parameters->variable0Parameter.IsEmpty()) {
@@ -894,7 +876,7 @@ void GameScript::DisplayStringHeadOwner(Scriptable* /*Sender*/, Holder<Action> p
 	}
 }
 
-// ---- deferred: unknown type name 'String'
+// ---- deferred: no member named 'GetString' in 'ie::Interface'
 static void FloatMessageAtPoint(Scriptable* Sender, const Point& pos, const ieStrRef& msgRef)
 {
 	Map* map = Sender->GetCurrentArea();
@@ -935,7 +917,7 @@ void GameScript::FloatMessageRnd(Scriptable* Sender, Holder<Action> parameters)
 	DisplayStringCore(target, strList->RandomRef(), DS_CONSOLE | DS_HEAD);
 }
 
-// ---- deferred: unknown type name 'String'
+// ---- deferred: no member named 'GetString' in 'ie::Interface'
 void GameScript::DisplayStringHeadNoLog(Scriptable* Sender, Holder<Action> parameters)
 {
 	Scriptable* target = GetScriptableFromObject(Sender, parameters);
@@ -987,6 +969,7 @@ void GameScript::DisplayStringWait(Scriptable* Sender, Holder<Action> parameters
 }
 
 // ---- deferred: no member named 'ExploreMapChunk' in 'ie::Map'
+/* A -1 means random facing? */
 void GameScript::Face(Scriptable* Sender, Holder<Action> parameters)
 {
 	Actor* actor = Scriptable::As<Actor>(Sender);
@@ -1077,6 +1060,7 @@ void GameScript::StartCombatCounter(Scriptable* Sender, Holder<Action> /*paramet
 }
 
 // ---- deferred: no member named 'SongList' in 'ie::Map'
+/*iwd2 can set an areasong slot*/
 void GameScript::SetMusic(Scriptable* Sender, Holder<Action> parameters)
 {
 	// iwd2 allows setting all 10 slots (musics.ids), though there is no evidence they are used
@@ -1444,46 +1428,7 @@ void GameScript::Interact(Scriptable* Sender, Holder<Action> parameters)
 	BeginDialog(Sender, std::move(parameters), BD_INTERACT | BD_NOEMPTY);
 }
 
-// ---- deferred: unknown type name 'Container'
-//this is an immediate action without checking Sender
-void GameScript::Lock(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
-	if (!tar) {
-		return;
-	}
-	switch (tar->Type) {
-		case ST_DOOR:
-			static_cast<Door*>(tar)->SetDoorLocked(true, true);
-			break;
-		case ST_CONTAINER:
-			static_cast<Container*>(tar)->SetContainerLocked(true);
-			break;
-		default:
-			return;
-	}
-}
-
-// ---- deferred: unknown type name 'Container'
-void GameScript::Unlock(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
-	if (!tar) {
-		return;
-	}
-	switch (tar->Type) {
-		case ST_DOOR:
-			static_cast<Door*>(tar)->SetDoorLocked(false, true);
-			break;
-		case ST_CONTAINER:
-			static_cast<Container*>(tar)->SetContainerLocked(false);
-			break;
-		default:
-			return;
-	}
-}
-
-// ---- deferred: unknown type name 'Container'
+// ---- deferred: use of undeclared identifier 'MoveNearerTo'
 void GameScript::RemoveTraps(Scriptable* Sender, Holder<Action> parameters)
 {
 	//only actors may try to pick a lock
@@ -1683,22 +1628,6 @@ void GameScript::ToggleDoor(Scriptable* Sender, Holder<Action> parameters)
 	}
 	Sender->SetWait(1);
 	Sender->ReleaseCurrentAction();
-}
-
-// ---- deferred: unknown type name 'Container'
-void GameScript::ContainerEnable(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	Container* cnt = Scriptable::As<Container>(tar);
-	if (!cnt) {
-		return;
-	}
-
-	if (parameters->int0Parameter) {
-		cnt->Flags &= ~CONT_DISABLED;
-	} else {
-		cnt->Flags |= CONT_DISABLED;
-	}
 }
 
 // ---- deferred: use of undeclared identifier 'CreateVisualEffectCore'
@@ -2116,7 +2045,7 @@ void GameScript::MoraleDec(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: no viable conversion from 'const ieVariable' (aka 'const FixedString<32>') to 'const std::string' (aka 'const basic_string<char>')
+// ---- deferred: no member named 'Expansion' in 'ie::Game'
 void GameScript::JoinParty(Scriptable* Sender, Holder<Action> parameters)
 {
 	Actor* act = Scriptable::As<Actor>(Sender);
@@ -2285,7 +2214,7 @@ void GameScript::LeaveAreaLUAPanic(Scriptable* Sender, Holder<Action> parameters
 	}
 }
 
-// ---- deferred: unknown type name 'String'
+// ---- deferred: no member named 'GetString' in 'ie::Interface'
 void GameScript::SetToken(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
 	//SetAt takes a newly created reference (no need of free/copy)
@@ -2366,7 +2295,7 @@ void GameScript::StartMovie(Scriptable* Sender, Holder<Action> parameters)
 	Sender->ReleaseCurrentAction(); // should this be blocking?
 }
 
-// ---- deferred: no viable conversion from 'const ieVariable' (aka 'const FixedString<32>') to 'const std::string' (aka 'const basic_string<char>')
+// ---- deferred: no member named 'Expansion' in 'ie::Game'
 void GameScript::SetLeavePartyDialogFile(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
 	Actor* act = Scriptable::As<Actor>(Sender);
@@ -2437,6 +2366,7 @@ void GameScript::SetBeenInPartyFlags(Scriptable* Sender, Holder<Action> /*parame
 }
 
 // ---- deferred: no member named 'SetMCFlag' in 'ie::Actor'
+/*iwd2 sets the high MC bits this way*/
 void GameScript::SetCreatureAreaFlag(Scriptable* Sender, Holder<Action> parameters)
 {
 	Actor* actor = Scriptable::As<Actor>(Sender);
@@ -2537,25 +2467,7 @@ static Inventory* GetInventory(Scriptable* owner)
 	return nullptr;
 }
 
-// ---- deferred: member access into incomplete type 'Inventory'
-void GameScript::DestroyAllEquipment(Scriptable* Sender, Holder<Action> /*parameters*/)
-{
-	Inventory* inv = GetInventory(Sender);
-	if (inv) {
-		inv->DestroyItem("", 0, (ieDword) ~0); //destroy any and all
-	}
-}
-
-// ---- deferred: member access into incomplete type 'Inventory'
-void GameScript::DestroyItem(Scriptable* Sender, Holder<Action> parameters)
-{
-	Inventory* inv = GetInventory(Sender);
-	if (inv) {
-		inv->DestroyItem(parameters->resref0Parameter, 0, 1); //destroy one (even indestructible?)
-	}
-}
-
-// ---- deferred: use of undeclared identifier 'IE_INV_ITEM_DESTRUCTIBLE'
+// ---- deferred: use of undeclared identifier 'IE_ITEM_ADAMANTINE'
 // DestroyAllFragileEquipment just adds an item type filter parameter
 void GameScript::DestroyAllDestructableEquipment(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2592,6 +2504,7 @@ void GameScript::DestroyPartyItem(Scriptable* /*Sender*/, Holder<Action> paramet
 }
 
 // ---- deferred: no member named 'inventory' in 'ie::Actor'
+/* this is a gemrb extension */
 void GameScript::DestroyPartyItemNum(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
 	const Game* game = core->GetGame();
@@ -2781,7 +2694,7 @@ void GameScript::GetItem(Scriptable* Sender, Holder<Action> parameters)
 	MoveItemCore(tar, Sender, parameters->string0Parameter, 0, 0);
 }
 
-// ---- deferred: use of undeclared identifier 'IE_INV_ITEM_UNDROPPABLE'
+// ---- deferred: use of undeclared identifier 'MoveItemCore'
 //getting one single item
 void GameScript::TakePartyItem(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2794,7 +2707,7 @@ void GameScript::TakePartyItem(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'IE_INV_ITEM_UNDROPPABLE'
+// ---- deferred: use of undeclared identifier 'MoveItemCore'
 //getting x single item
 void GameScript::TakePartyItemNum(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2811,7 +2724,7 @@ void GameScript::TakePartyItemNum(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'IE_INV_ITEM_UNDROPPABLE'
+// ---- deferred: use of undeclared identifier 'MoveItemCore'
 void GameScript::TakePartyItemRange(Scriptable* Sender, Holder<Action> parameters)
 {
 	const Game* game = core->GetGame();
@@ -2824,7 +2737,7 @@ void GameScript::TakePartyItemRange(Scriptable* Sender, Holder<Action> parameter
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'IE_INV_ITEM_UNDROPPABLE'
+// ---- deferred: use of undeclared identifier 'MoveItemCore'
 void GameScript::TakePartyItemAll(Scriptable* Sender, Holder<Action> parameters)
 {
 	const Game* game = core->GetGame();
@@ -2997,7 +2910,7 @@ void GameScript::TakeItemReplace(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'SLOT_ALL'
+// ---- deferred: no member named 'inventory' in 'ie::Actor'
 void GameScript::TakeCreatureItems(Scriptable* Sender, Holder<Action> parameters)
 {
 	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
@@ -3197,31 +3110,6 @@ void GameScript::DropInventory(Scriptable* Sender, Holder<Action> /*parameters*/
 	}
 
 	scr->DropItem("", 0);
-}
-
-// ---- deferred: member access into incomplete type 'Inventory'
-//this should work on containers!
-//using the same code for DropInventoryEXExclude
-void GameScript::DropInventoryEX(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	if (!tar) {
-		return;
-	}
-	Inventory* inv = GetInventory(tar);
-	if (!inv) return;
-
-	int x = inv->GetSlotCount();
-	Map* area = tar->GetCurrentArea();
-	while (x--) {
-		if (!parameters->resref0Parameter.IsEmpty()) {
-			const ResRef& itemRef = inv->GetSlotItem(x)->ItemResRef;
-			if (itemRef == parameters->resref0Parameter) {
-				continue;
-			}
-		}
-		inv->DropItemAtLocation(x, 0, area, tar->Pos);
-	}
 }
 
 // ---- deferred: use of undeclared identifier 'MoveItemCore'
@@ -3442,7 +3330,7 @@ void GameScript::PickPockets(Scriptable* Sender, Holder<Action> parameters)
 	Sender->ReleaseCurrentAction();
 }
 
-// ---- deferred: use of undeclared identifier 'TableMgr'
+// ---- deferred: use of undeclared identifier 'MoveItemCore'
 // gemrb extension
 void GameScript::TakeItemList(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -3461,7 +3349,7 @@ void GameScript::TakeItemList(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'TableMgr'
+// ---- deferred: use of undeclared identifier 'MoveItemCore'
 void GameScript::TakeItemListParty(Scriptable* Sender, Holder<Action> parameters)
 {
 	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
@@ -3479,7 +3367,7 @@ void GameScript::TakeItemListParty(Scriptable* Sender, Holder<Action> parameters
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'TableMgr'
+// ---- deferred: use of undeclared identifier 'MoveItemCore'
 void GameScript::TakeItemListPartyNum(Scriptable* Sender, Holder<Action> parameters)
 {
 	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
@@ -4089,7 +3977,7 @@ void GameScript::AdvanceTime(Scriptable* /*Sender*/, Holder<Action> parameters)
 	core->GetGame()->ResetPartyCommentTimes();
 }
 
-// ---- deferred: no member named 'hour_size' in 'ie::Interface::TimeConstants'
+// ---- deferred: no member named 'day_size' in 'ie::Interface::TimeConstants'
 // advance at the beginning of the specified hour (minus one tick? unsure)
 // the parameter is HOURS (time.ids, 0 to 23)
 // never advance a full day or more (in fact, duplicating this action does nothing)
@@ -4339,7 +4227,7 @@ void GameScript::RandomWalkContinuous(Scriptable* Sender, Holder<Action> /*param
 	actor->ReleaseCurrentAction();
 }
 
-// ---- deferred: unknown type name 'Container'
+// ---- deferred: no matching function for call to 'PersonalDistance'
 //UseContainer uses the predefined target (like Nidspecial1 dialog hack)
 void GameScript::UseContainer(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -4630,6 +4518,7 @@ void GameScript::AttachTransitionToDoor(Scriptable* Sender, Holder<Action> param
 }
 
 // ---- deferred: use of undeclared identifier 'ChangeAnimationCore'
+/*getting a handle of a temporary actor resource to copy its selected attributes*/
 void GameScript::ChangeAnimation(Scriptable* Sender, Holder<Action> parameters)
 {
 	Actor* actor = Scriptable::As<Actor>(Sender);
@@ -4720,6 +4609,7 @@ static bool FindEscapePosition(Point& pos, const Scriptable* escapee)
 }
 
 // ---- deferred: use of undeclared identifier 'EscapeAreaCore'
+/*EscapeAreaMove(S:Area*,I:X*,I:Y*,I:Face*)*/
 void GameScript::EscapeArea(Scriptable* Sender, Holder<Action> parameters)
 {
 	ScriptDebugLog(DebugMode::ACTIONS, "EscapeArea/EscapeAreaMove");
@@ -4789,6 +4679,7 @@ void GameScript::EscapeAreaDestroy(Scriptable* Sender, Holder<Action> parameters
 }
 
 // ---- deferred: use of undeclared identifier 'EscapeAreaCore'
+/*EscapeAreaObjectMove(S:Area*,I:X*,I:Y*,I:Face*)*/
 void GameScript::EscapeAreaObject(Scriptable* Sender, Holder<Action> parameters)
 {
 	if (Sender->Type != ST_ACTOR) {
@@ -4848,7 +4739,7 @@ void GameScript::EscapeAreaObjectNoSee(Scriptable* Sender, Holder<Action> parame
 	//EscapeAreaCore will do its ReleaseCurrentAction
 }
 
-// ---- deferred: unknown type name 'Container'
+// ---- deferred: no member named 'GetPile' in 'ie::Map'
 //takes first fitting item from container at feet, doesn't seem to be working in the original engines
 void GameScript::PickUpItem(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -4897,7 +4788,7 @@ void GameScript::PickUpItem(Scriptable* Sender, Holder<Action> parameters)
 	return;
 }
 
-// ---- deferred: unknown type name 'Store'
+// ---- deferred: no member named 'GetCurrentStore' in 'ie::Interface'
 void GameScript::ChangeStoreMarkup(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
 	bool has_current = false;
@@ -5688,7 +5579,7 @@ void GameScript::DisableSpriteDither(Scriptable* /*Sender*/, Holder<Action> /*pa
 	core->DitherSprites = false;
 }
 
-// ---- deferred: no member named 'Roll' in 'ie::Interface'
+// ---- deferred: no member named 'GetScriptedAnimation' in 'ie::GameData'
 void GameScript::FloatRebus(Scriptable* Sender, Holder<Action> parameters)
 {
 	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
@@ -6002,7 +5893,7 @@ void GameScript::SetupWishObject(Scriptable* Sender, Holder<Action> parameters)
 	SetupWishCore(Sender, target->GetStat(IE_WIS), parameters->int0Parameter);
 }
 
-// ---- deferred: use of undeclared identifier 'TableMgr'
+// ---- deferred: no member named 'GetTokenDictionary' in 'ie::Interface'
 // gemrb extension
 //Sets up multiple tokens randomly (one per 2da row)
 //the row label column sets the token names
@@ -6152,7 +6043,7 @@ void GameScript::RemoveStoreItem(Scriptable* /*Sender*/, Holder<Action> paramete
 	::ie::RemoveStoreItem(parameters->resref0Parameter, parameters->resref1Parameter, parameters->int0Parameter);
 }
 
-// ---- deferred: unknown type name 'Store'
+// ---- deferred: no member named 'GetStore' in 'ie::GameData'
 void GameScript::AddStoreItem(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
 	Store* store = core->gamedata->GetStore(parameters->resref0Parameter);
@@ -6176,23 +6067,6 @@ void GameScript::AddStoreItem(Scriptable* /*Sender*/, Holder<Action> parameters)
 	// store changed, save it
 	core->gamedata->SaveStore(store);
 	return;
-}
-
-// ---- deferred: no member named 'GetContainerCount' in 'ie::TileMap'
-void GameScript::DestroyGroundPiles(Scriptable* Sender, Holder<Action> /*parameters*/)
-{
-	const Map* map = Sender->GetCurrentArea();
-	if (!map) return;
-	TileMap* tm = map->GetTileMap();
-	size_t containerCount = tm->GetContainerCount();
-	while (containerCount--) {
-		Container* pile = tm->GetContainer(containerCount);
-		if (pile->containerType != IE_CONTAINER_PILE) continue;
-
-		pile->inventory.DestroyItem("", 0, (ieDword) ~0); //destroy any and all
-		pile->RemoveItem(0, 0); // force ground icon refresh
-		tm->CleanupContainer(pile);
-	}
 }
 
 // ---- deferred: no member named 'UpdateWorldMap' in 'ie::Interface'
@@ -6323,5 +6197,48 @@ void GameScript::PermanentStatChange(Scriptable* Sender, Holder<Action> paramete
 void GameScript::FloatMessageFixed(Scriptable* Sender, Holder<Action> parameters)
 {
 	FloatMessageAtPoint(Sender, parameters->pointParameter, ieStrRef(parameters->int0Parameter));
+}
+
+// ---- deferred: use of undeclared identifier 'GetInventory'; did you mean 'Inventory'?
+void GameScript::DestroyAllEquipment(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	Inventory* inv = GetInventory(Sender);
+	if (inv) {
+		inv->DestroyItem("", 0, (ieDword) ~0); //destroy any and all
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'GetInventory'; did you mean 'Inventory'?
+void GameScript::DestroyItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	Inventory* inv = GetInventory(Sender);
+	if (inv) {
+		inv->DestroyItem(parameters->resref0Parameter, 0, 1); //destroy one (even indestructible?)
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'GetInventory'; did you mean 'Inventory'?
+//this should work on containers!
+//using the same code for DropInventoryEXExclude
+void GameScript::DropInventoryEX(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return;
+	}
+	Inventory* inv = GetInventory(tar);
+	if (!inv) return;
+
+	int x = inv->GetSlotCount();
+	Map* area = tar->GetCurrentArea();
+	while (x--) {
+		if (!parameters->resref0Parameter.IsEmpty()) {
+			const ResRef& itemRef = inv->GetSlotItem(x)->ItemResRef;
+			if (itemRef == parameters->resref0Parameter) {
+				continue;
+			}
+		}
+		inv->DropItemAtLocation(x, 0, area, tar->Pos);
+	}
 }
 

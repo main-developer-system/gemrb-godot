@@ -26,6 +26,26 @@ namespace ie {
 Gem_Polygon** polygons;
 
 
+ieWordSigned GetHappiness(const Scriptable* Sender, int reputation)
+{
+	const Actor* ab = Scriptable::As<Actor>(Sender);
+	if (!ab) {
+		return 0;
+	}
+
+	int alignment = ab->GetStat(IE_ALIGNMENT) & AL_GE_MASK; //good / evil
+	// handle unset alignment
+	if (!alignment) {
+		alignment = AL_GE_NEUTRAL;
+	}
+	reputation = Clamp(reputation, 10, 200);
+
+	auto happyTable = core->gamedata->LoadTable("happy", true);
+	if (happyTable) {
+		return happyTable->QueryFieldSigned<ieWordSigned>(reputation / 10 - 1, alignment - 1);
+	}
+	return 0;
+}
 
 int GetHPPercent(const Scriptable* Sender)
 {
@@ -558,16 +578,106 @@ Actor* GetNearestOf(const Map* map, const Actor* origin, int whoseeswho)
 }
 
 
-/* returns a spell's casting distance, it depends on the caster (level), and targeting mode too
- the used header is calculated from the caster level */
 
-/* returns an item's casting distance, it depends on the used header, and targeting mode too
- the used header is explicitly given */
 
+//read the wish 2da
+void SetupWishCore(Scriptable* Sender, TableMgr::index_t column, int picks)
+{
+	// in the original, picks was at first the number of wish choices to set up,
+	// but then it was hard coded to 5 (and SetupWishObject disused)
+	if (picks == 1) picks = 5;
+
+	auto tm = core->gamedata->LoadTable("wish");
+	if (!tm) {
+		Log(LogLevel::Error, "GameScript", "Cannot find wish.2da.");
+		return;
+	}
+
+	std::vector<int> selects(picks, -1);
+	int count = tm->GetRowCount();
+	// handle the unused SetupWishObject, which passes WIS instead of a column
+	// just cutting the 1-25 range into four pieces (roughly how the djinn dialog works)
+	TableMgr::index_t cols = tm->GetColumnCount();
+	if (column > cols) {
+		column = (column - 1) / 6;
+		if (column == 4) column = RAND(0, 3);
+	}
+
+	ieVariable varname;
+	for (int i = 0; i < 99; i++) {
+		varname.Format("wishpower{:02d}", i);
+		if (CheckVariable(Sender, varname, "GLOBAL")) {
+			SetVariable(Sender, varname, 0, "GLOBAL");
+		}
+	}
+
+	if (count < picks) {
+		for (int i = 0; i < count; i++) {
+			selects[i] = i;
+		}
+	} else {
+		for (int i = 0; i < picks; i++) {
+			selects[i] = RAND(0, count - 1);
+
+			int j = 0;
+			while (j < i) {
+				if (selects[i] == selects[j]) {
+					selects[i]++;
+					j = 0; // retry from the start
+					continue;
+				}
+				j++;
+			}
+		}
+	}
+
+	for (int i = 0; i < picks; i++) {
+		if (selects[i] < 0) continue;
+		std::string cell = tm->QueryField(selects[i], column - 1);
+		if (cell == "*") continue;
+		int spnum = atoi(cell.c_str());
+		varname.Format("wishpower{:02d}", spnum);
+		SetVariable(Sender, varname, 1, "GLOBAL");
+	}
+}
 
 
 #define MAX_ISLAND_POLYGONS 10
 
+//read a polygon 2da
+Gem_Polygon* GetPolygon2DA(ieDword index)
+{
+	ResRef resRef;
+
+	if (index >= MAX_ISLAND_POLYGONS) {
+		return nullptr;
+	}
+
+	if (!polygons) {
+		polygons = (Gem_Polygon**) calloc(MAX_ISLAND_POLYGONS, sizeof(Gem_Polygon*));
+	}
+	if (polygons[index]) {
+		return polygons[index];
+	}
+	resRef.Format("ISLAND{:02d}", index);
+	auto tm = core->gamedata->LoadTable(resRef);
+	if (!tm) {
+		return nullptr;
+	}
+	TableMgr::index_t cnt = tm->GetRowCount();
+	if (!cnt) {
+		return nullptr;
+	}
+
+	std::vector<Point> p(cnt);
+	while (cnt--) {
+		p[cnt].x = tm->QueryFieldSigned<int>(cnt, 0);
+		p[cnt].y = tm->QueryFieldSigned<int>(cnt, 1);
+	}
+
+	polygons[index] = new Gem_Polygon(std::move(p), nullptr);
+	return polygons[index];
+}
 
 
 

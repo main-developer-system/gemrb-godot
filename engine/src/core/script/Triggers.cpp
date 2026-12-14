@@ -23,12 +23,37 @@
 
 namespace ie {
 
+//-------------------------------------------------------------
+// Trigger Functions
+//-------------------------------------------------------------
+// bg1 and bg2 have some dead bcs code - perhaps the first implementation
+// of morale, since the uses suggest being able to detect panic
+int GameScript::BreakingPoint(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value < -300;
+}
 
 
 
 
+int GameScript::Happiness(Scriptable* Sender, const Trigger* parameters)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value == parameters->int0Parameter;
+}
 
+int GameScript::HappinessGT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value > parameters->int0Parameter;
+}
 
+int GameScript::HappinessLT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieWordSigned value = GetHappiness(Sender, core->GetGame()->Reputation);
+	return value < parameters->int0Parameter;
+}
 
 // these also take an object parameter, but reputation is global
 // but we do need to use it to be precise for LastTrigger purposes
@@ -261,6 +286,18 @@ int GameScript::InTrap(Scriptable* Sender, const Trigger* parameters)
 /* checks if targeted actor is in the specified region
  GemRB allows different regions, referenced by int0Parameter
  The polygons are stored in island<nn>.2da files */
+int GameScript::OnIsland(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+	const Gem_Polygon* p = GetPolygon2DA(parameters->int0Parameter);
+	if (!p) {
+		return 0;
+	}
+	return p->PointIn(scr->Pos);
+}
 
 int GameScript::School(Scriptable* Sender, const Trigger* parameters)
 {
@@ -678,16 +715,11 @@ int GameScript::OnCreation(Scriptable* Sender, const Trigger* /*parameters*/)
 
 
 
-/** if the string is zero, then it will return true if there is any item in the slot (BG2)*/
-/** if the string is non-zero, it will return true, if the given item was in the slot (IWD2)*/
 
 
 
 
 
-/** this trigger accepts a numeric parameter, this number is the same as inventory flags
- like: 1 - identified, 2 - unstealable, 4 - stolen, 8 - undroppable, etc. */
-/** this is a GemRB extension */
 
 
 
@@ -828,7 +860,6 @@ int GameScript::False(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
 	return 0;
 }
 
-/* i guess this is a range of circle edges (instead of centers) */
 
 int GameScript::Range(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1832,6 +1863,33 @@ int GameScript::RandomNumLT(Scriptable* /*Sender*/, const Trigger* parameters)
 	return parameters->int1Parameter - 1 > RandomNumValue % parameters->int0Parameter;
 }
 
+int GameScript::OpenState(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		if (InDebugMode(DebugMode::TRIGGERS)) {
+			Log(LogLevel::Error, "GameScript", "Couldn't find door/container: {}",
+			    parameters->objectParameter ? parameters->objectParameter->objectName : "<NULL>");
+			Log(LogLevel::Debug, "GameScript", "Sender: {}", Sender->GetScriptName());
+		}
+		return 0;
+	}
+	switch (tar->Type) {
+		case ST_DOOR:
+			{
+				const Door* door = static_cast<const Door*>(tar);
+				return !door->IsOpen() == !parameters->int0Parameter;
+			}
+		case ST_CONTAINER:
+			{
+				const Container* cont = static_cast<const Container*>(tar);
+				return !cont->IsLocked() == !parameters->int0Parameter;
+			}
+		default:; //to remove a warning
+	}
+	Log(LogLevel::Error, "GameScript", "OpenState: Not a door/container: {}", tar->GetScriptName());
+	return 0;
+}
 
 int GameScript::IsLocked(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2657,7 +2715,6 @@ int GameScript::CheckDoorFlags(Scriptable* Sender, const Trigger* parameters)
 
 
 
-/* a special redundant trigger for iwd2 - could do something extra */
 
 
 int GameScript::Delay(Scriptable* Sender, const Trigger* parameters)
@@ -2671,7 +2728,41 @@ int GameScript::Delay(Scriptable* Sender, const Trigger* parameters)
 }
 
 
+static int Bones(ieDword value)
+{
+	return core->Roll((value & 0xf000) >> 12, (value & 0xff0) >> 8, value & 15);
+}
 
+//this is a PST action, it's using delta.ids, not diffmode.ids
+int GameScript::RandomStatCheck(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	ieDword stat = actor->GetStat(parameters->int0Parameter);
+	ieDword value = Bones(parameters->int2Parameter);
+	switch (parameters->int1Parameter) {
+		case DM_SET:
+			if (stat == value)
+				return 1;
+			break;
+		case DM_LOWER:
+			if (stat < value)
+				return 1;
+			break;
+		case DM_RAISE:
+			if (stat > value)
+				return 1;
+			break;
+		default:
+			Log(LogLevel::Error, "GameScript", "RandomStatCheck: unknown int parameter 1 passed: {}, ignoring!", parameters->int1Parameter);
+			break;
+	}
+	return 0;
+}
 
 int GameScript::PartyRested(Scriptable* Sender, const Trigger* /*parameters*/)
 {
@@ -2887,27 +2978,11 @@ int GameScript::NumMirrorImagesLT(Scriptable* Sender, const Trigger* parameters)
 	return (signed) actor->GetStat(IE_MIRRORIMAGES) < parameters->int0Parameter;
 }
 
-/* Returns true if the target creature specified by Object is bouncing spells of power Level.
- * This returns true for both Bounce Spell Level (199) and Decrementing Bounce Spells (200) effects.
- * (fx_bounce_spelllevel and fx_bounce_spelllevel_dec respectively)
- */
-
-/* Compares the number of spell bounces remaining on the target creature specified by Object
- * at the power Level to Amount. If Object has the Bounce Spell Level (199) opcode, then the
- * number of spell bounces is unsigned 0xFFFFFFFF.
- * NOTE: does not check for multiple bounce effects (if that's even possible)
- */
 
 
 
-/* Returns true if the target creature specified by Object is protected from spells of power Level.
- * This returns true for both Protection from Spell Levels (102) and Decrementing Spell Immunity (201) effects.
- */
 
-/* Compares the number of spell protections remaining on the target creature specified by Object
- * at the power Level to Amount. If Object has the Protection from Spell Levels (102) opcode,
- * then the number of spell protections is unsigned 0xFFFFFFFF.
- */
+
 
 
 
