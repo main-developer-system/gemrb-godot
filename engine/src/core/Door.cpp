@@ -1,20 +1,29 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Port of GemRB core/Scriptable/Door.cpp (state, tiles, walls, impeded blocks) and the
-// door half of AREImporter::GetDoor.
-#include "Door.h"
-#include "Movable.h"
 
+#include "Door.h"
+
+#include "defsounds.h"
+#include "ie_stats.h"
+#include "strrefs.h"
+
+#include "Interface.h"
 #include "Map.h"
+#include "TileMap.h"
+
+#include "script/GameScript.h"
+#include "Actor.h"
+#include "InfoPoint.h"
 
 namespace ie {
 
-DoorTrigger::DoorTrigger(std::shared_ptr<Gem_Polygon> openTrigger_, WallPolygonGroup openWalls_,
-			 std::shared_ptr<Gem_Polygon> closedTrigger_, WallPolygonGroup closedWalls_)
-	: openWalls(std::move(openWalls_)), closedWalls(std::move(closedWalls_)),
-	  openTrigger(std::move(openTrigger_)), closedTrigger(std::move(closedTrigger_))
+DoorTrigger::DoorTrigger(std::shared_ptr<Gem_Polygon> openTrigger, WallPolygonGroup&& openWalls,
+			 std::shared_ptr<Gem_Polygon> closedTrigger, WallPolygonGroup&& closedWalls)
+	: openWalls(std::move(openWalls)), closedWalls(std::move(closedWalls)), openTrigger(std::move(openTrigger)), closedTrigger(std::move(closedTrigger))
 {}
 
-void DoorTrigger::SetState(bool open)
+void DoorTrigger::SetState(bool open, Map* map)
 {
 	isOpen = open;
 	for (const auto& wp : openWalls) {
@@ -23,28 +32,25 @@ void DoorTrigger::SetState(bool open)
 	for (const auto& wp : closedWalls) {
 		wp->SetDisabled(isOpen);
 	}
-	// GemRB also resets the Map stencil viewport here; our object stencils compare
-	// their wall lists every frame, so a toggled wall is noticed without it
+
+	// also force update the Map stencils
+	// without the viewport reset we would not notice there was a change
+	map->ResetStencilViewport();
 }
 
-Door::Door(const AreDoor& d, bool baseClosed, std::vector<uint16_t> tiles_, DoorTrigger trigger, bool reverse)
-	: Scriptable(ST_DOOR), ID(d.shortName), Flags(d.flags), OpenBBox(d.openBBox), ClosedBBox(d.closedBBox),
-	  open_ib(d.openImpeded), closed_ib(d.closedImpeded), KeyResRef(d.key),
-	  Cursor(d.cursor), LockedStrRef(d.lockedStrRef), NameStrRef(d.nameStrRef), DiscoveryDiff(d.discoveryDiff),
-	  LockDifficulty(d.lockDifficulty), hp(d.hp), ac(d.ac), TrapDetectionDiff(d.trapDetect), TrapRemovalDiff(d.trapRemoval),
-	  Trapped(d.trapped), TrapDetected(d.trapDetected), TrapLaunch(d.trapLaunch), LinkedInfo(d.linkedInfo),
-	  tiles(std::move(tiles_)), doorTrigger(std::move(trigger)), closedIndex(baseClosed), reverseDoor(reverse)
+std::shared_ptr<Gem_Polygon> DoorTrigger::StatePolygon() const
 {
-	// AREImporter::GetDoor: the long name is the script name
-	SetScriptName(ieVariable(d.longName));
-	SetScript(d.script, 0);
-	SetDialog(d.dialog);
-	toOpen[0] = d.toOpen[0];
-	toOpen[1] = d.toOpen[1];
-	// GetDoor: the area's sounds, else the defaults (DEF_OPEN/DEF_CLOSE, or the hidden
-	// ones for secret doors) that the audio stage resolves from defsound.2da
-	OpenSound = d.openSound;
-	CloseSound = d.closeSound;
+	return StatePolygon(isOpen);
+}
+
+std::shared_ptr<Gem_Polygon> DoorTrigger::StatePolygon(bool open) const
+{
+	return open ? openTrigger : closedTrigger;
+}
+
+Door::Door(Holder<TileOverlay> Overlay, DoorTrigger&& trigger)
+	: Highlightable(ST_DOOR), overlay(std::move(Overlay)), doorTrigger(std::move(trigger))
+{
 }
 
 void Door::ImpedeBlocks(const std::vector<SearchmapPoint>& points, PathMapFlags value) const
@@ -57,22 +63,23 @@ void Door::ImpedeBlocks(const std::vector<SearchmapPoint>& points, PathMapFlags 
 
 void Door::UpdateDoor()
 {
-	doorTrigger.SetState(Flags & DOOR_OPEN);
+	doorTrigger.SetState(Flags & DOOR_OPEN, area);
 	outline = doorTrigger.StatePolygon();
 
 	if (outline) {
 		// update the Scriptable position
 		Pos.x = outline->BBox.x + outline->BBox.w / 2;
 		Pos.y = outline->BBox.y + outline->BBox.h / 2;
+		SetPos(Pos);
 	}
 
-	if (!area) return;
 	PathMapFlags pmdflags;
+
 	if (Flags & DOOR_TRANSPARENT) {
 		pmdflags = PathMapFlags::DOOR_IMPASSABLE;
 	} else {
-		// both door flags are needed here, one for transparency the other
-		// is for passability
+		//both door flags are needed here, one for transparency the other
+		//is for passability
 		pmdflags = PathMapFlags::DOOR_OPAQUE | PathMapFlags::DOOR_IMPASSABLE;
 	}
 	if (Flags & DOOR_OPEN) {
@@ -82,78 +89,79 @@ void Door::UpdateDoor()
 		ImpedeBlocks(open_ib, PathMapFlags::IMPASSABLE);
 		ImpedeBlocks(closed_ib, pmdflags);
 	}
-	// TODO(stage 7): the linked info point gets INFO_DOOR while the door is closed
+
+	InfoPoint* ip = area->TMap->GetInfoPoint(LinkedInfo);
+	if (ip) {
+		if (Flags & DOOR_OPEN)
+			ip->Flags &= ~INFO_DOOR;
+		else
+			ip->Flags |= INFO_DOOR;
+	}
 }
 
-void Door::ToggleTiles(bool open)
+void Door::ToggleTiles(int State, int playsound)
 {
-	// TODO(stage 12): play OpenSound / CloseSound at toOpen[0] when asked to
-	tileState = open ? uint8_t(!closedIndex) : uint8_t(closedIndex);
-	// set door_open as state
-	Flags = (Flags & ~DOOR_OPEN) | (open == !reverseDoor ? DOOR_OPEN : 0);
+	int state;
+
+	if (State) {
+		state = !closedIndex;
+		if (playsound && !OpenSound.IsEmpty()) {
+			core->GetAudioPlayback().Play(OpenSound, AudioPreset::Spatial, SFXChannel::Actions, toOpen[0]);
+		}
+	} else {
+		state = closedIndex;
+		if (playsound && !CloseSound.IsEmpty()) {
+			core->GetAudioPlayback().Play(CloseSound, AudioPreset::Spatial, SFXChannel::Actions, toOpen[0]);
+		}
+	}
+	for (const auto& tile : tiles) {
+		overlay->tiles[tile].tileIndex = (ieByte) state;
+	}
+
+	//set door_open as state
+	Flags = (Flags & ~DOOR_OPEN) | (State == !core->HasFeature(GFFlags::REVERSE_DOOR));
 }
 
-// also mark actors to fix position
-bool Door::BlockedOpen(bool open, bool forceOpen) const
+//this is the short name (not the scripting name)
+void Door::SetName(const ResRef& name)
 {
-	const std::vector<SearchmapPoint>& points = open ? open_ib : closed_ib;
-	bool blocked = false;
-
-	// getting all impeded actors flagged for jump
-	Region rgn;
-	rgn.w = SEARCHMAP_TILE_WIDTH;
-	rgn.h = SEARCHMAP_TILE_HEIGHT;
-	for (const SearchmapPoint& p : points) {
-		rgn.origin = p.ToNavmapOrigin();
-		PathMapFlags tmp = area->tileProps.QuerySearchMap(p) & PathMapFlags::ACTOR;
-		if (tmp != PathMapFlags::IMPASSABLE) {
-			auto actors = area->GetActorsInRect(rgn, GA_NO_DEAD | GA_NO_UNSCHEDULED);
-			for (Movable* actor : actors) {
-				if (actor->Modified[IE_DONOTJUMP]) {
-					continue;
-				}
-				actor->Modified[IE_DONOTJUMP] = DNJ_JUMP;
-				blocked = true;
-			}
-		}
-	}
-
-	if ((Flags & DOOR_SLIDE) || forceOpen) {
-		return false;
-	}
-	return blocked;
+	ID = name;
 }
 
-bool Door::SetDoorOpen(bool open, bool playsound)
+void Door::SetTiles(std::vector<ieWord> Tiles)
 {
-	if (playsound && area) {
-		// the door cannot be blocked when opening,
-		// but the actors will be pushed
-		// BlockedOpen will mark actors to be pushed
-		if (BlockedOpen(open, false) && !open) {
-			// clear up the blocking actors
-			area->JumpActors(false);
-			return false;
+	tiles = std::move(Tiles);
+}
+
+bool Door::CanDetectTrap() const
+{
+	// Traps can be detected on all types of infopoint, as long
+	// as the trap is detectable and isn't deactivated.
+	return (Flags & DOOR_DETECTABLE) && Trapped;
+}
+
+void Door::SetDoorLocked(int Locked, int playsound)
+{
+	if (Locked) {
+		if (Flags & DOOR_LOCKED) return;
+		Flags |= DOOR_LOCKED;
+		// only close it in pst, needed for Dead nations (see 4a3e1cb4ef)
+		if (core->HasFeature(GFFlags::REVERSE_DOOR)) SetDoorOpen(false, playsound, 0);
+		if (playsound && !LockSound.IsEmpty()) {
+			core->GetAudioPlayback().Play(LockSound, AudioPreset::Spatial, SFXChannel::Actions, toOpen[0]);
 		}
-		area->JumpActors(true);
-	}
-	if (open) {
-		// TODO(stage 7): the Opened / HarmlessOpened trigger
-		// in PS:T, opening a door does not unlock it; nor in IWD2 (3rd edition rules)
-		if (!reverseDoor && Ticks > 0) {
-			Flags &= ~DOOR_LOCKED; // SetDoorLocked(false, playsound)
+	} else {
+		if (!(Flags & DOOR_LOCKED)) return;
+		Flags &= ~DOOR_LOCKED;
+		if (playsound && !UnLockSound.IsEmpty()) {
+			core->GetAudioPlayback().Play(UnLockSound, AudioPreset::Spatial, SFXChannel::Actions, toOpen[0]);
 		}
 	}
-	// TODO(stage 7): the Closed / HarmlessClosed trigger
-	ToggleTiles(open);
-	// synchronising other data with the door state
-	UpdateDoor();
-	return true;
 }
 
 int Door::IsOpen() const
 {
-	int ret = reverseDoor;
+	int ret = core->HasFeature(GFFlags::REVERSE_DOOR);
 	if (Flags & DOOR_OPEN) {
 		ret = !ret;
 	}
@@ -165,6 +173,7 @@ bool Door::HitTest(const Point& p) const
 	if (Flags & DOOR_HIDDEN) {
 		return false;
 	}
+
 	auto doorpoly = doorTrigger.StatePolygon();
 	if (doorpoly) {
 		if (!doorpoly->PointIn(p)) return false;
@@ -173,23 +182,138 @@ bool Door::HitTest(const Point& p) const
 	} else {
 		if (!ClosedBBox.PointInside(p)) return false;
 	}
+
 	return true;
 }
 
+std::shared_ptr<Gem_Polygon> Door::OpenTriggerArea() const
+{
+	return doorTrigger.StatePolygon(true);
+}
+
+std::shared_ptr<Gem_Polygon> Door::ClosedTriggerArea() const
+{
+	return doorTrigger.StatePolygon(false);
+}
+
+//also mark actors to fix position
+bool Door::BlockedOpen(int Open, int ForceOpen) const
+{
+	const std::vector<SearchmapPoint>* points = Open ? &open_ib : &closed_ib;
+	bool blocked = false;
+
+	//getting all impeded actors flagged for jump
+	Region rgn;
+	rgn.w = SEARCHMAP_TILE_WIDTH;
+	rgn.h = SEARCHMAP_TILE_HEIGHT;
+	for (const SearchmapPoint& p : *points) {
+		rgn.origin = p.ToNavmapOrigin();
+		PathMapFlags tmp = area->tileProps.QuerySearchMap(p) & PathMapFlags::ACTOR;
+		if (tmp != PathMapFlags::IMPASSABLE) {
+			auto actors = area->GetActorsInRect(rgn, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+			for (Actor* actor : actors) {
+				if (actor->GetBase(IE_DONOTJUMP)) {
+					continue;
+				}
+				actor->SetBase(IE_DONOTJUMP, DNJ_JUMP);
+				blocked = true;
+			}
+		}
+	}
+
+	if ((Flags & DOOR_SLIDE) || ForceOpen) {
+		return false;
+	}
+	return blocked;
+}
+
+void Door::SetDoorOpen(int Open, int playsound, ieDword openerID, bool addTrigger)
+{
+	if (playsound) {
+		//the door cannot be blocked when opening,
+		//but the actors will be pushed
+		//BlockedOpen will mark actors to be pushed
+		if (BlockedOpen(Open, 0) && !Open) {
+			//clear up the blocking actors
+			area->JumpActors(false);
+			return;
+		}
+		area->JumpActors(true);
+	}
+	if (Open) {
+		if (addTrigger) {
+			if (Trapped) {
+				AddTrigger(TriggerEntry(trigger_opened, openerID));
+			} else {
+				AddTrigger(TriggerEntry(trigger_harmlessopened, openerID));
+			}
+		}
+
+		// in PS:T, opening a door does not unlock it
+		// iwd2 ar6051 pit traps (eg. the lava switch door) also show it's not true there
+		// except perhaps sometimes on closing?
+		// maybe the Ticks check is enough, we shouldn't touch it on load anywhere
+		if (!core->HasFeature(GFFlags::REVERSE_DOOR) && !core->HasFeature(GFFlags::RULES_3ED) && Ticks > 0) {
+			SetDoorLocked(false, playsound);
+		}
+	} else if (addTrigger) {
+		if (Trapped) {
+			AddTrigger(TriggerEntry(trigger_closed, openerID));
+		} else {
+			AddTrigger(TriggerEntry(trigger_harmlessclosed, openerID));
+		}
+	}
+	ToggleTiles(Open, playsound);
+	//synchronising other data with the door state
+	UpdateDoor();
+
+	core->SetEventFlag(EF_TARGETMODE);
+}
+
+bool Door::TryUnlock(Actor* actor) const
+{
+	if (!(Flags & DOOR_LOCKED)) return true;
+
+	// don't remove key in PS:T!
+	bool removekey = !core->HasFeature(GFFlags::REVERSE_DOOR) && Flags & DOOR_KEY;
+	return Highlightable::TryUnlock(actor, removekey);
+}
+
+void Door::TryDetectSecret(int skill, ieDword actorID)
+{
+	if (Type != ST_DOOR || !(Flags & DOOR_SECRET)) return;
+	if (Visible()) return;
+	if (skill > (signed) DiscoveryDiff) {
+		Flags |= DOOR_FOUND;
+		core->GetAudioPlayback().PlayDefaultSound(DS_FOUNDSECRET, SFXChannel::Hits);
+		if (core->HasFeature(GFFlags::HAS_EE_EFFECTS)) {
+			AddTrigger(TriggerEntry(trigger_secreddoordetected, GetGlobalID()));
+		} else {
+			AddTrigger(TriggerEntry(trigger_detected, actorID));
+		}
+	}
+}
+
+// return true if the door isn't secret or if it is, but was already discovered
 bool Door::Visible() const
 {
 	return (!(Flags & DOOR_SECRET) || (Flags & DOOR_FOUND)) && !(Flags & DOOR_HIDDEN);
 }
 
-} // namespace ie
-
-namespace ie {
-
-std::string Door::dump() const
+void Door::SetNewOverlay(Holder<TileOverlay> Overlay)
 {
-	return std::format("Debugdump of Door {} ({}):\nDoor Open: {}\nDoor Locked: {}\nDoor Trapped: {}\n", GetScriptName().view(),
-			   ID.Str(), IsOpen() ? "Yes" : "No", (Flags & DOOR_LOCKED) ? "Yes" : "No", Trapped ? "Yes" : "No");
+	overlay = std::move(Overlay);
+	ToggleTiles(IsOpen(), false);
 }
+
+void Door::TryPickLock(Actor* actor)
+{
+	if (!Highlightable::TryPickLock(actor, LockDifficulty, LockedStrRef, HCStrings::DoorNotPickable)) return;
+
+	SetDoorLocked(false, true);
+}
+
+
 
 const Point* Door::GetClosestApproach(const Scriptable* src, unsigned int& distance) const
 {
@@ -204,4 +328,27 @@ const Point* Door::GetClosestApproach(const Scriptable* src, unsigned int& dista
 	return p;
 }
 
-} // namespace ie
+std::string Door::dump() const
+{
+	std::string buffer;
+	AppendFormat(buffer, "Debugdump of Door {}:\n", GetScriptName());
+	AppendFormat(buffer, "Door Global ID: {}\n", GetGlobalID());
+	AppendFormat(buffer, "Position: {}\n", Pos);
+	AppendFormat(buffer, "Door Open: {}\n", YesNo(IsOpen()));
+	AppendFormat(buffer, "Door Locked: {}\tDifficulty: {}\n", YesNo(Flags & DOOR_LOCKED), LockDifficulty);
+	AppendFormat(buffer, "Door Trapped: {}\tDifficulty: {}\n", YesNo(Trapped), TrapRemovalDiff);
+	if (Trapped) {
+		AppendFormat(buffer, "Trap Permanent: {} Detectable: {}\n", YesNo(Flags & DOOR_RESET), YesNo(Flags & DOOR_DETECTABLE));
+	}
+	AppendFormat(buffer, "Secret door: {} (Found: {})\n", YesNo(Flags & DOOR_SECRET), YesNo(Flags & DOOR_FOUND));
+	ResRef name = "NONE";
+	if (Scripts[0]) {
+		name = Scripts[0]->GetName();
+	}
+	AppendFormat(buffer, "Script: {}, Key ({}) removed: {}, Dialog: {}\n", name, KeyResRef, YesNo(Flags & DOOR_KEY), Dialog);
+	Log(LogLevel::Debug, "Door", "{}", buffer);
+	return buffer;
+}
+
+
+}

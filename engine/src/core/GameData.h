@@ -31,6 +31,10 @@ public:
 
 	// GemRB GameData::LoadTable (cached; nullptr if missing).
 	std::shared_ptr<const Table2DA> LoadTable(const ResRef& name, bool silent = false);
+	// GameData::ReadResRefTable: column 0 of each row, "*" read as empty
+	bool ReadResRefTable(const ResRef& tableName, std::vector<ResRef>& data);
+	std::vector<ResRef> defaultSounds; // defsound.2da, indexed by DS_* (defsounds.h)
+
 	// Interface::LoadSymbol + GetSymbol: an IDS table, cached; mutable because the script
 	// engine adds gemact/gemtrig symbols to it, as GemRB does
 	std::shared_ptr<IdsTable> LoadSymbol(const ResRef& name);

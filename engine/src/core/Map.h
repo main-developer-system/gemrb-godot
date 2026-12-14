@@ -73,8 +73,11 @@ public:
 	bool IsWalkableTo(const Point& s, const Point& d, bool actorsAreBlocking, const Movable* caller) const;
 	void AdjustPositionNavmap(Point& goal, const Size& radius = Size()) const;
 	Movable* GetActor(const Point& p, const Movable* checker) const; // GA_NO_DEAD | GA_NO_UNSCHEDULED | GA_NO_SELF
+	// Map::ResetStencilViewport: GemRB rebuilds its screen stencil after a wall toggles;
+	// our per-object stencils compare their wall lists each frame, so nothing to do
+	void ResetStencilViewport() const {}
 	// Map::GetActorsInRect
-	std::vector<Movable*> GetActorsInRect(const Region& rgn, int excludeFlags) const;
+	std::vector<Actor*> GetActorsInRect(const Region& rgn, int excludeFlags) const;
 	// Map::JumpActors: actors marked DNJ_JUMP (by a door) move to the nearest free spot
 	void JumpActors(bool jump);
 	void ClearSearchMapFor(const Movable* actor);

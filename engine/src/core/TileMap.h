@@ -14,8 +14,16 @@ namespace ie {
 
 class TileMap {
 public:
-	Door* AddDoor(std::unique_ptr<Door> door)
+	// TileMap::AddDoor; GemRB passes its own overlays[0], ours comes from the Godot area
+	Door* AddDoor(Holder<TileOverlay> overlay, const ResRef& ID, const ieVariable& Name, unsigned int Flags,
+		      int ClosedIndex, std::vector<ieWord> indices, DoorTrigger&& dt)
 	{
+		auto door = std::make_unique<Door>(std::move(overlay), std::move(dt));
+		door->Flags = Flags;
+		door->closedIndex = ClosedIndex;
+		door->SetTiles(std::move(indices));
+		door->SetName(ID);
+		door->SetScriptName(Name);
 		doors.push_back(std::move(door));
 		return doors.back().get();
 	}

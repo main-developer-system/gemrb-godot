@@ -183,7 +183,7 @@ void Highlightable::DetectTrap(int skill, ieDword actorID)
 	}
 }
 
-// ---- deferred: no member named 'GetAudioPlayback' in 'ie::Interface'
+// ---- deferred: no member named 'Autopause' in 'ie::Interface'
 void Highlightable::SetTrapDetected(int detected)
 {
 	if (detected == TrapDetected)

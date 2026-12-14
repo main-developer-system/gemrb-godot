@@ -5,6 +5,7 @@
 // that script scheduling depends on. It always exists, so tests without a UI run.
 #pragma once
 
+#include "Audio.h"
 #include "GFFlags.h"
 #include "Game.h"
 #include "Region.h"
@@ -15,6 +16,23 @@
 #include <cstdint>
 
 namespace ie {
+
+//events that are called out of drawwindow
+//they wait until the condition is right
+#define EF_CONTROL     1 //updates the game window statuses
+#define EF_SHOWMAP     2 //starts worldmap
+#define EF_PORTRAIT    4 //updates portraits
+#define EF_ACTION      8 //updates the actions bar
+#define EF_UPDATEANIM  16 //updates avatar animation
+#define EF_SEQUENCER   32 //starts sequencer/contingency creation
+#define EF_IDENTIFY    64 //starts identify screen
+#define EF_SELECTION   128 //selection changed
+#define EF_OPENSTORE   256 //open store window
+#define EF_EXPANSION   512 //upgrade game request
+#define EF_CREATEMAZE  1024 //call the maze generator
+#define EF_RESETTARGET 2048 //reset the mouse cursor
+#define EF_TARGETMODE  4096 //update the mouse cursor
+#define EF_TEXTSCREEN  8192 //start a textscreen
 
 class GameData;
 class IdsTable;
@@ -67,6 +85,14 @@ public:
 	// Interface::~Interface: stops the path scheduler's worker threads
 	void Shutdown();
 	// Interface::HasFeature
+	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
+	void SetEventFlag(int flag) { EventFlag |= flag; }
+	int EventFlag = 0;
+
+	// Interface::GetAudioPlayback (sounds play from stage 12)
+	AudioPlayback& GetAudioPlayback() { return audioPlayback; }
+	AudioPlayback audioPlayback;
+
 	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
 	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }
 	Game* GetGame() { return &game; }

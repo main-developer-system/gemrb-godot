@@ -37,6 +37,12 @@ void Interface::Init(GameData& gd)
 	const unsigned int workerThreads = hardwareThreads > 0 ? hardwareThreads - 1 : 0;
 	PathFinderScheduler::Start(uint16_t(std::clamp<unsigned int>(workerThreads, 2, 8)), "immediate");
 
+	// Interface::Init
+	if (!gd.ReadResRefTable(ResRef("defsound"), gd.defaultSounds)) {
+		Log(LogLevel::Error, "Core", "Cannot find defsound.2da.");
+	}
+	audioPlayback.defaultSounds = gd.defaultSounds;
+
 	// Game::Game: loading master areas
 	game.mastarea.clear();
 	if (auto table = gamedata->LoadTable("mastarea")) {

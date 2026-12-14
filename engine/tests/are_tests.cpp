@@ -93,7 +93,13 @@ int main(int argc, char** argv)
 				WallPolygonGroup ow, cw;
 				for (int i : wd->openPolys) ow.push_back(polys[size_t(i)]);
 				for (int i : wd->closedPolys) cw.push_back(polys[size_t(i)]);
-				Door door(d, wd->closed, wd->cells, DoorTrigger(d.open, ow, d.closed, cw), false);
+				auto overlay = std::make_shared<TileOverlay>(size_t(map.w / 64 + 1) * size_t(map.h / 64 + 1));
+				WallPolygonGroup owCopy = ow, cwCopy = cw;
+				Door& door = *nav.GetTileMap()->AddDoor(overlay, d.shortName, ieVariable(d.longName), d.flags, wd->closed,
+									std::vector<ieWord>(wd->cells.begin(), wd->cells.end()),
+									DoorTrigger(d.open, std::move(owCopy), d.closed, std::move(cwCopy)));
+				door.open_ib = d.openImpeded;
+				door.closed_ib = d.closedImpeded;
 				door.SetMap(&nav);
 				auto doorBits = [&](const std::vector<SearchmapPoint>& pts, bool want) {
 					for (const auto& p : pts) {
@@ -104,7 +110,7 @@ int main(int argc, char** argv)
 				};
 				for (bool open : { false, true, false }) {
 					++doorToggles;
-					door.SetDoorOpen(open, false);
+					door.SetDoorOpen(open, false, 0);
 					if (bool(door.IsOpen()) != open) problem(k.ref, "door " + d.longName + " did not change state");
 					if (!doorBits(open ? d.openImpeded : d.closedImpeded, true)) problem(k.ref, "door " + d.longName + " does not block its cells");
 					// cells shared by both states stay blocked; the rest must be free
@@ -117,7 +123,12 @@ int main(int argc, char** argv)
 					if (!doorBits(other, false)) problem(k.ref, "door " + d.longName + " still blocks the other state's cells");
 					for (const auto& wp : ow) if (bool(wp->wallFlag & WF_DISABLED) == open) problem(k.ref, "door " + d.longName + " open walls wrong");
 					for (const auto& wp : cw) if (bool(wp->wallFlag & WF_DISABLED) != open) problem(k.ref, "door " + d.longName + " closed walls wrong");
-					if (door.TileState() != uint8_t(open ? !wd->closed : wd->closed)) problem(k.ref, "door " + d.longName + " tile state wrong");
+					for (uint16_t cell : wd->cells) {
+						if (cell < overlay->tiles.size() && overlay->tiles[cell].tileIndex != uint8_t(open ? !wd->closed : wd->closed)) {
+							problem(k.ref, "door " + d.longName + " tile state wrong");
+							break;
+						}
+					}
 				}
 			}
 		}

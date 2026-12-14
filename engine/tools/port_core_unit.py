@@ -17,8 +17,13 @@ dst = os.path.join(root, 'src', 'core', name + '.cpp')
 subprocess.run([sys.executable, '-I', os.path.join(here, 'port.py'), src, dst], check=True)
 c = open(dst).read()
 for a, b in (('#include "Scriptable/', '#include "'), ('#include "GameScript/', '#include "script/'),
-             ('#include "defsounds.h"\n', ''), ('#include "GUI/GameControl.h"\n', '')):
+             ('#include "GUI/GameControl.h"\n', '')):
     c = c.replace(a, b)
+# headers of classes not ported yet: their users are deferred by the compile below
+def _exists(m):
+    h = m.group(1)
+    return m.group(0) if os.path.exists(os.path.join(root, 'src', 'core', h)) else ''
+c = re.sub(r'#include "([^"]+)"\n', _exists, c)
 # the overhead text widget arrives in stage 8; dumps show the string's strref meanwhile
 c = c.replace('"InfoString: {}\\n", fmt::WideToChar { overHead.GetText() }', '"InfoString: strref {}\\n", ieDword(StrRef)')
 c = re.sub(r'(?<![>.\w])gamedata->', 'core->gamedata->', c)
@@ -29,3 +34,4 @@ deferred = os.path.join(root, 'src', 'core', 'deferred', name + '.cpp.txt')
 if os.path.exists(deferred):
     os.remove(deferred)
 subprocess.run([sys.executable, '-I', os.path.join(here, 'defer_unbuildable.py'), build, dst], check=True)
+subprocess.run([sys.executable, '-I', os.path.join(here, 'stub_deferred.py'), name], check=True)

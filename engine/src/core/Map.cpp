@@ -288,9 +288,9 @@ Movable* Map::GetActor(const Point& p, const Movable* checker) const
 	return nullptr;
 }
 
-std::vector<Movable*> Map::GetActorsInRect(const Region& rgn, int excludeFlags) const
+std::vector<Actor*> Map::GetActorsInRect(const Region& rgn, int excludeFlags) const
 {
-	std::vector<Movable*> actorlist;
+	std::vector<Actor*> actorlist;
 	actorlist.reserve(actors.size());
 	for (auto* actor : actors) {
 		if (!actor->ValidTarget(excludeFlags)) continue;

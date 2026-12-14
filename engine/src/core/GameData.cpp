@@ -155,4 +155,27 @@ int GameData::GetVar(const std::string& name, int def) const
 	return it == vars.end() ? def : it->second;
 }
 
+bool GameData::ReadResRefTable(const ResRef& tableName, std::vector<ResRef>& data)
+{
+	if (!data.empty()) {
+		data.clear();
+	}
+	auto tm = LoadTable(tableName);
+	if (!tm) {
+		Log(LogLevel::Error, "GameData", "Cannot find {}.2da.", tableName);
+		return false;
+	}
+
+	Table2DA::index_t count = tm->GetRowCount();
+	data.resize(count);
+	for (Table2DA::index_t i = 0; i < count; i++) {
+		data[i] = ResRef(tm->QueryField(i, 0));
+		// * marks an empty resource
+		if (data[i][0] == '*') {
+			data[i] = ResRef();
+		}
+	}
+	return true;
+}
+
 } // namespace ie

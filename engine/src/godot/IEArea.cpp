@@ -2,6 +2,7 @@
 #include "Interface.h"
 #include "IEArea.h"
 
+#include "defsounds.h"
 #include "ie_cursors.h"
 
 #include "AreaProps.h"
@@ -417,10 +418,10 @@ PackedStringArray IEArea::get_door_names() const
 
 void IEArea::ApplyDoorTiles(const ie::Door& d)
 {
-	// GemRB Door::ToggleTiles: every door cell shows the door's tile index
-	for (uint16_t cell : d.Tiles()) {
+	// Door::ToggleTiles set the door's cells in the overlay; show them
+	for (uint16_t cell : d.tiles) {
 		if (cell >= cells.size()) continue;
-		cells[cell].tileIndex = d.TileState();
+		cells[cell].tileIndex = d.overlay->tiles[cell].tileIndex;
 		WriteCell(cell);
 	}
 	dirty = true;
@@ -432,7 +433,8 @@ bool IEArea::set_door_open(const String& name, bool open)
 	ie::ResRef ref(std::string(name.utf8().get_data()));
 	for (auto& d : areDoors) {
 		if (d->ID != ref) continue;
-		const bool ok = d->SetDoorOpen(open, true);
+		d->SetDoorOpen(open, true, 0);
+		const bool ok = bool(d->IsOpen()) == open; // a closing door creatures block stays open
 		ApplyDoorTiles(*d);
 		for (ObjectID id : actorIds) { // pushed creatures
 			if (auto* a = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) a->SyncPosition();
@@ -834,24 +836,82 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 		anims.insert(it, std::move(a));
 	}
 
-	// GetDoor: each ARE door animates the WED door of the same name
-	const bool reverseDoor = gd.HasFeature("ReverseDoor");
+	// AREImporter::GetDoor: each ARE door animates the WED door of the same name
+	tileOverlay = std::make_shared<ie::TileOverlay>(cells.size());
+	for (size_t i = 0; i < cells.size(); ++i) tileOverlay->tiles[i].tileIndex = cells[i].tileIndex;
+	const auto& defaultSounds = gd.defaultSounds;
+	auto defaultSound = [&](size_t idx) { return idx < defaultSounds.size() ? defaultSounds[idx] : ie::ResRef(); };
 	for (const auto& d : are->doors) {
 		const ie::WedDoor* wd = nullptr;
 		for (const auto& w : doors) {
 			if (w.name == d.shortName) wd = &w;
 		}
+		// Getting Door Information from the WED File
 		bool baseClosed = wd ? wd->closed : false;
-		if (reverseDoor) baseClosed = !baseClosed;
+		if (ie::core->HasFeature(ie::GFFlags::REVERSE_DOOR)) {
+			baseClosed = !baseClosed;
+		}
+		uint32_t doorFlags = d.flags;
+		uint16_t trapDetect = d.trapDetect, trapDetected = d.trapDetected;
+		// iwd2 workaround: two ar6051 doors, acting as switches have detectable traps in the original, yet are missing the bit
+		const ie::ieVariable longName(d.longName);
+		if (longName == ie::ieVariable("AR6051_Lava_Switch") || longName == ie::ieVariable("AR6051_Acid_Switch")) {
+			doorFlags |= DOOR_DETECTABLE;
+			trapDetect = 30;
+			trapDetected = 0;
+		}
 		ie::WallPolygonGroup openWalls, closedWalls;
 		if (wd) {
 			for (int i : wd->openPolys) openWalls.push_back(polygons[size_t(i)]);
 			for (int i : wd->closedPolys) closedWalls.push_back(polygons[size_t(i)]);
 		}
 		ie::DoorTrigger dt(d.open, std::move(openWalls), d.closed, std::move(closedWalls));
-		auto door = std::make_unique<ie::Door>(d, baseClosed, wd ? wd->cells : std::vector<uint16_t>(), std::move(dt), reverseDoor);
+		std::vector<ie::ieWord> indices;
+		if (wd) indices.assign(wd->cells.begin(), wd->cells.end());
+		ie::Door* door = nav->GetTileMap()->AddDoor(tileOverlay, d.shortName, longName, doorFlags, baseClosed, std::move(indices), std::move(dt));
+		door->OpenBBox = d.openBBox;
+		door->ClosedBBox = d.closedBBox;
+		door->open_ib = d.openImpeded;
+		door->closed_ib = d.closedImpeded;
 		door->SetMap(nav.get());
-		areDoors.push_back(nav->GetTileMap()->AddDoor(std::move(door)));
+
+		door->OriginalName = longName;
+		door->hp = d.hp;
+		door->ac = d.ac;
+		door->TrapDetectionDiff = trapDetect;
+		door->TrapRemovalDiff = d.trapRemoval;
+		door->Trapped = d.trapped;
+		door->TrapDetected = trapDetected;
+		door->TrapLaunch = d.trapLaunch;
+
+		door->Cursor = d.cursor;
+		door->KeyResRef = d.key;
+		door->SetScript(d.script, 0);
+
+		door->toOpen[0] = d.toOpen[0];
+		door->toOpen[1] = d.toOpen[1];
+		// Leave the default sound untouched
+		if (!d.openSound.IsEmpty()) {
+			door->OpenSound = d.openSound;
+		} else {
+			door->OpenSound = defaultSound((doorFlags & DOOR_SECRET) ? DS_HOPEN : DS_OPEN);
+		}
+		if (!d.closeSound.IsEmpty()) {
+			door->CloseSound = d.closeSound;
+		} else {
+			door->CloseSound = defaultSound((doorFlags & DOOR_SECRET) ? DS_HCLOSE : DS_CLOSE);
+		}
+		ie::ieStrRef openStrRef = ie::ieStrRef(d.lockedStrRef);
+		if (openStrRef == ie::ieStrRef(0)) openStrRef = ie::ieStrRef::INVALID; // rewrite 0 to -1
+		door->LockedStrRef = openStrRef;
+
+		door->DiscoveryDiff = d.discoveryDiff;
+		door->LockDifficulty = d.lockDifficulty;
+		door->LinkedInfo = ie::ieVariable(d.linkedInfo);
+		// these 2 fields are not sure
+		door->NameStrRef = ie::ieStrRef(d.nameStrRef);
+		door->SetDialog(d.dialog);
+		areDoors.push_back(door);
 	}
 	// AREImporter::GetInfoPoint: trap, info and travel regions become scriptables
 	for (const auto& r : are->regions) {
@@ -889,7 +949,7 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 	}
 	// setting up doors at the end, so actors can be bumped if needed
 	for (auto& d : areDoors) {
-		d->SetDoorOpen(d->IsOpen(), false);
+		d->SetDoorOpen(d->IsOpen(), false, 0);
 		ApplyDoorTiles(*d);
 	}
 	DrawObjectDebug();
