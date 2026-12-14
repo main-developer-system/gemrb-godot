@@ -22,15 +22,22 @@ namespace ie {
 template<int SIZE>
 using ColorPal = std::array<Color, SIZE>;
 
+class Item;
+
 class GameData {
 public:
 	GameData(const ResourceManager& rm, const std::string& gemrbDataPath, const std::string& gameType);
+	~GameData(); // in the .cpp, where Item is complete
 
 	const ResourceManager& RM() const { return rm; }
 	const std::string& GameType() const { return gameType; }
 
 	// GemRB GameData::LoadTable (cached; nullptr if missing).
 	std::shared_ptr<const Table2DA> LoadTable(const ResRef& name, bool silent = false);
+	// GameData::GetItem: an ITM, loaded once and cached; nullptr if missing
+	Item* GetItem(const ResRef& resname, bool silent = false);
+	void FreeItem(Item const* itm, const ResRef& name, bool free = false) {}
+
 	// GameData::ReadResRefTable: column 0 of each row, "*" read as empty
 	bool ReadResRefTable(const ResRef& tableName, std::vector<ResRef>& data);
 	std::vector<ResRef> defaultSounds; // defsound.2da, indexed by DS_* (defsounds.h)
@@ -80,6 +87,7 @@ private:
 	std::unordered_map<uint64_t, std::shared_ptr<const AnimationFactory>> factories;
 	std::unordered_map<uint64_t, std::shared_ptr<const Palette>> paletteCache;
 	std::unordered_map<std::string, int> vars;
+	std::unordered_map<uint64_t, std::unique_ptr<Item>> itemCache;
 	std::shared_ptr<const Table2DA> animFPS;
 	bool animFPSLoaded = false;
 };

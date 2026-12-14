@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GameData.h"
 
+#include "ITMImporter.h"
+#include "Item.h"
 #include "Log.h"
 
 namespace ie {
@@ -153,6 +155,33 @@ int GameData::GetVar(const std::string& name, int def) const
 {
 	auto it = vars.find(name);
 	return it == vars.end() ? def : it->second;
+}
+
+GameData::~GameData() = default;
+
+Item* GameData::GetItem(const ResRef& resname, bool silent)
+{
+	if (resname.IsEmpty()) {
+		return nullptr;
+	}
+	std::lock_guard<std::mutex> g(lock);
+	auto found = itemCache.find(resname.Key());
+	if (found != itemCache.end()) {
+		return found->second.get();
+	}
+	auto str = rm.Get(resname, RES_ITM);
+	if (!str) {
+		if (!silent) Log(LogLevel::Error, "GameData", "Cannot find item {}.", resname);
+		return nullptr;
+	}
+	ITMImporter sm;
+	if (!sm.Open(str.release())) {
+		return nullptr;
+	}
+	auto newItem = std::make_unique<Item>();
+	newItem->Name = resname;
+	sm.GetItem(newItem.get());
+	return (itemCache[resname.Key()] = std::move(newItem)).get();
 }
 
 bool GameData::ReadResRefTable(const ResRef& tableName, std::vector<ResRef>& data)

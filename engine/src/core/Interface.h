@@ -97,6 +97,11 @@ public:
 	Actor* GetFirstSelectedPC(bool forced);
 	Actor* GetFirstSelectedActor();
 
+	// InterfaceConfig: the port always runs as the game, never as a conversion library
+	struct {
+		bool UseAsLibrary = false;
+	} config;
+
 	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
 	void SetEventFlag(int flag) { EventFlag |= flag; }
 	int EventFlag = 0;

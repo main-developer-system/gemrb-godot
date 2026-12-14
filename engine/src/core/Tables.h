@@ -2,7 +2,10 @@
 // 2DA tables (GemRB plugins/2DAImporter) and IDS symbol tables (plugins/IDSImporter).
 #pragma once
 
+#include "Common.h"
 #include "DataStream.h"
+#include "ResRef.h"
+#include "ie_types.h"
 
 #include <cstdint>
 #include <string>
@@ -29,7 +32,16 @@ public:
 	const std::string& QueryField(const std::string& row, const std::string& column) const;
 	const std::string& QueryDefault() const { return defVal; }
 	int32_t QueryFieldSigned(index_t row, index_t column) const;
+	// TableMgr::QueryFieldSigned<T>
+	template<typename T>
+	T QueryFieldSigned(index_t row, index_t column) const { return T(QueryFieldSigned(row, column)); }
 	index_t GetRowIndex(const std::string& key) const;
+	index_t GetRowIndex(const ResRef& key) const { return GetRowIndex(key.Str()); }
+	index_t GetRowIndex(const char* key) const { return GetRowIndex(std::string(key)); }
+	// TableMgr::QueryFieldUnsigned<T> / QueryFieldAsStrRef
+	template<typename T>
+	T QueryFieldUnsigned(index_t row, index_t column) const { return strtounsigned<T>(QueryField(row, column).c_str()); }
+	ieStrRef QueryFieldAsStrRef(index_t row, index_t column) const { return static_cast<ieStrRef>(QueryFieldUnsigned<ieDword>(row, column)); }
 	index_t GetColumnIndex(const std::string& key) const;
 	const std::string& GetColumnName(index_t i) const;
 	const std::string& GetRowName(index_t i) const;
@@ -61,5 +73,7 @@ private:
 };
 
 bool EqualsNoCase(const std::string& a, const std::string& b);
+
+using TableMgr = Table2DA; // GemRB's name for the 2DA table interface
 
 } // namespace ie

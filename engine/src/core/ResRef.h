@@ -17,6 +17,7 @@ namespace ie {
 class ResRef {
 public:
 	ResRef() = default;
+	static constexpr size_t Size = 8; // CString.h FixedSizeString::Size
 	ResRef(std::string_view s) // NOLINT(google-explicit-constructor)
 	{
 		size_t n = s.size() < 8 ? s.size() : 8;
@@ -59,6 +60,8 @@ public:
 		return k;
 	}
 	bool IsEmpty() const { return chars[0] == '\0'; }
+	void Reset() { *this = ResRef(); } // FixedSizeString::Reset
+	bool BeginsWith(std::string_view sv) const noexcept { return sv.size() <= 8 && strncasecmp(chars, sv.data(), sv.size()) == 0; }
 	std::string Str() const { std::string s(chars, strnlen(chars, 8)); for (char& ch : s) if (ch >= 'A' && ch <= 'Z') ch = char(ch + 32); return s; }
 	bool operator==(const ResRef& o) const { return Key() == o.Key(); }
 	bool operator!=(const ResRef& o) const { return Key() != o.Key(); }

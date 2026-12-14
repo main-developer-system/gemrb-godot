@@ -191,6 +191,7 @@ struct RuntimeFormat {
 template<size_t N>
 class FixedString {
 public:
+	static constexpr size_t Size = N; // CString.h FixedSizeString::Size
 	FixedString() = default;
 	FixedString(std::string_view s) { Assign(s); } // NOLINT
 	FixedString(const std::string& s) { Assign(std::string_view(s)); } // NOLINT
