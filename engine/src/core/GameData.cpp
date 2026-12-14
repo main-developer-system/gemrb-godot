@@ -36,9 +36,9 @@ GameData::GameData(const ResourceManager& rm_, const std::string& gamePath, cons
 	if (haveDefaults) {
 		for (const auto& group : defaults.Sections()) {
 			for (const auto& key : group.keyOrder) {
-				if (vars.count(key)) continue;
+				if (vars.Contains(key)) continue;
 				int value = atoi(group.Get(key)->c_str());
-				vars[key] = haveOverrides ? overrides.GetInt(group.name, key, value) : value;
+				vars.Set(key, haveOverrides ? overrides.GetInt(group.name, key, value) : value);
 			}
 		}
 	}
@@ -153,8 +153,7 @@ float GameData::GetAnimationFPS(const ResRef& anim)
 
 int GameData::GetVar(const std::string& name, int def) const
 {
-	auto it = vars.find(name);
-	return it == vars.end() ? def : it->second;
+	return vars.Get(name, def);
 }
 
 GameData::~GameData() = default;

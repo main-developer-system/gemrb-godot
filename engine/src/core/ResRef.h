@@ -3,6 +3,7 @@
 // stored lowercased and NUL-padded so it hashes and compares as one 64-bit word.
 #pragma once
 
+#include <unordered_map>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -94,6 +95,10 @@ struct ResKey {
 struct ResRefHash {
 	size_t operator()(const ResRef& r) const noexcept { return std::hash<uint64_t>()(r.Key()); }
 };
+
+// GemRB Resource.h ResRefMap
+template<typename T>
+using ResRefMap = std::unordered_map<ResRef, T, ResRefHash>;
 
 struct ResKeyHash {
 	size_t operator()(const ResKey& k) const noexcept

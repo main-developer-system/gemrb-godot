@@ -26,7 +26,10 @@ for b in blocks:
         b = b[b.index('*/') + 2:]
     lines = [ln for ln in b.split('\n') if not ln.lstrip().startswith('//')]
     text = '\n'.join(lines)
-    head = text[:text.index('{')].strip()
+    # the body opens on a line of its own in GemRB's style; a '{' before it may be
+    # inside a constructor's initializer list (viewport(Point { 0, 0 }, ...))
+    m = re.search(r'\n\{[ \t]*\n', text)
+    head = (text[:m.start()] if m else text[:text.index('{')]).strip()
     m = re.search(r'([\w:~]+)\s*\(', head)
     if not m or '::' not in m.group(1):
         continue  # not a member definition (a free helper is only reached through one)

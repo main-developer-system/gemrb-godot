@@ -20,6 +20,7 @@
 
 #include "EnumFlags.h"
 #include "Platform.h"
+#include "EnumIndex.h"
 #include "Region.h"
 
 namespace ie {
@@ -137,32 +138,15 @@ inline T CeilDiv(T dividend, T divisor)
 	return (dividend - divisor - 1) / divisor;
 }
 
-// ---- EnumArray (GemRB EnumIndex.h) ------------------------------------------
-// for (E e : EnumIterator<E>()) visits every value below E::count.
-template<typename E>
-struct EnumIterator {
-	struct It {
-		size_t i;
-		E operator*() const { return E(i); }
-		It& operator++() { ++i; return *this; }
-		bool operator!=(const It& o) const { return i != o.i; }
-	};
-	It begin() const { return { 0 }; }
-	It end() const { return { size_t(E::count) }; }
-};
-template<typename E, typename T>
-struct EnumArray : std::array<T, size_t(E::count)> {
-	using base = std::array<T, size_t(E::count)>;
-	using base::operator[];
-	T& operator[](E e) { return base::operator[](size_t(e)); }
-	const T& operator[](E e) const { return base::operator[](size_t(e)); }
-};
+// EnumArray, EnumIterator, EnumBitset, EnumIndex: GemRB EnumIndex.h, copied whole
 
 // ---- FixedSizeString (GemRB Strings/StringView + FixedSizeString) -------------
 // Case-preserving, compares case-insensitively, silently truncates to N chars.
 // GemRB StringView and DataStream strpos_t
 using StringView = std::string_view;
 using strpos_t = size_t;
+// GemRB System/VFS.h path_t
+using path_t = std::string;
 
 // GemRB YesNo
 inline std::string YesNo(bool test)
@@ -249,6 +233,18 @@ public:
 	bool operator!=(const FixedString<M>& o) const { return !(*this == o.view()); }
 	bool operator==(const char* o) const { return *this == std::string_view(o); }
 	bool operator!=(const char* o) const { return !(*this == std::string_view(o)); }
+	// GemRB FixedSizeString::operator<, with its strnicmp: case-insensitive order (std::map keys)
+	template<size_t M>
+	bool operator<(const FixedString<M>& o) const
+	{
+		std::string_view a = view(), b = o.view();
+		size_t n = std::min(a.size(), b.size());
+		for (size_t i = 0; i < n; ++i) {
+			int ca = std::tolower((unsigned char) a[i]), cb = std::tolower((unsigned char) b[i]);
+			if (ca != cb) return ca < cb;
+		}
+		return a.size() < b.size();
+	}
 
 private:
 	char buf[N + 1] = {}; // +1 keeps it NUL terminated, like GemRB

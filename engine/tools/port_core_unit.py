@@ -15,11 +15,13 @@ root = os.path.dirname(here)
 src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', 'Scriptable', name + '.cpp')
 if not os.path.exists(src):  # a core class outside Scriptable/ (Item, Inventory, EffectQueue...)
     src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', name + '.cpp')
+if not os.path.exists(src):  # the GUI classes the core drives (GameControl)
+    src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', 'GUI', name + '.cpp')
 dst = os.path.join(root, 'src', 'core', name + '.cpp')
 subprocess.run([sys.executable, '-I', os.path.join(here, 'port.py'), src, dst], check=True)
 c = open(dst).read()
 for a, b in (('#include "Scriptable/', '#include "'), ('#include "GameScript/', '#include "script/'),
-             ('#include "GUI/GameControl.h"\n', '')):
+             ('#include "GUI/', '#include "')):
     c = c.replace(a, b)
 # headers of classes not ported yet: their users are deferred by the compile below
 def _exists(m):

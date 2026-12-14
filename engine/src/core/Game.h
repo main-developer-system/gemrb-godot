@@ -10,6 +10,15 @@
 
 namespace ie {
 
+// GemRB Game.h
+enum class JournalSection : uint8_t {
+	Main,
+	Unsolved,
+	Solved,
+	User,
+	UserBit
+};
+
 class Actor;
 class Map;
 

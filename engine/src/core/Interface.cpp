@@ -18,6 +18,11 @@ namespace ie {
 static Interface theCore;
 Interface* core = &theCore;
 
+variables_t& Interface::GetDictionary()
+{
+	return gamedata->vars;
+}
+
 void Interface::Init(GameData& gd)
 {
 	gamedata = &gd;

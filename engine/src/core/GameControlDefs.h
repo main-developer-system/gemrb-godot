@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#pragma once
+#ifndef GAMECONTROLDEFS_H
+#define GAMECONTROLDEFS_H
 
 // dialog flags
 #define DF_IN_DIALOG          1
@@ -42,3 +43,4 @@ enum class TargetMode {
 	Pick
 };
 
+#endif // GAMECONTROLDEFS_H

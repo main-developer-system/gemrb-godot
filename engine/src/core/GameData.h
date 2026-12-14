@@ -6,6 +6,7 @@
 
 #include <map>
 
+#include "StringMap.h"
 #include "Animation.h"
 #include "IniFile.h"
 #include "ResourceManager.h"
@@ -18,6 +19,9 @@
 #include <vector>
 
 namespace ie {
+
+// GemRB InterfaceConfig.h
+using variables_t = StringMap<int32_t>;
 
 template<int SIZE>
 using ColorPal = std::array<Color, SIZE>;
@@ -68,7 +72,8 @@ public:
 
 	// GemRB's game dictionary values that rendering reads ("Translucent Shadows" ...).
 	int GetVar(const std::string& name, int def = 0) const;
-	void SetVar(const std::string& name, int value) { vars[name] = value; }
+	void SetVar(const std::string& name, int value) { vars.Set(name, value); }
+	variables_t vars; // GemRB Interface::vars (Interface::GetDictionary returns it): case-insensitive, as GemRB
 
 private:
 	template<int SIZE>
@@ -86,7 +91,6 @@ private:
 	std::unordered_map<uint64_t, std::shared_ptr<IdsTable>> symbols;
 	std::unordered_map<uint64_t, std::shared_ptr<const AnimationFactory>> factories;
 	std::unordered_map<uint64_t, std::shared_ptr<const Palette>> paletteCache;
-	std::unordered_map<std::string, int> vars;
 	std::unordered_map<uint64_t, std::unique_ptr<Item>> itemCache;
 	std::shared_ptr<const Table2DA> animFPS;
 	bool animFPSLoaded = false;

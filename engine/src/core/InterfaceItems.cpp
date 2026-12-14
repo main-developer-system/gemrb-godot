@@ -63,7 +63,7 @@ bool Interface::ReadItemTable(const ResRef& TableName, const std::string& Prefix
 bool Interface::ReadRandomItems()
 {
 	//rt norm or rt fury
-	ieDword difflev = ieDword(gamedata->GetVar("Nightmare Mode", 0)); // GemRB: vars.Get
+	ieDword difflev = GetDictionary().Get("Nightmare Mode", 0);
 	RtRows.clear();
 
 	auto tab = core->gamedata->LoadTable("randitem");

@@ -9,6 +9,7 @@
 #include "DataStream.h"
 #include "GameTime.h"
 #include "ResRef.h"
+#include "StringMap.h"
 
 #include <unordered_map>
 #include <vector>
@@ -62,6 +63,9 @@ public:
 #define EF_TEXTSCREEN  8192 //start a textscreen
 
 class GameData;
+
+// GemRB InterfaceConfig.h
+using variables_t = StringMap<int32_t>;
 class IdsTable;
 class Scriptable;
 
@@ -150,6 +154,8 @@ public:
 
 	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
 	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }
+	// Interface::GetDictionary: the engine variables (gemrb.cfg, baldur.ini and the GUI's)
+	variables_t& GetDictionary();
 	Game* GetGame() { return &game; }
 	const Game* GetGame() const { return &game; }
 	// Interface::LoadSymbol / GetSymbol: IDS tables by index, loaded through GameData

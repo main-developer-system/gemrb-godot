@@ -1,0 +1,306 @@
+// ---- deferred: use of undeclared identifier 'VideoDriver'
+void View::DrawBackground(const Region* rgn) const
+{
+	if (backgroundColor.a > 0) {
+		if (rgn) {
+			Region r = ConvertRegionToWindow(*rgn);
+			VideoDriver->DrawRect(r, backgroundColor, true);
+		} else if (window) {
+			assert(superView);
+			Region r = superView->ConvertRegionToWindow(frame);
+			VideoDriver->DrawRect(r, backgroundColor, true);
+		} else {
+			// FIXME: this is a Window and we need this hack because Window::WillDraw() changed the coordinate system
+			VideoDriver->DrawRect(Region(Point(), Dimensions()), backgroundColor, true);
+		}
+	}
+
+	// NOTE: technically it's possible for the BG to be smaller than the view
+	// if this were to happen then the areas outside the BG wouldnt get redrawn
+	// you should make sure the background color is set to something suitable in those cases
+
+	if (background) {
+		if (rgn) {
+			Region intersect = rgn->Intersect(background->Frame);
+			Point screenPt = ConvertPointToWindow(intersect.origin);
+			Region toClip(screenPt, intersect.size);
+			VideoDriver->BlitSprite(background, intersect, toClip, BlitFlags::BLENDED);
+		} else {
+			Point dp = ConvertPointToWindow(Point(background->Frame.x, background->Frame.y));
+			VideoDriver->BlitSprite(background, dp);
+		}
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'ZoneScoped'
+void View::Draw()
+{
+	TRACY(ZoneScoped);
+	if (flags & Invisible) return;
+
+	const Region clip = VideoDriver->GetScreenClip();
+	const Region& drawFrame = DrawingFrame();
+	const Region& intersect = clip.Intersect(drawFrame);
+	if (intersect.size.IsInvalid()) return; // outside the window/screen
+
+	// clip drawing to the view bounds, then restore after drawing
+	VideoDriver->SetScreenClip(&intersect);
+
+	InvalidateDirtySubviewRegions();
+
+	bool needsDraw = NeedsDraw(); // check this before WillDraw else an animation update might get missed
+	// notify subclasses that drawing is about to happen. could pass the rects too, but no need ATM.
+	WillDraw(drawFrame, intersect);
+
+	if (needsDraw) {
+		InvalidateSubviews(ConvertRegionFromSuper(frame));
+		DrawBackground(nullptr);
+		DrawSelf(drawFrame, intersect);
+	}
+
+	// always call draw on subviews because they can be dirty without us
+	DrawSubviews();
+	// Overlays like when disabled
+	if (needsDraw) {
+		DrawAfterSubviews(drawFrame, intersect);
+	}
+	DidDraw(drawFrame, intersect); // notify subclasses that drawing finished
+	dirty = false;
+
+	if (InDebugMode(DebugMode::VIEWS)) {
+		const Window* win = GetWindow();
+		if (win == nullptr) {
+			VideoDriver->DrawRect(drawFrame, ColorBlue, false);
+			debuginfo = EventMgr::ModState(GEM_MOD_SHIFT);
+		} else if (NeedsDraw()) {
+			VideoDriver->DrawRect(drawFrame, ColorRed, false);
+		} else {
+			VideoDriver->DrawRect(drawFrame, ColorGreen, false);
+		}
+		debuginfo = debuginfo || EventMgr::ModState(GEM_MOD_CTRL);
+
+		if (debuginfo) {
+			const ViewScriptingRef* ref = GetScriptingRef();
+			if (ref) {
+				auto fnt = core->GetTextFont();
+				ScriptingId id = ref->Id;
+				id &= 0x00000000ffffffff; // control id is lower 32bits
+
+				std::string formatted = std::format("id: {}  grp: {}  \nflgs: {}\ntype:{}", id, ref->ScriptingGroup(), flags, typeid(*this).name());
+				const String& string = StringFromASCII(formatted);
+
+				Region r = drawFrame;
+				r.w = win ? win->Frame().w - r.x : Frame().w - r.x;
+				Font::StringSizeMetrics metrics = { r.size, 0, 0, true };
+				fnt->StringSize(string, &metrics);
+				r.h = metrics.size.h;
+				r.w = metrics.size.w;
+				VideoDriver->SetScreenClip(nullptr);
+				VideoDriver->DrawRect(r, ColorBlack, true);
+				fnt->Print(r, string, IE_FONT_ALIGN_TOP | IE_FONT_ALIGN_LEFT, { ColorWhite, ColorBlack });
+			}
+		}
+	}
+
+	// restore the screen clip
+	VideoDriver->SetScreenClip(&clip);
+}
+
+// ---- deferred: 'ie::Window' is an incomplete type
+void View::AddedToView(View* view)
+{
+	Window* newwin = view->GetWindow();
+	if (newwin == NULL)
+		newwin = dynamic_cast<Window*>(view);
+
+	if (newwin != window) {
+		AddedToWindow(newwin);
+	}
+}
+
+// ---- deferred: member access into incomplete type 'element_type' (aka 'ie::Sprite2D')
+bool View::IsOpaque() const
+{
+	if (backgroundColor.a == 0xff) {
+		return true;
+	}
+
+	return background && background->HasTransparency() == false;
+}
+
+// ---- deferred: member access into incomplete type 'element_type' (aka 'ie::Sprite2D')
+bool View::HitTest(const Point& p) const
+{
+	if (flags & (IgnoreEvents | Invisible)) {
+		return false;
+	}
+
+	Region r(Point(), Dimensions());
+	if (!r.PointInside(p)) {
+		return false;
+	}
+
+	if (!IsOpaque() && background) {
+		return !background->IsPixelTransparent(p);
+	}
+	return true;
+}
+
+// ---- deferred: 'ie::Window' is an incomplete type
+Window* View::GetWindow() const
+{
+	if (window)
+		return window;
+
+	if (superView) {
+		Window* win = dynamic_cast<Window*>(superView);
+		return win ? win : superView->GetWindow();
+	}
+	return NULL;
+}
+
+// ---- deferred: member access into incomplete type 'Window'
+bool View::SetFlags(unsigned int arg_flags, BitOp opcode)
+{
+	unsigned int oldflags = flags;
+	bool ret = SetBits(flags, arg_flags, opcode);
+
+	if (flags != oldflags) {
+		FlagsChanged(oldflags);
+		MarkDirty();
+
+		if (window && window->FocusedView() == this) {
+			if (CanLockFocus() == false) {
+				window->SetFocused(NULL);
+			}
+		}
+	}
+
+	return ret;
+}
+
+// ---- deferred: use of undeclared identifier 'TrimString'
+void View::SetTooltip(const String& string)
+{
+	tooltip = string;
+	TrimString(tooltip); // for proper vertical alaignment
+}
+
+// ---- deferred: no member named 'GetMouseScrollSpeed' in 'ie::Interface'
+void View::MouseWheelScroll(const Point& delta)
+{
+	if ((eventProxy && !eventProxy->IsPerPixelScrollable()) || (eventProxy == nullptr && !IsPerPixelScrollable())) {
+		Point scaledDelta;
+		int speed = core->GetMouseScrollSpeed();
+
+		if (delta.x < 0) {
+			scaledDelta.x = std::min<int>(delta.x / speed, -1);
+		} else if (delta.x > 0) {
+			scaledDelta.x = std::max<int>(delta.x / speed, 1);
+		}
+
+		if (delta.y < 0) {
+			scaledDelta.y = std::min<int>(delta.y / speed, -1);
+		} else if (delta.y > 0) {
+			scaledDelta.y = std::max<int>(delta.y / speed, 1);
+		}
+
+		HandleEvent1(MouseWheelScroll, scaledDelta);
+	} else {
+		HandleEvent1(MouseWheelScroll, delta);
+	}
+}
+
+// ---- deferred: no member named 'TogglePause' in 'ie::Interface'
+bool View::OnControllerButtonDown(const ControllerEvent& ce)
+{
+	if (ce.button == CONTROLLER_BUTTON_A || ce.button == CONTROLLER_BUTTON_B || ce.button == CONTROLLER_BUTTON_LEFTSTICK) {
+		MouseEvent me = MouseEventFromController(ce, true);
+		// TODO: we might want to add modifiers for "trigger" buttons
+		return OnMouseDown(me, 0);
+	}
+
+	if (ce.button == CONTROLLER_BUTTON_START) {
+		core->TogglePause();
+		return true;
+	}
+
+	if (ce.button == CONTROLLER_BUTTON_GUIDE) {
+		VideoDriver->StartTextInput();
+		return true;
+	}
+
+	// Right thumbstick press toggles ALT modifier (highlights interactable objects)
+	if (ce.button == CONTROLLER_BUTTON_RIGHTSTICK) {
+		EventMgr::SetModState(GEM_MOD_ALT, true);
+		return true;
+	}
+
+	// TODO: we might want to add modifiers for "trigger" buttons
+	KeyboardEvent ke = KeyEventFromController(ce);
+	return OnKeyPress(ke, 0);
+}
+
+// ---- deferred: cannot initialize a parameter of type 'const ScriptingRefBase *' with an lvalue of type 'const ViewScriptingRef *'
+const ViewScriptingRef* View::ReplaceScriptingRef(const ViewScriptingRef* old, ScriptingId id, const ScriptingGroup_t& group)
+{
+	auto it = std::find(scriptingRefs.begin(), scriptingRefs.end(), old);
+	if (it != scriptingRefs.end()) {
+		bool unregistered = ScriptEngine::UnregisterScriptingRef(old);
+		assert(unregistered);
+		delete old;
+
+		ViewScriptingRef* newref = CreateScriptingRef(id, group);
+
+		if (ScriptEngine::RegisterScriptingRef(newref)) {
+			*it = newref;
+			return newref;
+		} else {
+			delete newref;
+		}
+	}
+	return nullptr;
+}
+
+// ---- deferred: cannot initialize a parameter of type 'const ScriptingRefBase *' with an lvalue of type 'ViewScriptingRef *'
+void View::ClearScriptingRefs() noexcept
+{
+	for (auto rit = scriptingRefs.begin(); rit != scriptingRefs.end();) {
+		ViewScriptingRef* ref = *rit;
+		assert(ref->GetObject() == this);
+		bool unregistered = ScriptEngine::UnregisterScriptingRef(ref);
+		assert(unregistered);
+		delete ref;
+		rit = scriptingRefs.erase(rit);
+	}
+}
+
+// ---- deferred: allocation of incomplete type 'ViewScriptingRef'
+ViewScriptingRef* View::CreateScriptingRef(ScriptingId id, ScriptingGroup_t group)
+{
+	return new ViewScriptingRef(this, id, group);
+}
+
+// ---- deferred: cannot initialize a parameter of type 'const ScriptingRefBase *' with an lvalue of type 'ViewScriptingRef *'
+const ViewScriptingRef* View::AssignScriptingRef(ScriptingId id, const ScriptingGroup_t& group)
+{
+	ViewScriptingRef* ref = CreateScriptingRef(id, group);
+	if (ScriptEngine::RegisterScriptingRef(ref)) {
+		scriptingRefs.push_back(ref);
+		return ref;
+	} else {
+		delete ref;
+		return NULL;
+	}
+}
+
+// ---- deferred: member access into incomplete type 'const ViewScriptingRef'
+const ViewScriptingRef* View::GetScriptingRef(ScriptingId id, ScriptingGroup_t group) const
+{
+	auto it = std::find_if(scriptingRefs.begin(), scriptingRefs.end(), [&](const ViewScriptingRef* ref) {
+		return ref->Id == id && ref->ScriptingGroup() == group;
+	});
+
+	return (it != scriptingRefs.end()) ? *it : nullptr;
+}
+
