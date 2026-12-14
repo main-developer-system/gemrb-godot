@@ -99,13 +99,6 @@ void GameScript::SetNamelessClass(Scriptable* /*Sender*/, Holder<Action> paramet
 	actor->inventory.EnforceUsability();
 }
 
-// ---- deferred: no member named 'SetEventFlag' in 'ie::Interface'
-void GameScript::SetNamelessDisguise(Scriptable* Sender, Holder<Action> parameters)
-{
-	SetVariable(Sender, "APPEARANCE", parameters->int0Parameter, "GLOBAL");
-	core->SetEventFlag(EF_UPDATEANIM);
-}
-
 // ---- deferred: use of undeclared identifier 'displaymsg'
 inline void PermanentStatChangeFeedback(int stat, const Actor* actor)
 {
@@ -503,15 +496,6 @@ void GameScript::ResetPlayerAI(Scriptable* Sender, Holder<Action> parameters)
 	// should we set 0 (SCR_OVERRIDE) instead, now it's the class slot?
 	// ees don't use .bs any more, so the false is always good
 	actor->SetScript(defaultAI, AI_SCRIPT_LEVEL, false);
-}
-
-// ---- deferred: no member named 'SetScript' in 'ie::Map'
-// basically ChangeAIScript, but anyone can run it and it affects the area instead
-void GameScript::SetAreaScript(Scriptable* Sender, Holder<Action> parameters)
-{
-	Map* map = Sender->GetCurrentArea();
-	if (!map) return;
-	map->SetScript(parameters->resref0Parameter, parameters->int0Parameter, false);
 }
 
 // ---- deferred: no member named 'StrRefs' in 'ie::Actor'
@@ -1117,20 +1101,6 @@ void GameScript::PlaySound(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: no member named 'GetAudioPlayback' in 'ie::Interface'
-void GameScript::PlaySoundPoint(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	Log(LogLevel::Message, "Actions", "PlaySound({})", parameters->string0Parameter);
-	core->GetAudioPlayback().Play(parameters->string0Parameter, AudioPreset::Spatial, SFXChannel::Actions, parameters->pointParameter);
-}
-
-// ---- deferred: no member named 'GetAudioPlayback' in 'ie::Interface'
-void GameScript::PlaySoundNotRanged(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	Log(LogLevel::Message, "Actions", "PlaySound({})", parameters->string0Parameter);
-	core->GetAudioPlayback().Play(parameters->string0Parameter, AudioPreset::ScreenAction, SFXChannel::Actions);
-}
-
 // ---- deferred: use of undeclared identifier 'CreateVisualEffectCore'
 // creates area vvc at position of object
 void GameScript::CreateVisualEffectObject(Scriptable* Sender, Holder<Action> parameters)
@@ -1254,18 +1224,6 @@ void GameScript::SoundActivate(Scriptable* /*Sender*/, Holder<Action> parameters
 void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
 {
 	AmbientActivateCore(Sender, parameters, parameters->int0Parameter);
-}
-
-// ---- deferred: 'ToggleTiles' is a private member of 'ie::Door'
-void GameScript::ChangeTileState(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters, GA_NO_DEAD);
-	Door* door = Scriptable::As<Door>(tar);
-	if (!door) {
-		return;
-	}
-
-	door->ToggleTiles(parameters->int0Parameter); // default is false for playsound
 }
 
 // ---- deferred: unknown type name 'AreaAnimation'
@@ -1486,7 +1444,7 @@ void GameScript::Interact(Scriptable* Sender, Holder<Action> parameters)
 	BeginDialog(Sender, std::move(parameters), BD_INTERACT | BD_NOEMPTY);
 }
 
-// ---- deferred: no member named 'SetDoorLocked' in 'ie::Door'
+// ---- deferred: unknown type name 'Container'
 //this is an immediate action without checking Sender
 void GameScript::Lock(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1506,7 +1464,7 @@ void GameScript::Lock(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: no member named 'SetDoorLocked' in 'ie::Door'
+// ---- deferred: unknown type name 'Container'
 void GameScript::Unlock(Scriptable* Sender, Holder<Action> parameters)
 {
 	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
@@ -1522,60 +1480,6 @@ void GameScript::Unlock(Scriptable* Sender, Holder<Action> parameters)
 			break;
 		default:
 			return;
-	}
-}
-
-// ---- deferred: no member named 'SetDoorLocked' in 'ie::Door'
-void GameScript::SetDoorLocked(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	Door* door = Scriptable::As<Door>(tar);
-	if (!door) {
-		return;
-	}
-
-	// two dialog states in pst (and nothing else) use "FALSE" (yes, quoted)
-	// they're on a critical path so we have to handle this data bug ourselves
-	if (parameters->int0Parameter == -1) {
-		parameters->int0Parameter = 0;
-	}
-	door->SetDoorLocked(parameters->int0Parameter != 0, false);
-}
-
-// ---- deferred: no member named 'SetDoorLocked' in 'ie::Door'
-void GameScript::SetDoorFlag(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	Door* door = Scriptable::As<Door>(tar);
-	if (!door) {
-		return;
-	}
-
-	ieDword flag = parameters->int0Parameter;
-
-	//these are special flags
-	if (flag & DOOR_LOCKED) {
-		flag &= ~DOOR_LOCKED;
-		door->SetDoorLocked(parameters->int1Parameter != 0, false);
-	}
-	if (flag & DOOR_OPEN) {
-		flag &= ~DOOR_OPEN;
-		door->SetDoorOpen(parameters->int1Parameter != 0, false, 0);
-	}
-	// take care of iwd2 flag bit differences as in AREIMporter's FixIWD2DoorFlags
-	// ... it matters for exactly 1 user from the original data (20ctord3.bcs)
-	if (core->HasFeature(GFFlags::RULES_3ED) && flag == DOOR_KEY) { // requesting SEETHROUGH
-		flag = DOOR_TRANSPARENT;
-	}
-
-	if (parameters->int1Parameter) {
-		door->Flags |= flag;
-	} else {
-		door->Flags &= ~flag;
-	}
-	if (flag & DOOR_TRANSPARENT) {
-		// SetDoorOpen takes care of this for DOOR_OPEN and DOOR_LOCKED doesn't matter
-		door->UpdateDoor();
 	}
 }
 
@@ -1733,26 +1637,6 @@ void GameScript::OpenDoor(Scriptable* Sender, Holder<Action> parameters)
 		}
 	}
 	door->SetDoorOpen(true, false, gid, false);
-	Sender->ReleaseCurrentAction();
-}
-
-// ---- deferred: no member named 'TryUnlock' in 'ie::Door'
-void GameScript::CloseDoor(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
-	Door* door = Scriptable::As<Door>(tar);
-	if (!door) {
-		return;
-	}
-	// see comments in OpenDoor above
-	Actor* actor = Scriptable::As<Actor>(Sender);
-	if (actor) {
-		// clear modal state like in OpenDoor?
-		if (!door->TryUnlock(actor)) {
-			return;
-		}
-	}
-	door->SetDoorOpen(false, false, 0);
 	Sender->ReleaseCurrentAction();
 }
 
@@ -2618,13 +2502,6 @@ void GameScript::MakeUnselectable(Scriptable* Sender, Holder<Action> parameters)
 	}
 
 	actor->SetCircleSize();
-}
-
-// ---- deferred: use of undeclared identifier 'SetDebugMode'
-void GameScript::Debug(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	SetDebugMode(DebugMode(parameters->int0Parameter));
-	Log(LogLevel::Warning, "GameScript", "DEBUG: {}", parameters->string0Parameter);
 }
 
 // ---- deferred: no member named 'AddJournalEntry' in 'ie::Game'
@@ -3798,12 +3675,6 @@ void GameScript::Damage(Scriptable* Sender, Holder<Action> parameters)
 	damagee->Damage(damage, 0, damager, type);
 }
 
-// ---- deferred: no member named 'SetMasterArea' in 'ie::Game'
-void GameScript::SetMasterArea(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	core->GetGame()->SetMasterArea(parameters->resref0Parameter);
-}
-
 // ---- deferred: no member named 'Panic' in 'ie::Actor'
 void GameScript::Panic(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -4533,12 +4404,6 @@ void GameScript::UseContainer(Scriptable* Sender, Holder<Action> parameters)
 		return;
 	}
 	MoveNearerTo(Sender, container, needed, MNT::NoRelease);
-}
-
-// ---- deferred: no member named 'SetEventFlag' in 'ie::Interface'
-void GameScript::GenerateMaze(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
-{
-	core->SetEventFlag(EF_CREATEMAZE);
 }
 
 // ---- deferred: no member named 'GetGUIScriptEngine' in 'ie::Interface'

@@ -1921,9 +1921,70 @@ int GameScript::UnselectableVariableLT(Scriptable* Sender, const Trigger* parame
 	return tar->UnselectableTimer < (unsigned) parameters->int0Parameter;
 }
 
+int GameScript::AreaCheck(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* area = Sender->GetCurrentArea();
+	if (!area) return 0;
 
+	if (area->GetScriptRef() == parameters->resref0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
+int GameScript::AreaCheckObject(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
 
+	if (!tar) {
+		return 0;
+	}
+	const Map* map = tar->GetCurrentArea();
+	if (!map) {
+		return 0;
+	}
+	if (map->GetScriptRef() == parameters->string0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+//lame iwd2 uses a numeric area identifier, this reduces its usability
+int GameScript::CurrentAreaIs(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+
+	if (!tar) {
+		return 0;
+	}
+	ResRef arearesref;
+	arearesref.Format("AR{:04d}", parameters->int0Parameter);
+	if (arearesref == tar->GetCurrentArea()->GetScriptRef()) {
+		return 1;
+	}
+	return 0;
+}
+
+//lame bg2 uses a constant areaname prefix, this reduces its usability
+//but in the spirit of flexibility, gemrb extension allows arbitrary prefixes
+int GameScript::AreaStartsWith(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+
+	if (!tar) {
+		return 0;
+	}
+	ResRef arearesref;
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		arearesref = parameters->resref0Parameter;
+	} else {
+		arearesref = "ar30"; //InWatchersKeep
+	}
+	if (arearesref == tar->GetCurrentArea()->GetScriptRef()) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::EntirePartyOnMap(Scriptable* Sender, const Trigger* /*parameters*/)
 {
@@ -2444,6 +2505,25 @@ int GameScript::FallenRanger(Scriptable* Sender, const Trigger* /*parameters*/)
 
 
 
+// supposedly returns true only if the area is about to be unloaded because
+// no player characters were present in the last script round
+int GameScript::Vacant(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	if (Sender->Type != ST_AREA) {
+		return 0;
+	}
+	const Map* map = static_cast<Map*>(Sender);
+
+	int i = map->GetActorCount(true);
+	while (i--) {
+		const Actor* actor = map->GetActor(i, true);
+		bool usedExit = actor->GetInternalFlag() & IF_USEEXIT;
+		if (!usedExit && actor->IsInExtendedParty()) {
+			return 0;
+		}
+	}
+	return 1;
+}
 
 
 
@@ -3002,6 +3082,18 @@ int GameScript::SecretDoorDetected(Scriptable* Sender, const Trigger* parameters
 }
 
 
+int GameScript::AreaCheckAllegiance(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* area = Sender->GetCurrentArea();
+	if (!area) return 0;
+
+	const std::vector<Actor*>& actors = area->GetAllActors();
+	for (const auto& actor : actors) {
+		if (int(actor->GetStat(IE_EA)) == parameters->int0Parameter) return 1;
+	}
+
+	return 0;
+}
 
 int GameScript::Switch(Scriptable* Sender, const Trigger* parameters)
 {

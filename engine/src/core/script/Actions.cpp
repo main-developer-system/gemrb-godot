@@ -178,6 +178,11 @@ void GameScript::ChangeClass(Scriptable* Sender, Holder<Action> parameters)
 }
 
 
+void GameScript::SetNamelessDisguise(Scriptable* Sender, Holder<Action> parameters)
+{
+	SetVariable(Sender, "APPEARANCE", parameters->int0Parameter, "GLOBAL");
+	core->SetEventFlag(EF_UPDATEANIM);
+}
 
 void GameScript::ChangeSpecifics(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -466,6 +471,13 @@ void GameScript::ForceAIScript(Scriptable* Sender, Holder<Action> parameters)
 }
 
 
+// basically ChangeAIScript, but anyone can run it and it affects the area instead
+void GameScript::SetAreaScript(Scriptable* Sender, Holder<Action> parameters)
+{
+	Map* map = Sender->GetCurrentArea();
+	if (!map) return;
+	map->SetScript(parameters->resref0Parameter, parameters->int0Parameter, false);
+}
 
 
 
@@ -937,7 +949,17 @@ void GameScript::FaceSavedLocation(Scriptable* Sender, Holder<Action> parameters
 /*iwd2 can set an areasong slot*/
 
 
+void GameScript::PlaySoundPoint(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	Log(LogLevel::Message, "Actions", "PlaySound({})", parameters->string0Parameter);
+	core->GetAudioPlayback().Play(parameters->string0Parameter, AudioPreset::Spatial, SFXChannel::Actions, parameters->pointParameter);
+}
 
+void GameScript::PlaySoundNotRanged(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	Log(LogLevel::Message, "Actions", "PlaySound({})", parameters->string0Parameter);
+	core->GetAudioPlayback().Play(parameters->string0Parameter, AudioPreset::ScreenAction, SFXChannel::Actions);
+}
 
 void GameScript::Continue(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 {
@@ -956,6 +978,16 @@ void GameScript::Continue(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 
 
 
+void GameScript::ChangeTileState(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters, GA_NO_DEAD);
+	Door* door = Scriptable::As<Door>(tar);
+	if (!door) {
+		return;
+	}
+
+	door->ToggleTiles(parameters->int0Parameter); // default is false for playsound
+}
 
 
 
@@ -1039,11 +1071,79 @@ void GameScript::DetectSecretDoor(Scriptable* Sender, Holder<Action> parameters)
 
 
 
+void GameScript::SetDoorLocked(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Door* door = Scriptable::As<Door>(tar);
+	if (!door) {
+		return;
+	}
+
+	// two dialog states in pst (and nothing else) use "FALSE" (yes, quoted)
+	// they're on a critical path so we have to handle this data bug ourselves
+	if (parameters->int0Parameter == -1) {
+		parameters->int0Parameter = 0;
+	}
+	door->SetDoorLocked(parameters->int0Parameter != 0, false);
+}
+
+void GameScript::SetDoorFlag(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Door* door = Scriptable::As<Door>(tar);
+	if (!door) {
+		return;
+	}
+
+	ieDword flag = parameters->int0Parameter;
+
+	//these are special flags
+	if (flag & DOOR_LOCKED) {
+		flag &= ~DOOR_LOCKED;
+		door->SetDoorLocked(parameters->int1Parameter != 0, false);
+	}
+	if (flag & DOOR_OPEN) {
+		flag &= ~DOOR_OPEN;
+		door->SetDoorOpen(parameters->int1Parameter != 0, false, 0);
+	}
+	// take care of iwd2 flag bit differences as in AREIMporter's FixIWD2DoorFlags
+	// ... it matters for exactly 1 user from the original data (20ctord3.bcs)
+	if (core->HasFeature(GFFlags::RULES_3ED) && flag == DOOR_KEY) { // requesting SEETHROUGH
+		flag = DOOR_TRANSPARENT;
+	}
+
+	if (parameters->int1Parameter) {
+		door->Flags |= flag;
+	} else {
+		door->Flags &= ~flag;
+	}
+	if (flag & DOOR_TRANSPARENT) {
+		// SetDoorOpen takes care of this for DOOR_OPEN and DOOR_LOCKED doesn't matter
+		door->UpdateDoor();
+	}
+}
 
 
 
 
-
+void GameScript::CloseDoor(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	Door* door = Scriptable::As<Door>(tar);
+	if (!door) {
+		return;
+	}
+	// see comments in OpenDoor above
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (actor) {
+		// clear modal state like in OpenDoor?
+		if (!door->TryUnlock(actor)) {
+			return;
+		}
+	}
+	door->SetDoorOpen(false, false, 0);
+	Sender->ReleaseCurrentAction();
+}
 
 
 
@@ -1504,6 +1604,11 @@ void GameScript::GlobalBitGlobal(Scriptable* Sender, Holder<Action> parameters)
 
 
 
+void GameScript::Debug(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	SetDebugMode(DebugMode(parameters->int0Parameter));
+	Log(LogLevel::Warning, "GameScript", "DEBUG: {}", parameters->string0Parameter);
+}
 
 void GameScript::IncrementProficiency(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1654,6 +1759,10 @@ void GameScript::SetHomeLocation(Scriptable* Sender, Holder<Action> parameters)
 	//no movement should be started here, i think
 }
 
+void GameScript::SetMasterArea(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	core->GetGame()->SetMasterArea(parameters->resref0Parameter);
+}
 
 void GameScript::Berserk(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -1862,6 +1971,10 @@ void GameScript::SetMazeHarder(Scriptable* Sender, Holder<Action> /*parameters*/
 	}
 }
 
+void GameScript::GenerateMaze(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	core->SetEventFlag(EF_CREATEMAZE);
+}
 
 
 

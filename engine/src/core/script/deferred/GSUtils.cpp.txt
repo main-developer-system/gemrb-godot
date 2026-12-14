@@ -175,7 +175,7 @@ void ClickCore(Scriptable* Sender, const MouseEvent& me, int speed)
 	Sender->ReleaseCurrentAction();
 }
 
-// ---- deferred: unknown type name 'AreaAnimation'; did you mean 'AreAnimation'?
+// ---- deferred: unknown type name 'AreaAnimation'; did you mean 'Animation'?
 void PlaySequenceCore(Scriptable* Sender, const Holder<Action>parameters, Animation::index_t value)
 {
 	Scriptable* tar;
@@ -1341,7 +1341,7 @@ void AttackCore(Scriptable* Sender, Scriptable* target, int flags)
 	attacker->PerformAttack(core->GetGame()->GameTime);
 }
 
-// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
+// ---- deferred: no member named 'UseExit' in 'ie::Actor'
 void MoveNearerTo(Scriptable* Sender, const Scriptable* target, int distance, MNT flags)
 {
 	Point p;
@@ -2047,7 +2047,7 @@ unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parame
 	return bounceCount;
 }
 
-// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
+// ---- deferred: no member named 'MoveFamiliars' in 'ie::Game'
 void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, int flags)
 {
 	Scriptable* tar = GetScriptableFromObject(Sender, parameters);

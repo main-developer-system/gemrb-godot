@@ -397,7 +397,7 @@ int GameScript::TotalItemCntExcludeLT(Scriptable* Sender, const Trigger* paramet
 	return cnt < parameters->int0Parameter;
 }
 
-// ---- deferred: unknown type name 'Container'; did you mean 'AreContainer'?
+// ---- deferred: unknown type name 'Container'
 //the int0 parameter is an addition, normally it is 0
 int GameScript::Contains(Scriptable* Sender, const Trigger* parameters)
 {
@@ -913,7 +913,7 @@ int GameScript::CheckSpellState(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-// ---- deferred: unknown type name 'Container'; did you mean 'AreContainer'?
+// ---- deferred: unknown type name 'Container'
 int GameScript::OpenState(Scriptable* Sender, const Trigger* parameters)
 {
 	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
@@ -1017,75 +1017,6 @@ int GameScript::LevelInClassLT(Scriptable* Sender, const Trigger* parameters)
 	}
 
 	return actor->GetLevelInClass(parameters->int1Parameter) < (unsigned) parameters->int0Parameter;
-}
-
-// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
-int GameScript::AreaCheck(Scriptable* Sender, const Trigger* parameters)
-{
-	const Map* area = Sender->GetCurrentArea();
-	if (!area) return 0;
-
-	if (area->GetScriptRef() == parameters->resref0Parameter) {
-		return 1;
-	}
-	return 0;
-}
-
-// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
-int GameScript::AreaCheckObject(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-
-	if (!tar) {
-		return 0;
-	}
-	const Map* map = tar->GetCurrentArea();
-	if (!map) {
-		return 0;
-	}
-	if (map->GetScriptRef() == parameters->string0Parameter) {
-		return 1;
-	}
-	return 0;
-}
-
-// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
-//lame iwd2 uses a numeric area identifier, this reduces its usability
-int GameScript::CurrentAreaIs(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-
-	if (!tar) {
-		return 0;
-	}
-	ResRef arearesref;
-	arearesref.Format("AR{:04d}", parameters->int0Parameter);
-	if (arearesref == tar->GetCurrentArea()->GetScriptRef()) {
-		return 1;
-	}
-	return 0;
-}
-
-// ---- deferred: no member named 'GetScriptRef' in 'ie::Map'
-//lame bg2 uses a constant areaname prefix, this reduces its usability
-//but in the spirit of flexibility, gemrb extension allows arbitrary prefixes
-int GameScript::AreaStartsWith(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-
-	if (!tar) {
-		return 0;
-	}
-	ResRef arearesref;
-	if (!parameters->resref0Parameter.IsEmpty()) {
-		arearesref = parameters->resref0Parameter;
-	} else {
-		arearesref = "ar30"; //InWatchersKeep
-	}
-	if (arearesref == tar->GetCurrentArea()->GetScriptRef()) {
-		return 1;
-	}
-	return 0;
 }
 
 // ---- deferred: no member named 'AreaType' in 'ie::Map'
@@ -1332,27 +1263,6 @@ int GameScript::DifficultyLT(Scriptable* /*Sender*/, const Trigger* parameters)
 	return diff + 1 < (ieDword) parameters->int0Parameter;
 }
 
-// ---- deferred: static_cast from 'Scriptable *' to 'Map *', which are not related by inheritance, is not allowed
-// supposedly returns true only if the area is about to be unloaded because
-// no player characters were present in the last script round
-int GameScript::Vacant(Scriptable* Sender, const Trigger* /*parameters*/)
-{
-	if (Sender->Type != ST_AREA) {
-		return 0;
-	}
-	const Map* map = static_cast<Map*>(Sender);
-
-	int i = map->GetActorCount(true);
-	while (i--) {
-		const Actor* actor = map->GetActor(i, true);
-		bool usedExit = actor->GetInternalFlag() & IF_USEEXIT;
-		if (!usedExit && actor->IsInExtendedParty()) {
-			return 0;
-		}
-	}
-	return 1;
-}
-
 // ---- deferred: unknown type name 'ITMExtHeader'
 //this trigger always checks the right hand weapon?
 int GameScript::InWeaponRange(Scriptable* Sender, const Trigger* parameters)
@@ -1502,7 +1412,7 @@ int GameScript::ChargeCount(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-// ---- deferred: unknown type name 'AreaAnimation'; did you mean 'AreAnimation'?
+// ---- deferred: unknown type name 'AreaAnimation'; did you mean 'Animation'?
 // works only on animations?
 // Be careful when converting to GetScriptableFromObject, it won't return animations (those are not scriptable)
 int GameScript::Frame(Scriptable* Sender, const Trigger* parameters)
@@ -1609,7 +1519,7 @@ int GameScript::IsWeaponRanged(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-// ---- deferred: unknown type name 'AreaAnimation'; did you mean 'AreAnimation'?
+// ---- deferred: unknown type name 'AreaAnimation'
 //HoW applies sequence on area animations
 int GameScript::Sequence(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2112,20 +2022,6 @@ int GameScript::ButtonDisabled(Scriptable* Sender, const Trigger* parameters)
 	} else {
 		return actor->GetStat(IE_DISABLEDBUTTON) & (1 << parameters->int0Parameter);
 	}
-}
-
-// ---- deferred: no member named 'GetAllActors' in 'ie::Map'
-int GameScript::AreaCheckAllegiance(Scriptable* Sender, const Trigger* parameters)
-{
-	const Map* area = Sender->GetCurrentArea();
-	if (!area) return 0;
-
-	const std::vector<Actor*>& actors = area->GetAllActors();
-	for (const auto& actor : actors) {
-		if (int(actor->GetStat(IE_EA)) == parameters->int0Parameter) return 1;
-	}
-
-	return 0;
 }
 
 // ---- deferred: use of undeclared identifier 'Bones'
