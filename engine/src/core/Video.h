@@ -17,6 +17,7 @@
 #include "Plugin.h"
 #include "TypeID.h"
 #include "Sprite2D.h"
+#include "Images.h" // Palette (GemRB gets it through Sprite2D.h)
 
 #include <deque>
 

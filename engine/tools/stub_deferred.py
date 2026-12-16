@@ -46,6 +46,9 @@ for b in blocks:
     is_ctor_dtor = parts[-1].startswith('~') or (len(parts) >= 2 and parts[-1] == parts[-2])
     if is_ctor_dtor:
         pass  # no return value; text above the name (static definitions) stays
+    elif ret.endswith('&'):
+        # nothing can stand in for a reference; reaching this is a port gap, so stop loudly
+        body += '\tstd::abort();\n'
     elif ret and ret != 'void':
         body += '\treturn {};\n'
     # unnamed parameters keep -Wunused-parameter quiet
@@ -62,6 +65,8 @@ src = f'''// SPDX-License-Identifier: GPL-2.0-or-later
 {includes}
 
 #include "script/ScriptUnported.h"
+
+#include <cstdlib>
 
 namespace ie {{
 

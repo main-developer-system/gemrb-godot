@@ -207,6 +207,10 @@ struct RuntimeFormat {
 	const char* f;
 };
 
+// GemRB Strings/String.h
+#define WHITESPACE_STRING_W u"\n\t\r "
+#define WHITESPACE_STRING "\n\t\r "
+
 // GemRB Strings/String.h TrimString (LTrim + RTrim) over WHITESPACE_STRING "\n\t\r ";
 // a string of whitespace only becomes empty
 template<typename STR>
