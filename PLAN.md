@@ -3,15 +3,16 @@
 ## Vision
 Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 
-## Status (2026-12-12, stage 6 done)
+## Status (2026-12-16, interaction in progress)
 - GemRB cloned to `gemrb/` (upstream commit 009a634, not tracked here).
 - First-pass architecture map: docs/GEMRB_ARCHITECTURE.md.
 - BG2 demo extracted from ISO to external/bg2demo-game (install layout; raw unshield output in external/bg2demo). Full-game chitin.key lists 76 BIFs the demo does not ship; expected.
-- Resource layer ported (KEY, BIF/BIFC, directory sources, GemRB search order, 2DA, IDS, TLK) and tested: engine/build/resource_tests and godot/tests/resource_smoke.gd.
-- Area viewer: godot/tools/area_viewer.tscn (main scene) renders demo areas through the tile shader.
-- Creatures: godot/tools/actor_gallery.tscn shows every distinct demo animation; godot/tools/area_walk.tscn walks a party on demo areas by click (engine/build/path_tests checks pathfinding and walking on all 8 demo areas).
-- Areas load whole from their ARE: creatures, animations, doors that open and block paths, fog of war and the day/night tint (godot/tools/area_walk.tscn; engine/build/are_tests reads all 356 demo AREs and toggles every door).
-- Images ported (palettes, BAM/BAMC V1, MOS/MOSC V1, TIS, BMP); every BAM/MOS/TIS/BMP in the demo decodes (engine/build/image_tests).
+- The core runs on GemRB's own classes, ported whole by name: Interface, GameData, Game, Map, TileMap, Actor and the Scriptable family, the GameScript units, GameControl with the GUI core under it (View, Window, WindowManager, Control, Button, ScrollView, CHUImporter), the ARE/CRE/ITM/SPL/EFF/WED/TIS/WMP importers, WorldMap and AudioSettings. What does not compile yet sits in engine/src/core/deferred/ and engine/src/core/script/deferred/, each with the reason.
+- GameScript: 950 of 1,047 trigger, action and object functions live; the other 97 report themselves when reached.
+- Viewer (godot/tools/area_walk.tscn) draws GemRB's own Map and drives GemRB's frame each Godot frame: Godot's mouse goes into GemRB's WindowManager through a Godot video driver (GodotVideo), and GameControl picks the cursor and acts on clicks as in GemRB.
+- By click, through GemRB's own code: the party walks in formation; doors open (AR0603 door01); containers open (Interface's current container; the item window comes with the GUI stage); info regions set their text (drawn once fonts are ported); travel regions move the party to the next area and the viewer follows (AR0601 to AR0602), with creatures marking their footprint on the search map so the party arrives spread out. `click=X,Y;X,Y` runs scripted clicks for tests.
+- Tests: engine/build/{resource,image,anim,script,are,wed,cre,path,matching}_tests all pass.
+- Known gaps: AR0602's area script starts GemRB's opening cutscene, which blocks clicks there and cannot finish until screen fades and more actions are ported; text, the container window and other GUI windows wait for fonts and the GUI stage; area travel's autosave reports itself until saving is ported; locked doors and containers wait for Store (TryUnlock needs the store item checks).
 
 ## Roadmap
 1. [x] Study GemRB, architecture map
@@ -20,7 +21,7 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 4. [x] Area rendering: WED tilemap, water/lava overlays, tile animation, door tiles, wall polygons (area animations, rain/extended-night tilesets, fog and day/night tint come with ARE in 6)
 5. [x] Actors: CRE, CharAnimations, movement, A* pathfinding (PLT paperdolls move to 10 with the inventory GUI; threaded path scheduler, random walk and run-away actions move to 7 with the actions that use them)
 6. [x] Area objects: ARE (all of it read), area animations, creatures placed with schedules, wall occlusion, doors, fog of war, day/night and dream tints (containers and regions are loaded and outlined; using them comes with 7 and 9; ambients and rain/weather move to 12; spawns trigger with 7; the extended-night tileset swap and sprite fog move to 14, since the demo has no area to test them on)
-7. [ ] GameScript VM: BCS, 426 triggers, 629 actions, objects (in progress: BCS reader, runtime, object matching, text parser, region triggers, threaded path scheduler done; 242 triggers and 140 actions live, the rest listed in engine/src/core/script/deferred/ with the class each waits for)
+7. [ ] GameScript VM and interaction: BCS, 426 triggers, 629 actions, objects; map clicks through GameControl for walking, doors, containers, info text and travel (in progress: 950 of 1,047 script functions live, clicks for all five work in the engine; the rest listed in engine/src/core/script/deferred/ with the class each waits for)
 8. [ ] Dialogs (DLG) and journal
 9. [ ] Rules: effects (~500 opcodes), items, spells, projectiles, combat
 10. [ ] GUI toolkit + CHU layouts, fonts, text system
