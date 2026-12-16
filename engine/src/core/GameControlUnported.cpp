@@ -22,6 +22,7 @@
 #include "TileMap.h"
 #include "Button.h"
 #include "EventMgr.h"
+#include "WindowManager.h"
 #include "script/GSUtils.h"
 #include "Container.h"
 #include "Door.h"
@@ -65,26 +66,10 @@ String GameControl::TooltipText() const
 	return {};
 }
 
-bool GameControl::OnGlobalMouseMove(const Event& e)
-{
-	ReportUnported("GameControl::OnGlobalMouseMove");
-	return {};
-}
-
-void GameControl::MoveViewportUnlockedTo(Point p, bool center)
-{
-	ReportUnported("GameControl::MoveViewportUnlockedTo");
-}
-
 bool GameControl::MoveViewportTo(Point p, bool center, int speed)
 {
 	ReportUnported("GameControl::MoveViewportTo");
 	return {};
-}
-
-void GameControl::SetCutSceneMode(bool active)
-{
-	ReportUnported("GameControl::SetCutSceneMode");
 }
 
 void GameControl::SetDisplayText(HCStrings text, unsigned int time)

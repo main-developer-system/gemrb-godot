@@ -8,6 +8,11 @@
 #include "Game.h"
 #include "GameControl.h"
 #include "GameData.h"
+#include "CHUImporter.h"
+#include "EventMgr.h"
+#include "GodotVideo.h"
+#include "Window.h"
+#include "WindowManager.h"
 #include "IEActor.h"
 #include "Images.h"
 #include "InfoPoint.h"
@@ -17,14 +22,20 @@
 #include "TileOverlay.h"
 #include "TISImporter.h"
 
+#include <godot_cpp/classes/input_event_mouse_button.hpp>
+#include <godot_cpp/classes/input_event_mouse_motion.hpp>
+#include <godot_cpp/classes/input_event_with_modifiers.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
+#include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/time.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 using namespace godot;
@@ -82,9 +93,45 @@ void fragment() {
 }
 )";
 
-// the game view: GemRB's GameControl, made by the game screen (the GUI, stage 10). The
-// game's rules ask it for the viewport, the dialogue state and the pause.
-std::unique_ptr<ie::GameControl> gameView;
+// the screen: GemRB's WindowManager on the Godot video driver. Its game window holds the
+// GameControl (the game's rules ask it for the viewport, the dialogue state and the pause,
+// and the mouse goes to it); the core owns the WindowManager and deletes it at shutdown.
+std::shared_ptr<GodotVideo> video;
+ie::Window* standIn = nullptr; // owned by the WindowManager
+
+ie::Size ScreenSize(const Node* node)
+{
+	const Vector2 s = node->get_viewport()->get_visible_rect().size;
+	return ie::Size(std::max(1, int(s.x)), std::max(1, int(s.y)));
+}
+
+// GemRB Interface::Main's QF_ENTERGAME: StartGameControl, then the game window takes it
+void EnterGame(const Node* node)
+{
+	if (ie::core->GetGameControl()) return;
+	const ie::Size screen = ScreenSize(node);
+	ie::core->config.Width = screen.w;
+	ie::core->config.Height = screen.h;
+	if (!ie::core->winmgr) {
+		video = std::make_shared<GodotVideo>();
+		video->SetScreenSize(screen);
+		ie::VideoDriver = video; // GemRB's global video driver (Interface::Init loads the plugin)
+		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
+	}
+	// GemRB delivers screen events only while some GUI window is open (WindowManager::
+	// DispatchEvent returns early on an empty window list), and the game screen always has its
+	// action bar and portraits. Until the GUI stage opens them, one empty window stands in:
+	// nothing hits it, so every mouse event falls through to the game window as in GemRB.
+	if (ie::core->winmgr->GetGameWindow() && !standIn) {
+		standIn = ie::core->winmgr->MakeWindow(ie::Region());
+	}
+	ie::GameControl* gc = ie::core->StartGameControl();
+	ie::Window* gamewin = ie::core->winmgr->GetGameWindow();
+	gamewin->AddSubviewInFrontOfView(gc);
+	gamewin->SetDisabled(false);
+	gamewin->SetVisible(true);
+	gamewin->Focus();
+}
 } // namespace
 
 // GemRB Animation::NextFrame (gameAnimation = true). Note the quirk kept on purpose:
@@ -128,9 +175,74 @@ int IEArea::ClockFor(uint32_t count, float fps)
 
 void IEArea::release_shared()
 {
-	if (!gameView) return;
+	// GemRB ~Interface: the windows go first, the game window deleting its GameControl
+	ie::core->winmgr.reset();
+	standIn = nullptr;
 	ie::core->SetGameControl(nullptr);
-	gameView.reset();
+	ie::VideoDriver.reset();
+	video.reset();
+}
+
+void IEArea::SyncGameView()
+{
+	ie::GameControl* gc = ie::core->GetGameControl();
+	if (!gc || !is_inside_tree()) return;
+	const Transform2D toScreen = get_global_transform_with_canvas();
+	const Transform2D toArea = toScreen.affine_inverse();
+	const float zoom = std::max(0.01f, float(toScreen.get_scale().x));
+	const unsigned percent = unsigned(std::lround(100.0f / zoom / 5.0f)) * 5;
+	if (percent != gc->GetScalePercent()) gc->SetScalePercent(percent);
+	const Vector2 origin = toArea.xform(Vector2());
+	gc->MoveViewportUnlockedTo(ie::Point(int(std::floor(origin.x)), int(std::floor(origin.y))), false);
+}
+
+bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
+{
+	if (!video || !video->GetEventMgr() || event.is_null()) return false;
+	SyncGameView();
+	int mod = 0;
+	const Ref<InputEventWithModifiers> withMods = event;
+	if (withMods.is_valid()) {
+		if (withMods->is_shift_pressed()) mod |= GEM_MOD_SHIFT;
+		if (withMods->is_ctrl_pressed() || withMods->is_meta_pressed()) mod |= GEM_MOD_CTRL;
+		if (withMods->is_alt_pressed()) mod |= GEM_MOD_ALT;
+	}
+	const Ref<InputEventMouseMotion> motion = event;
+	if (motion.is_valid()) {
+		const Vector2 p = motion->get_position();
+		ie::Event e = ie::EventMgr::CreateMouseMotionEvent(ie::Point(int(p.x), int(p.y)), mod);
+		video->GetEventMgr()->DispatchEvent(std::move(e));
+		return true;
+	}
+	const Ref<InputEventMouseButton> button = event;
+	if (button.is_valid()) {
+		ie::EventButton btn = 0;
+		switch (button->get_button_index()) {
+			case MOUSE_BUTTON_LEFT: btn = GEM_MB_ACTION; break;
+			case MOUSE_BUTTON_RIGHT: btn = GEM_MB_MENU; break;
+			case MOUSE_BUTTON_MIDDLE: btn = GEM_MB_MIDDLE; break;
+			default: return false; // the wheel zooms Godot's camera
+		}
+		const Vector2 p = button->get_position();
+		ie::Event e = ie::EventMgr::CreateMouseBtnEvent(ie::Point(int(p.x), int(p.y)), btn, button->is_pressed(), mod);
+		video->GetEventMgr()->DispatchEvent(std::move(e));
+		if (std::getenv("GEMRB_MOUSE_DEBUG")) {
+			const ie::GameControl* gc = ie::core->GetGameControl();
+			ie::Window* gw = ie::core->winmgr->GetGameWindow();
+			UtilityFunctions::print("[mouse] ", button->is_pressed() ? "down " : "up ", p, " selected ", int(ie::core->GetGame()->selected.size()),
+				" cursor ", gc ? gc->GetLastCursor() : -1, " gamewin visible ", gw->IsVisible(), " disabled ", gw->IsDisabled(),
+				" gc in window ", gc && gc->GetWindow() == gw, " gc frame ", gc ? gc->Frame().w : -1, "x", gc ? gc->Frame().h : -1,
+				" mousedown ", ie::EventMgr::MouseDown());
+		}
+		return true;
+	}
+	return false;
+}
+
+int IEArea::get_gemrb_cursor() const
+{
+	const ie::GameControl* gc = ie::core->GetGameControl();
+	return gc ? int(gc->GetLastCursor()) : -1;
 }
 
 // ---- loading ----
@@ -138,10 +250,7 @@ void IEArea::release_shared()
 bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 {
 	if (res.is_null() || !res->game_data() || !ie::core->GetGame()) return false;
-	if (!gameView) {
-		gameView = std::make_unique<ie::GameControl>(ie::Region(0, 0, ie::core->config.Width, ie::core->config.Height));
-		ie::core->SetGameControl(gameView.get());
-	}
+	EnterGame(this);
 	Clear();
 	resources = res;
 	const ie::ResRef areRef(Std(are_resref));
@@ -403,6 +512,7 @@ void IEArea::_process(double)
 		Tick();
 		lastGameUpdate = now;
 	}
+	SyncGameView();
 	SyncActors();
 	SyncTileStates();
 	UpdateTileTint();
@@ -494,7 +604,7 @@ void IEArea::join_party(Node* node)
 {
 	auto* view = Object::cast_to<IEActor>(node);
 	if (!view || !view->GetActor()) return;
-	ie::core->GetGame()->JoinParty(view->GetActor(), JP_JOIN);
+	ie::core->GetGame()->JoinParty(view->GetActor(), JP_JOIN | JP_SELECT); // joins selected, as a new PC
 	if (map) map->UpdateFog();
 	UpdateFogMesh();
 }
@@ -969,6 +1079,8 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_show_walls"), &IEArea::get_show_walls);
 	ClassDB::bind_method(D_METHOD("add_actor", "actor", "pos", "adjust"), &IEArea::add_actor, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("load_are", "resources", "are_resref"), &IEArea::load_are);
+	ClassDB::bind_method(D_METHOD("gemrb_mouse", "event"), &IEArea::gemrb_mouse);
+	ClassDB::bind_method(D_METHOD("get_gemrb_cursor"), &IEArea::get_gemrb_cursor);
 	ClassDB::bind_method(D_METHOD("get_are_name"), &IEArea::get_are_name);
 	ClassDB::bind_method(D_METHOD("get_area_actors"), &IEArea::get_area_actors);
 	ClassDB::bind_method(D_METHOD("get_are_info"), &IEArea::get_are_info);

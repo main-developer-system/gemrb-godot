@@ -5,6 +5,7 @@
 #include "Window.h"
 #include "Debug.h"
 #include "Interface.h"
+#include "WindowManager.h"
 #include "GUIScriptInterface.h"
 #include "Log.h"
 
@@ -12,53 +13,9 @@
 
 namespace ie {
 
-Window::Window(const Region& frame, WindowManager& mgr)
-	: ScrollView(frame), manager(mgr)
-{
-	ReportUnported("Window::Window");
-}
-
-void Window::Close()
-{
-	ReportUnported("Window::Close");
-}
-
-bool Window::HasFocus() const
-{
-	ReportUnported("Window::HasFocus");
-	return {};
-}
-
-bool Window::DisplayModal(ModalShadow shadow)
-{
-	ReportUnported("Window::DisplayModal");
-	return {};
-}
-
-void Window::DidDraw(const Region& , const Region& )
-{
-	ReportUnported("Window::DidDraw");
-}
-
-void Window::Focus()
-{
-	ReportUnported("Window::Focus");
-}
-
-void Window::SetPosition(WindowPosition pos)
-{
-	ReportUnported("Window::SetPosition");
-}
-
 void Window::RedrawControls(const Control::varname_t& VarName) const
 {
 	ReportUnported("Window::RedrawControls");
-}
-
-bool Window::DispatchEvent(const Event& event)
-{
-	ReportUnported("Window::DispatchEvent");
-	return {};
 }
 
 } // namespace ie

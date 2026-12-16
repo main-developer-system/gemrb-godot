@@ -9,6 +9,7 @@
 #include "Sprite2D.h"
 
 #include "EventMgr.h"
+#include "GUIScriptInterface.h"
 #include "Video.h"
 
 #include <typeinfo>
@@ -398,13 +399,47 @@ void View::AddedToWindow(Window* newwin)
 	}
 }
 
+void View::AddedToView(View* view)
+{
+	Window* newwin = view->GetWindow();
+	if (newwin == NULL)
+		newwin = dynamic_cast<Window*>(view);
+
+	if (newwin != window) {
+		AddedToWindow(newwin);
+	}
+}
 
 void View::RemovedFromView(const View*)
 {
 	window = nullptr;
 }
 
+bool View::IsOpaque() const
+{
+	if (backgroundColor.a == 0xff) {
+		return true;
+	}
 
+	return background && background->HasTransparency() == false;
+}
+
+bool View::HitTest(const Point& p) const
+{
+	if (flags & (IgnoreEvents | Invisible)) {
+		return false;
+	}
+
+	Region r(Point(), Dimensions());
+	if (!r.PointInside(p)) {
+		return false;
+	}
+
+	if (!IsOpaque() && background) {
+		return !background->IsPixelTransparent(p);
+	}
+	return true;
+}
 
 View* View::SubviewAt(const Point& p, bool ignoreTransparency, bool recursive)
 {
@@ -444,6 +479,17 @@ bool View::ContainsView(const View* view) const
 	return false;
 }
 
+Window* View::GetWindow() const
+{
+	if (window)
+		return window;
+
+	if (superView) {
+		Window* win = dynamic_cast<Window*>(superView);
+		return win ? win : superView->GetWindow();
+	}
+	return NULL;
+}
 
 void View::ResizeSubviews(const Size& oldSize)
 {
@@ -512,6 +558,24 @@ void View::SetFrameSize(const Size& s)
 	SizeChanged(oldSize);
 }
 
+bool View::SetFlags(unsigned int arg_flags, BitOp opcode)
+{
+	unsigned int oldflags = flags;
+	bool ret = SetBits(flags, arg_flags, opcode);
+
+	if (flags != oldflags) {
+		FlagsChanged(oldflags);
+		MarkDirty();
+
+		if (window && window->FocusedView() == this) {
+			if (CanLockFocus() == false) {
+				window->SetFocused(NULL);
+			}
+		}
+	}
+
+	return ret;
+}
 
 bool View::SetAutoResizeFlags(unsigned short arg_flags, BitOp opcode)
 {
@@ -609,6 +673,29 @@ void View::MouseUp(const MouseEvent& me, unsigned short mod)
 	HandleEvent2(MouseUp, me, mod);
 }
 
+void View::MouseWheelScroll(const Point& delta)
+{
+	if ((eventProxy && !eventProxy->IsPerPixelScrollable()) || (eventProxy == nullptr && !IsPerPixelScrollable())) {
+		Point scaledDelta;
+		int speed = core->GetMouseScrollSpeed();
+
+		if (delta.x < 0) {
+			scaledDelta.x = std::min<int>(delta.x / speed, -1);
+		} else if (delta.x > 0) {
+			scaledDelta.x = std::max<int>(delta.x / speed, 1);
+		}
+
+		if (delta.y < 0) {
+			scaledDelta.y = std::min<int>(delta.y / speed, -1);
+		} else if (delta.y > 0) {
+			scaledDelta.y = std::max<int>(delta.y / speed, 1);
+		}
+
+		HandleEvent1(MouseWheelScroll, scaledDelta);
+	} else {
+		HandleEvent1(MouseWheelScroll, delta);
+	}
+}
 
 void View::TouchDown(const TouchEvent& te, unsigned short mod)
 {
@@ -731,6 +818,25 @@ bool View::OnControllerButtonUp(const ControllerEvent& ce)
 	return OnKeyRelease(ke, 0);
 }
 
+const ViewScriptingRef* View::ReplaceScriptingRef(const ViewScriptingRef* old, ScriptingId id, const ScriptingGroup_t& group)
+{
+	auto it = std::find(scriptingRefs.begin(), scriptingRefs.end(), old);
+	if (it != scriptingRefs.end()) {
+		bool unregistered = ScriptEngine::UnregisterScriptingRef(old);
+		assert(unregistered);
+		delete old;
+
+		ViewScriptingRef* newref = CreateScriptingRef(id, group);
+
+		if (ScriptEngine::RegisterScriptingRef(newref)) {
+			*it = newref;
+			return newref;
+		} else {
+			delete newref;
+		}
+	}
+	return nullptr;
+}
 
 const ViewScriptingRef* View::RemoveScriptingRef(const ViewScriptingRef* ref)
 {
@@ -738,9 +844,43 @@ const ViewScriptingRef* View::RemoveScriptingRef(const ViewScriptingRef* ref)
 	return ReplaceScriptingRef(ref, id++, "__DEL__");
 }
 
+void View::ClearScriptingRefs() noexcept
+{
+	for (auto rit = scriptingRefs.begin(); rit != scriptingRefs.end();) {
+		ViewScriptingRef* ref = *rit;
+		assert(ref->GetObject() == this);
+		bool unregistered = ScriptEngine::UnregisterScriptingRef(ref);
+		assert(unregistered);
+		delete ref;
+		rit = scriptingRefs.erase(rit);
+	}
+}
 
+ViewScriptingRef* View::CreateScriptingRef(ScriptingId id, ScriptingGroup_t group)
+{
+	return new ViewScriptingRef(this, id, group);
+}
 
+const ViewScriptingRef* View::AssignScriptingRef(ScriptingId id, const ScriptingGroup_t& group)
+{
+	ViewScriptingRef* ref = CreateScriptingRef(id, group);
+	if (ScriptEngine::RegisterScriptingRef(ref)) {
+		scriptingRefs.push_back(ref);
+		return ref;
+	} else {
+		delete ref;
+		return NULL;
+	}
+}
 
+const ViewScriptingRef* View::GetScriptingRef(ScriptingId id, ScriptingGroup_t group) const
+{
+	auto it = std::find_if(scriptingRefs.begin(), scriptingRefs.end(), [&](const ViewScriptingRef* ref) {
+		return ref->Id == id && ref->ScriptingGroup() == group;
+	});
+
+	return (it != scriptingRefs.end()) ? *it : nullptr;
+}
 
 const ViewScriptingRef* View::GetScriptingRef() const
 {

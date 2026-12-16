@@ -1,4 +1,4 @@
-// ---- deferred: no member named 'GetWindowManager' in 'ie::Interface'
+// ---- deferred: no member named 'GetScrollCursorSprite' in 'ie::Interface'
 // Draws arrow markers along the edge of the game window
 void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
 {
@@ -15,7 +15,7 @@ void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
 	VideoDriver->BlitGameSprite(arrow, dp, BlitFlags::COLOR_MOD | BlitFlags::BLENDED, color);
 }
 
-// ---- deferred: no member named 'GetMouseScrollSpeed' in 'ie::Interface'
+// ---- deferred: no member named 'GetScrollCursorSprite' in 'ie::Interface'
 void GameControl::WillDraw(const Region& /*drawFrame*/, const Region& /*clip*/)
 {
 	auto scale = GetScalePercent();
@@ -611,68 +611,6 @@ String GameControl::TooltipText() const
 	return tip;
 }
 
-// ---- deferred: no member named 'EdgeScrollOffset' in 'ie::Interface::(unnamed struct at /Users/main/Custom/AI-Projects/GemRB/engine/src/core/Interface.h:328:2)'
-bool GameControl::OnGlobalMouseMove(const Event& e)
-{
-	// we are using the window->IsDisabled on purpose
-	// to avoid bugs, we are disabling the window when we open one of the "top window"s
-	// GC->IsDisabled is for other uses
-	if (!window || window->IsDisabled() || (Flags() & IgnoreEvents) || scrollKeysActive) {
-		return false;
-	}
-
-	if (e.mouse.ButtonState(GEM_MB_MIDDLE)) {
-		// if we are panning the map don't scroll from being at the edge
-		vpVector.reset();
-		return false;
-	}
-
-	Region mask = frame;
-	mask.ExpandAllSides(-1 * core->config.EdgeScrollOffset);
-
-	screenMousePos = e.mouse.Pos();
-	Point mp = View::ConvertPointFromScreen(e.mouse.Pos());
-	int mousescrollspd = core->GetMouseScrollSpeed();
-	mousescrollspd = (mousescrollspd * GetScalePercent()) / 100;
-
-	if (mp.x < mask.x) {
-		vpVector.x = -mousescrollspd;
-	} else if (mp.x > mask.x + mask.w) {
-		vpVector.x = mousescrollspd;
-	} else {
-		vpVector.x = 0;
-	}
-
-	if (mp.y < mask.y) {
-		vpVector.y = -mousescrollspd;
-	} else if (mp.y > mask.y + mask.h) {
-		vpVector.y = mousescrollspd;
-	} else {
-		vpVector.y = 0;
-	}
-
-	if (!vpVector.IsZero()) {
-		// cancel any scripted moves
-		// we are not in dialog or cutscene mode anymore
-		// and the user is attempting to move the viewport
-		core->timer.SetMoveViewPort(viewport.origin, 0, false);
-	}
-
-	return true;
-}
-
-// ---- deferred: no member named 'GetAudioDrv' in 'ie::Interface'
-void GameControl::MoveViewportUnlockedTo(Point p, bool center)
-{
-	Point half(viewport.w / 2, viewport.h / 2);
-	if (center) {
-		p -= half;
-	}
-
-	core->GetAudioDrv()->SetListenerPosition(p + half);
-	viewport.origin = p;
-}
-
 // ---- deferred: unknown type name 'TextArea'
 bool GameControl::MoveViewportTo(Point p, bool center, int speed)
 {
@@ -742,21 +680,6 @@ bool GameControl::MoveViewportTo(Point p, bool center, int speed)
 	}
 
 	return canMove;
-}
-
-// ---- deferred: no member named 'GetWindowManager' in 'ie::Interface'
-void GameControl::SetCutSceneMode(bool active)
-{
-	WindowManager* wm = core->GetWindowManager();
-	if (active) {
-		screenFlags.Set(ScreenFlags::Cutscene);
-		vpVector.reset();
-		wm->SetCursorFeedback(WindowManager::MOUSE_NONE);
-	} else {
-		screenFlags.Clear(ScreenFlags::Cutscene);
-		wm->SetCursorFeedback(WindowManager::CursorFeedback(core->config.MouseFeedback));
-	}
-	SetFlags(IgnoreEvents, (active || InDialog()) ? BitOp::OR : BitOp::NAND);
 }
 
 // ---- deferred: cannot initialize a parameter of type 'ieStrRef' with an lvalue of type 'HCStrings'

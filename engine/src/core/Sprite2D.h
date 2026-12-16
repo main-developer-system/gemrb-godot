@@ -54,6 +54,12 @@ public:
 	Sprite2D() noexcept = default;
 	explicit Sprite2D(const Region& frame) noexcept : Frame(frame) {}
 	virtual ~Sprite2D() noexcept = default;
+
+	// GemRB Sprite2D::HasTransparency / IsPixelTransparent: GUI hit tests on view backgrounds
+	// (View::HitTest). Godot holds the pixels here; the sprite kinds that know theirs override
+	// these. The base answers as an opaque image would.
+	virtual bool HasTransparency() const noexcept { return false; }
+	virtual bool IsPixelTransparent(const Point&) const noexcept { return false; }
 };
 
 } // namespace ie

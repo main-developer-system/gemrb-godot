@@ -226,6 +226,9 @@ public:
 	void TryDefaultTalk() const;
 	void SetScalePercent(unsigned int zoomLevel, bool force = false);
 	unsigned int GetScalePercent() const;
+	// the port: the IE_CURSOR_* that Cursor() draws (lastCursor), for the Godot side until the
+	// WindowManager draws GemRB's cursors itself
+	int GetLastCursor() const { return lastCursor; }
 
 protected:
 	//Events

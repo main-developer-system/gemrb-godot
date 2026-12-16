@@ -20,6 +20,7 @@
 #include "Map.h"
 
 #include <godot_cpp/classes/image.hpp>
+#include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
 #include <godot_cpp/classes/node2d.hpp>
 #include <godot_cpp/classes/shader_material.hpp>
@@ -100,10 +101,22 @@ public:
 
 	void _process(double delta) override;
 
+	// Godot's mouse to GemRB: a motion or button event in viewport pixels becomes GemRB's
+	// mouse event and goes through its EventMgr to the WindowManager, the game window and
+	// GameControl (OnMouseOver/OnMouseDown/OnMouseUp), as SDL events do in GemRB. True if
+	// GemRB took it.
+	bool gemrb_mouse(const Ref<InputEvent>& event);
+	// GameControl's cursor (IE_CURSOR_*), as it chose it for the spot under the mouse
+	int get_gemrb_cursor() const;
+
 protected:
 	static void _bind_methods();
 
 private:
+	// GemRB's viewport follows Godot's camera: the visible rect in area pixels and the zoom
+	// (GemRB's scale percent is how much area one screen pixel shows: 100 / Godot's zoom)
+	void SyncGameView();
+
 	// GemRB Animation::NextFrame timing state, shared by every cell with the same
 	// (frame count, fps): they all start at frame 0 together and stay in lockstep.
 	struct AnimClock {

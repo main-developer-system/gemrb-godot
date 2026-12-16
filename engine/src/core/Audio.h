@@ -51,7 +51,39 @@ enum class AudioPreset {
 	SpatialVoice
 };
 
-class PlaybackHandle {};
+// GemRB Audio/Playback.h PlaybackHandle: no sound plays before the audio stage, so there is
+// nothing to stop
+class PlaybackHandle {
+public:
+	void Stop() {}
+};
+
+// GemRB Audio/PlaybackConfig.h
+struct AudioPoint {
+	AudioPoint() = default;
+	AudioPoint(const Point& point, int32_t z = 0)
+		: x(point.x), y(point.y), z(z) {}
+	AudioPoint(int32_t x, int32_t y, int32_t z)
+		: x(x), y(y), z(z) {}
+
+	explicit operator Point() const { return { x, y }; }
+
+	int32_t x = 0;
+	int32_t y = 0;
+	int32_t z = 0;
+};
+
+// GemRB Audio/AudioBackend.h, the part the game calls before sound arrives (stage 12): the
+// listener follows the viewport (GameControl::MoveViewportUnlockedTo). The Godot audio
+// backend replaces this with the whole interface.
+class AudioBackend {
+public:
+	const AudioPoint& GetListenerPosition() const { return listener; }
+	void SetListenerPosition(const AudioPoint& p) { listener = p; }
+
+private:
+	AudioPoint listener;
+};
 
 class AudioPlayback {
 public:

@@ -40,6 +40,8 @@ class Map;
 class EffectQueue;
 class Effect;
 class GameControl;
+class WindowManager;
+class Tooltip;
 class ScriptEngine;
 class MusicMgr;
 class Container;
@@ -333,6 +335,9 @@ public:
 		int Width = 640; // InterfaceConfig: the game window (the viewer sets its own)
 		int Height = 480;
 		int GUIEnhancements = 23;
+		int8_t EdgeScrollOffset = 5; // InterfaceConfig
+		int MouseFeedback = 0;
+		int GamepadSupport = 1;
 	} config;
 
 	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
@@ -345,6 +350,23 @@ public:
 	std::vector<Holder<Sprite2D>> Cursors;
 	std::array<std::array<Holder<Sprite2D>, 6>, MAX_CIRCLE_SIZE> GroundCircles;
 	void LoadSprites();
+	// GemRB Interface mouse scroll speed (the options' "Mouse Scroll Speed" sets it)
+	int mousescrollspd = 10;
+	void SetMouseScrollSpeed(int speed) { mousescrollspd = speed * 2; }
+	int GetMouseScrollSpeed() const { return mousescrollspd; }
+	// GemRB Interface::HasCurrentArea
+	bool HasCurrentArea() const;
+	// GemRB Interface::GetAudioDrv (a PluginHolder<AudioBackend> there)
+	AudioBackend* GetAudioDrv() { return &audioDrv; }
+	AudioBackend audioDrv;
+	// GemRB Interface::winmgr: the screen's windows; the Godot side makes it with its video driver
+	std::unique_ptr<WindowManager> winmgr;
+	WindowManager* GetWindowManager() const { return winmgr.get(); }
+	// GemRB Interface::CreateTooltip: fonts, the tooltip colours (DisplayMessage) and its
+	// background come with the text stage; until then the tooltip has no font and draws nothing
+	Tooltip CreateTooltip();
+	// GemRB Interface::StartGameControl
+	GameControl* StartGameControl();
 	// GemRB Interface::ResetActionBar
 	void ResetActionBar()
 	{

@@ -6,6 +6,7 @@
 
 #include "Debug.h"
 #include "Interface.h"
+#include "WindowManager.h"
 
 #include "GUIScriptInterface.h"
 #include "Log.h"
@@ -14,7 +15,41 @@
 
 namespace ie {
 
+Window::Window(const Region& frame, WindowManager& mgr)
+	: ScrollView(frame), manager(mgr)
+{
+	lastMouseMoveTime = GetMilliseconds();
 
+	SetFlags(DestroyOnClose, BitOp::OR);
+	// default ingame windows to frameless
+	if (core->HasCurrentArea()) {
+		SetFlags(Borderless, BitOp::OR);
+	}
+	RecreateBuffer();
+}
+
+void Window::Close()
+{
+	// did we already get closed?
+	if (GetScriptingRef()) {
+		// fire the onclose handler prior to actually invalidating the window
+		if (eventHandlers[Closed]) {
+			eventHandlers[Closed](this);
+		}
+	}
+
+	if (flags & DestroyOnClose) {
+		ClearScriptingRefs();
+		manager.CloseWindow(this);
+	} else {
+		// somebody wants to keep a handle to this window around to display it later
+		manager.OrderBack(this);
+		SetVisible(false);
+	}
+
+	trackingView = NULL;
+	hoverView = NULL;
+}
 
 void Window::FocusLost()
 {
@@ -30,7 +65,16 @@ void Window::FocusGained()
 	}
 }
 
+bool Window::HasFocus() const
+{
+	return manager.GetFocusWindow() == this;
+}
 
+bool Window::DisplayModal(ModalShadow shadow)
+{
+	modalShadow = shadow;
+	return manager.PresentModalWindow(this);
+}
 
 /** Add a Control in the Window */
 void Window::SubviewAdded(View* view, View* /*parent*/)
@@ -134,7 +178,45 @@ void Window::WillDraw(const Region& /*drawFrame*/, const Region& /*clip*/)
 	}
 }
 
+void Window::DidDraw(const Region& /*drawFrame*/, const Region& /*clip*/)
+{
+	if (InDebugMode(DebugMode::WINDOWS)) {
+		VideoDriver->SetScreenClip(nullptr);
 
+		auto lock = manager.DrawHUD();
+
+		if (focusView) {
+			Region r = focusView->ConvertRegionToScreen(Region(Point(), focusView->Dimensions()));
+			VideoDriver->DrawRect(r, ColorWhite, false);
+		}
+
+		if (hoverView) {
+			Region r = hoverView->ConvertRegionToScreen(Region(Point(), hoverView->Dimensions()));
+			r.ExpandAllSides(-5);
+			VideoDriver->DrawRect(r, ColorBlue, false);
+		}
+
+		if (trackingView) {
+			Region r = trackingView->ConvertRegionToScreen(Region(Point(), trackingView->Dimensions()));
+			r.ExpandAllSides(-10);
+			VideoDriver->DrawRect(r, ColorRed, false);
+		}
+	}
+
+	if (scaleBuffer) {
+		VideoDriver->PopDrawingBuffer();
+		VideoDriver->BlitVideoBufferFully(scaleBuffer, BlitFlags::NONE);
+	}
+}
+
+void Window::Focus()
+{
+	if (!HasFocus()) {
+		manager.FocusWindow(this);
+	} else if (responderStack.empty()) {
+		FocusGained(); // fire the focus handler anyway
+	}
+}
 
 void Window::SetFocused(View* ctrl)
 {
@@ -177,6 +259,27 @@ bool Window::IsReceivingEvents() const
 	return !IsDisabled();
 }
 
+void Window::SetPosition(WindowPosition pos)
+{
+	// start at top left
+	Region newFrame(Point(), frame.size);
+	Size screen = manager.ScreenSize();
+
+	// adjust horizontal
+	if ((pos & PosHmid) == PosHmid) {
+		newFrame.x = (screen.w / 2) - (newFrame.w) / 2;
+	} else if (pos & PosRight) {
+		newFrame.x = screen.w - newFrame.w;
+	}
+
+	// adjust vertical
+	if ((pos & PosVmid) == PosVmid) {
+		newFrame.y = (screen.h / 2) - (newFrame.h) / 2;
+	} else if (pos & PosBottom) {
+		newFrame.y = screen.h - newFrame.h;
+	}
+	SetFrame(newFrame);
+}
 
 
 View* Window::TrySetFocus(View* target)
@@ -371,6 +474,138 @@ bool Window::DispatchKey(View* keyView, const Event& event)
 	return handled;
 }
 
+bool Window::DispatchEvent(const Event& event)
+{
+	View* target = NULL;
+
+	if (event.type == Event::TextInput) {
+		if (focusView) focusView->TextInput(event.text);
+		return true;
+	}
+
+	bool isControllerButton = event.type == Event::ControllerButtonDown || event.type == Event::ControllerButtonUp;
+
+	if (!event.isScreen && !isControllerButton) { // key events
+		return DispatchKey(focusView, event);
+	}
+
+	if (event.type == Event::TouchGesture) {
+		if (trackingView) {
+			DispatchTouchGesture(trackingView, event.gesture);
+		}
+		return true;
+	}
+
+	// Controller button events: dispatch through the View's controller handlers
+	// which already convert to mouse/key events as appropriate
+	if (isControllerButton) {
+		Point screenPos = EventMgr::MousePos();
+		if (!frame.PointInside(screenPos) && trackingView == nullptr) {
+			return true;
+		}
+
+		target = SubviewAt(ConvertPointFromScreen(screenPos), false, true);
+		assert(target == nullptr || target->IsVisible());
+
+		if (target == nullptr) {
+			target = this;
+		} else if (target->IsDisabled()) {
+			return true; // absorb the event
+		}
+
+		if (event.type == Event::ControllerButtonDown) {
+			TrySetFocus(target);
+			target->ControllerButtonDown(event.controller);
+			trackingView = target;
+			dragOrigin = screenPos;
+		} else {
+			if (trackingView) {
+				trackingView->ControllerButtonUp(event.controller);
+			} else if (target) {
+				target->ControllerButtonUp(event.controller);
+			}
+			trackingView = NULL;
+		}
+		return true;
+	}
+
+	Point screenPos = event.mouse.Pos();
+	if (!frame.PointInside(screenPos) && trackingView == nullptr) {
+		// this can happen if the window is modal since it will absorb all events
+		// the window manager maybe shouldnt dispatch the events in this case
+		// but this is a public function and its possible to post a phoney event from anywhere anyway
+		return true;
+	}
+
+	target = SubviewAt(ConvertPointFromScreen(screenPos), false, true);
+	assert(target == nullptr || target->IsVisible());
+
+	if (IsDraggable() && target == nullptr) {
+		target = this;
+	}
+
+	// special event handling
+	switch (event.type) {
+		case Event::MouseScroll:
+			// retarget if NULL or disabled
+			{
+				Point delta = event.mouse.Delta();
+				if (target == nullptr || target->IsDisabled()) {
+					target = this;
+				}
+
+				target->MouseWheelScroll(delta);
+				return true;
+			}
+		case Event::MouseMove:
+			// allows NULL and disabled targets
+			if (target == this) {
+				// skip the usual dispatch
+				// this is so that we can move windows that otherwise ignore events
+				OnMouseDrag(event.mouse);
+			} else {
+				DispatchMouseMotion(target, event.mouse);
+			}
+			return true;
+		default:
+			bool reset = false;
+			if (event.type == Event::MouseDown && event.mouse.button == GEM_MB_MENU) {
+				reset = true;
+			}
+			if (target == NULL) {
+				target = this;
+				if (reset) core->ResetActionBar();
+			} else if (target->IsDisabled()) {
+				if (reset) core->ResetActionBar();
+				return true; // we still absorb the event
+			}
+			break;
+	}
+
+	assert(target);
+	// basic event handling
+	switch (event.type) {
+		case Event::MouseDown:
+			DispatchMouseDown(target, event.mouse, event.mod);
+			break;
+		case Event::MouseUp:
+			DispatchMouseUp(target, event.mouse, event.mod);
+			break;
+		case Event::TouchDown:
+			DispatchTouchDown(target, event.touch, event.mod);
+			break;
+		case Event::TouchUp:
+			DispatchTouchUp(target, event.touch, event.mod);
+			break;
+		default:
+			// If controller api is not used, this maybe reached if a controller is used.
+			// others should be handled above
+			if (!core->config.GamepadSupport) Log(LogLevel::Error, "Window", "Unhandled event type generated: {}", event.type);
+			break;
+	}
+	// absorb other screen events i guess
+	return true;
+}
 
 bool Window::InActionHandler() const
 {

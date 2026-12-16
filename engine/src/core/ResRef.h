@@ -44,6 +44,12 @@ public:
 		*this = ResRef(s);
 		return s.size() <= 8;
 	}
+	// GemRB FixedSizeString::Append: adds to the end, cut at 8 (lowercased as everywhere here)
+	void Append(std::string_view s)
+	{
+		std::string whole = std::string(begin(), length()) + std::string(s);
+		*this = ResRef(std::string_view(whole));
+	}
 	// NUL terminated only for a ResRef made as one (not one read through a script union)
 	const char* c_str() const { return chars; }
 	// lowercased here too: a ResRef read through a script parameter union keeps the

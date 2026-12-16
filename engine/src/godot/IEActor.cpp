@@ -78,6 +78,11 @@ bool IEActor::Adopt(const Ref<IEResources>& r, ie::Actor* a, bool own)
 	return actor && actor->GetAnims();
 }
 
+bool IEActor::is_selected() const
+{
+	return actor && actor->IsSelected();
+}
+
 String IEActor::get_creature_name() const
 {
 	if (!actor) return String();
@@ -275,6 +280,7 @@ void IEActor::_bind_methods()
 	ClassDB::bind_method(D_METHOD("set_tint", "tint"), &IEActor::set_tint);
 	ClassDB::bind_method(D_METHOD("get_tint"), &IEActor::get_tint);
 	ClassDB::bind_method(D_METHOD("get_creature_name"), &IEActor::get_creature_name);
+	ClassDB::bind_method(D_METHOD("is_selected"), &IEActor::is_selected);
 	ClassDB::bind_method(D_METHOD("get_animation_id"), &IEActor::get_animation_id);
 	ClassDB::bind_method(D_METHOD("get_animation_info"), &IEActor::get_animation_info);
 	ClassDB::bind_method(D_METHOD("get_stats"), &IEActor::get_stats);

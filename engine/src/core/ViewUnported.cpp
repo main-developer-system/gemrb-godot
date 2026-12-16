@@ -7,6 +7,7 @@
 #include "Interface.h"
 #include "Sprite2D.h"
 #include "EventMgr.h"
+#include "GUIScriptInterface.h"
 #include "Video.h"
 
 #include "script/ScriptUnported.h"
@@ -16,69 +17,6 @@ namespace ie {
 void View::Draw()
 {
 	ReportUnported("View::Draw");
-}
-
-void View::AddedToView(View* view)
-{
-	ReportUnported("View::AddedToView");
-}
-
-bool View::IsOpaque() const
-{
-	ReportUnported("View::IsOpaque");
-	return {};
-}
-
-bool View::HitTest(const Point& p) const
-{
-	ReportUnported("View::HitTest");
-	return {};
-}
-
-Window* View::GetWindow() const
-{
-	ReportUnported("View::GetWindow");
-	return {};
-}
-
-bool View::SetFlags(unsigned int arg_flags, BitOp opcode)
-{
-	ReportUnported("View::SetFlags");
-	return {};
-}
-
-void View::MouseWheelScroll(const Point& delta)
-{
-	ReportUnported("View::MouseWheelScroll");
-}
-
-const ViewScriptingRef* View::ReplaceScriptingRef(const ViewScriptingRef* old, ScriptingId id, const ScriptingGroup_t& group)
-{
-	ReportUnported("View::ReplaceScriptingRef");
-	return {};
-}
-
-void View::ClearScriptingRefs() noexcept
-{
-	ReportUnported("View::ClearScriptingRefs");
-}
-
-ViewScriptingRef* View::CreateScriptingRef(ScriptingId id, ScriptingGroup_t group)
-{
-	ReportUnported("View::CreateScriptingRef");
-	return {};
-}
-
-const ViewScriptingRef* View::AssignScriptingRef(ScriptingId id, const ScriptingGroup_t& group)
-{
-	ReportUnported("View::AssignScriptingRef");
-	return {};
-}
-
-const ViewScriptingRef* View::GetScriptingRef(ScriptingId id, ScriptingGroup_t group) const
-{
-	ReportUnported("View::GetScriptingRef");
-	return {};
 }
 
 } // namespace ie

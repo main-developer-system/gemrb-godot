@@ -62,6 +62,8 @@ public:
 	void set_tint(const Color& c) { tint = c; }
 	Color get_tint() const { return tint; }
 	String get_creature_name() const;
+	// GemRB Selectable::IsSelected: the selection GameControl keeps (Game::SelectActor)
+	bool is_selected() const;
 	int get_animation_id() const;
 	String get_animation_info() const;
 	Dictionary get_stats() const;

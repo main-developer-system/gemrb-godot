@@ -12,9 +12,13 @@
 #include "Actor.h"
 #include "Container.h"
 #include "Map.h"
+#include "Game.h"
 #include "PathFinderScheduler.h"
 #include "TileMap.h"
 #include "Tables.h"
+#include "GameControl.h"
+#include "Tooltip.h"
+#include "WindowManager.h"
 
 #include <algorithm>
 #include <thread>
@@ -156,6 +160,11 @@ Actor* Interface::GetFirstSelectedActor()
 
 void Interface::Shutdown()
 {
+	// ~Interface: the windows go first; the game window takes the GameControl with it
+	if (winmgr) {
+		winmgr.reset();
+		gamectrl = nullptr;
+	}
 	PathFinderScheduler::Stop();
 	delete game;
 	game = nullptr;
@@ -266,6 +275,31 @@ static void ThrowException(const std::string& msg)
 {
 	FlushLogs();
 	throw CIE(msg);
+}
+
+bool Interface::HasCurrentArea() const
+{
+	if (!game) return false;
+	return game->GetCurrentArea() != nullptr;
+}
+
+Tooltip Interface::CreateTooltip()
+{
+	// GemRB: colours from displaymsg (GUIColors::TOOLTIP/TOOLTIPBG), the font from
+	// TooltipFontResRef and the TooltipBG background; all three come with the text stage
+	Font::PrintColors colors;
+	return Tooltip(u"", nullptr, colors, nullptr);
+}
+
+GameControl* Interface::StartGameControl()
+{
+	assert(gamectrl == nullptr);
+
+	Region screen(0, 0, config.Width, config.Height);
+	gamectrl = new GameControl(screen);
+	gamectrl->AssignScriptingRef(0, "GC");
+
+	return gamectrl;
 }
 
 void Interface::LoadSprites()

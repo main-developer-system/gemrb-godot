@@ -1,6 +1,7 @@
 # Walking test bed: creatures on an area, moved by GemRB's pathfinder and Movable::DoStep.
-# Mouse: left-click a creature to select it (shift adds), left-click ground to walk the
-#        selection there, right-drag pans, wheel zooms.
+# Mouse: the left button and pointer go to GemRB's GameControl (area.gemrb_mouse): it selects,
+#        walks, opens doors and containers, travels and shows info text as GemRB does;
+#        right-drag pans, wheel zooms.
 # Keys: R toggles running, Space pauses the game, P shows paths, S shows the search map
 #       under the cursor, W shows wall polygons, O shows door/container/region outlines,
 #       H/Shift+H moves the clock an hour, PgUp/PgDn change area. Clicking a door opens
@@ -8,6 +9,8 @@
 # Args after "--": area=AR0602 hour=12 shot=path.png demo=1 ticks=N tps=N (walk everyone to a spot,
 #       then screenshot) at=X,Y (centre the camera there for the screenshot)
 #       place=X,Y (where the party starts) walls=1 objects=1 toggle=DOORNAME
+#       click=X,Y;X,Y... (area points GemRB's GameControl gets left clicks on, one each
+#       60 ticks after the area loads; the result is printed)
 extends Node2D
 
 const CANDIDATES := ["aerie", "jaheira", "minsc", "imoen", "yoshimo", "anomen"]
@@ -33,6 +36,8 @@ var shot_at := Vector2.INF
 var place_at := Vector2i(-1, -1)
 var toggle_doors: PackedStringArray = []
 var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (fog test)
+var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through GemRB
+var next_click_tick := 60
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
@@ -63,6 +68,10 @@ func _ready() -> void:
 		if a == "fog=0": area.show_fog = false
 		if a.begins_with("areatype="): force_type = a.substr(9)
 		if a.begins_with("toggle="): toggle_doors.append(a.substr(7))
+		if a.begins_with("click="):
+			for xy in a.substr(6).split(";"):
+				var v := xy.split(",")
+				clicks.append(Vector2(float(v[0]), float(v[1])))
 		if a.begins_with("trail="):
 			for xy in a.substr(6).split(";"):
 				var v := xy.split(",")
@@ -154,7 +163,32 @@ func _update_label() -> void:
 		areas[index], "" if area.has_navigation() else "NO SEARCH MAP", area.get_hour(), area.get_game_ticks(),
 		"RUN" if running else "walk", ", ".join(names)]
 
+func _scripted_clicks() -> void:
+	if clicks.is_empty() or area.get_game_ticks() < next_click_tick: return
+	var at: Vector2 = clicks.pop_front()
+	var move := InputEventMouseMotion.new()
+	move.position = get_viewport().get_canvas_transform() * at
+	area.gemrb_mouse(move)
+	var cursor := area.get_gemrb_cursor()
+	var door := area.get_door_at(Vector2i(at))
+	var door_was := area.is_door_open(door) if door != "" else false
+	gemrb_click(at)
+	_sync_selection()
+	var names := []
+	for a in selected: names.append(a.get_creature_name())
+	print("click ", at, " tick ", area.get_game_ticks(), " cursor ", cursor, " door '", door, "' open ", door_was, " selected ", names)
+	next_click_tick = area.get_game_ticks() + 90
+	if door != "": _report_door_later(door, door_was)
+
+func _report_door_later(door: String, was: bool) -> void:
+	var until := area.get_game_ticks() + 85
+	while area.get_game_ticks() < until: await get_tree().process_frame
+	var where := []
+	for a in party: where.append(a.get_map_position())
+	print("  door '", door, "' was open ", was, ", now open ", area.is_door_open(door), "; party at ", where)
+
 func _process(delta: float) -> void:
+	_scripted_clicks()
 	var v := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	cam.position += v * 900.0 * delta / cam.zoom.x
 	overlay.queue_redraw()
@@ -167,7 +201,7 @@ func _process(delta: float) -> void:
 		if demo and area.get_game_ticks() >= demo_ticks and not area.paused:
 			area.paused = true # freeze the walk so the picture is one consistent tick
 			frames = 0
-		if (demo and area.paused and frames == 20) or (not demo and frames == 30):
+		if (demo and area.paused and frames == 20) or (not demo and clicks.is_empty() and area.get_game_ticks() > next_click_tick and frames > 30):
 			_update_label()
 			overlay.queue_redraw()
 			await RenderingServer.frame_post_draw
@@ -200,30 +234,43 @@ func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
 		pts.append(c + Vector2(cos(t) * rx, sin(t) * ry))
 	overlay.draw_polyline(pts, col, 1.5)
 
+# the selection is GemRB's (GameControl selects through Game::SelectActor)
+func _sync_selection() -> void:
+	selected.clear()
+	for a in party:
+		if a.is_selected(): selected.append(a)
+
 func _actor_at(p: Vector2) -> IEActor:
 	for a in party:
 		var d := p - Vector2(a.get_map_position())
 		if (d.x / 20.0) ** 2 + ((d.y + 30.0) / 45.0) ** 2 <= 1.0: return a
 	return null
 
+# a left click at an area point, as the mouse would make it: move there, press, release
+func gemrb_click(at: Vector2) -> void:
+	var screen := get_viewport().get_canvas_transform() * at
+	var move := InputEventMouseMotion.new()
+	move.position = screen
+	area.gemrb_mouse(move)
+	for down in [true, false]:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = down
+		b.position = screen
+		area.gemrb_mouse(b)
+
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		cam.position -= e.relative / cam.zoom.x
+	elif e is InputEventMouseMotion:
+		area.gemrb_mouse(e)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		area.gemrb_mouse(e)
+		_sync_selection()
+		_update_label()
 	elif e is InputEventMouseButton and e.pressed:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP: cam.zoom *= 1.1
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam.zoom /= 1.1
-		elif e.button_index == MOUSE_BUTTON_LEFT:
-			var p := get_global_mouse_position()
-			var hit := _actor_at(p)
-			var door := area.get_door_at(Vector2i(p))
-			if hit == null and door != "":
-				area.set_door_open(door, not area.is_door_open(door))
-			elif hit:
-				if not e.shift_pressed: selected.clear()
-				if not selected.has(hit): selected.append(hit)
-			else:
-				for a in selected: a.walk_to(Vector2i(p), running)
-			_update_label()
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.keycode:
 			KEY_SPACE: area.paused = not area.paused; IEActor.set_game_paused(area.paused)
