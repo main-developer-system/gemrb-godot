@@ -19,4 +19,14 @@ std::shared_ptr<PlaybackHandle> AudioPlayback::Play(std::string_view resource, A
 	return Play(resource, preset, channel, Point());
 }
 
+std::shared_ptr<PlaybackHandle> AudioPlayback::Play(std::string_view resource, const AudioPlaybackConfig& config)
+{
+	return Play(resource, AudioPreset::Spatial, SFXChannel::Actions, Point(config.position));
+}
+
+std::shared_ptr<PlaybackHandle> AudioPlayback::PlayDirectional(std::string_view resource, SFXChannel channel, const Point& point, orient_t)
+{
+	return Play(resource, AudioPreset::Spatial, channel, point);
+}
+
 } // namespace ie

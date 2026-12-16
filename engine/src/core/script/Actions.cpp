@@ -2212,6 +2212,49 @@ void GameScript::CloseDoor(Scriptable* Sender, Holder<Action> parameters)
 	Sender->ReleaseCurrentAction();
 }
 
+void GameScript::ToggleDoor(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	actor->SetModal(Modal::None);
+
+	Door* door = actor->GetCurrentArea()->GetDoorByGlobalID(parameters->int0Parameter);
+	if (!door) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	unsigned int distance;
+	const Point* p = door->GetClosestApproach(Sender, distance);
+	if (distance <= MAX_OPERATING_DISTANCE) {
+		actor->SetOrientation(actor->Pos, *p, false);
+		if (!door->TryUnlock(actor)) {
+			if (door->Flags & DOOR_LOCKEDINFOTEXT && door->LockedStrRef != ieStrRef::INVALID) {
+				displaymsg->DisplayString(door->LockedStrRef, GUIColors::LIGHTGREY, STRING_FLAGS::SOUND | STRING_FLAGS::SPEECH);
+			} else {
+				displaymsg->DisplayMsgAtLocation(HCStrings::DoorLocked, FT_MISC, door, actor);
+			}
+			door->AddTrigger(TriggerEntry(trigger_failedtoopen, actor->GetGlobalID()));
+
+			//playsound unsuccessful opening of door
+			core->GetAudioPlayback().PlayDefaultSound(
+				door->IsOpen() ? DS_CLOSE_FAIL : DS_OPEN_FAIL,
+				core->GetAudioSettings().ConfigPresetByChannel(SFXChannel::Actions, *p));
+			Sender->ReleaseCurrentAction();
+			return; //don't open door
+		}
+
+		//trap scripts are triggered by SetDoorOpen
+		door->SetDoorOpen(!door->IsOpen(), true, actor->GetGlobalID());
+	} else {
+		MoveNearerTo(Sender, *p, MAX_OPERATING_DISTANCE, MNT::None);
+		return;
+	}
+	Sender->SetWait(1);
+	Sender->ReleaseCurrentAction();
+}
 
 void GameScript::ContainerEnable(Scriptable* Sender, Holder<Action> parameters)
 {

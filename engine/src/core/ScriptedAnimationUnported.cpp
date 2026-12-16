@@ -29,11 +29,6 @@ bool ScriptedAnimation::UpdatePhase()
 	return {};
 }
 
-void ScriptedAnimation::StopSound()
-{
-	ReportUnported("ScriptedAnimation::StopSound");
-}
-
 void ScriptedAnimation::UpdateSound()
 {
 	ReportUnported("ScriptedAnimation::UpdateSound");

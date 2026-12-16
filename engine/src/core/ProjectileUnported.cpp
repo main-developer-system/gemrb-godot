@@ -38,11 +38,6 @@ void Projectile::Setup()
 	ReportUnported("Projectile::Setup");
 }
 
-void Projectile::StopSound()
-{
-	ReportUnported("Projectile::StopSound");
-}
-
 void Projectile::UpdateSound()
 {
 	ReportUnported("Projectile::UpdateSound");
@@ -82,12 +77,6 @@ void Projectile::SpawnChild(size_t idx, bool firstExplosion, const Point& offset
 	ReportUnported("Projectile::SpawnChild");
 }
 
-ProjectileState Projectile::GetNextExplosionState()
-{
-	ReportUnported("Projectile::GetNextExplosionState");
-	return {};
-}
-
 int Projectile::GetTravelPos(orient_t face) const
 {
 	ReportUnported("Projectile::GetTravelPos");
@@ -103,16 +92,6 @@ int Projectile::GetShadowPos(orient_t face) const
 void Projectile::SetFrames(orient_t face, int frame1, int frame2)
 {
 	ReportUnported("Projectile::SetFrames");
-}
-
-void Projectile::DrawLine(const Region& vp, orient_t face, BlitFlags flag)
-{
-	ReportUnported("Projectile::DrawLine");
-}
-
-void Projectile::DrawPopping(orient_t face, const Point& pos, BlitFlags flags, const Color& popTint)
-{
-	ReportUnported("Projectile::DrawPopping");
 }
 
 void Projectile::DrawTravel(const Region& viewport, BlitFlags flags)

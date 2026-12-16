@@ -393,6 +393,8 @@ public:
 
 	// Interface::GetAudioPlayback (sounds play from stage 12)
 	AudioPlayback& GetAudioPlayback() { return audioPlayback; }
+	const AudioSettings& GetAudioSettings() const { return audioSettings; }
+	AudioSettings audioSettings;
 	AudioPlayback audioPlayback;
 
 	// Interface::GetString / GetMBString: dialog.tlk text. The Godot side opens the

@@ -213,15 +213,6 @@ retry:
 	return false;
 }
 
-// ---- deferred: no member named 'Stop' in 'ie::PlaybackHandle'
-void ScriptedAnimation::StopSound()
-{
-	if (soundHandle) {
-		soundHandle->Stop();
-		soundHandle.reset();
-	}
-}
-
 // ---- deferred: no member named 'IsPlaying' in 'ie::PlaybackHandle'
 void ScriptedAnimation::UpdateSound()
 {
@@ -325,7 +316,7 @@ void ScriptedAnimation::Draw(const Region& vp, Color tint, int height, BlitFlags
 	}
 }
 
-// ---- deferred: no viable conversion from 'shared_ptr<Sprite>' to 'shared_ptr<Sprite2D>'
+// ---- deferred: no member named 'GetPalette' in 'ie::Sprite2D'
 void ScriptedAnimation::GetPaletteCopy()
 {
 	if (palette)

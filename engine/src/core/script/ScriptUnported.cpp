@@ -800,13 +800,6 @@ void GameScript::TakePartyItemRange(Scriptable* Sender, Holder<Action> parameter
 	ReportUnported("TakePartyItemRange");
 }
 
-void GameScript::ToggleDoor(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ToggleDoor");
-}
-
 void GameScript::VerbalConstant(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;

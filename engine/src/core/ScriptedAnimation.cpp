@@ -303,6 +303,13 @@ void ScriptedAnimation::SetOrientation(orient_t orientation)
 }
 
 
+void ScriptedAnimation::StopSound()
+{
+	if (soundHandle) {
+		soundHandle->Stop();
+		soundHandle.reset();
+	}
+}
 
 
 

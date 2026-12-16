@@ -373,6 +373,12 @@ void Projectile::ApplyDefault() const
 	}
 }
 
+void Projectile::StopSound()
+{
+	if (travelData.sound) {
+		travelData.sound->Stop();
+	}
+}
 
 
 //control the state change when the projectile reached its target
@@ -1127,6 +1133,98 @@ void Projectile::SpawnChildren()
 	}
 }
 
+ProjectileState Projectile::GetNextExplosionState()
+{
+	if (!Extension) {
+		return ProjectileState::EXPIRED;
+	}
+
+	StopSound();
+	UpdateChildren();
+
+	// delay explosion, it could even be revoked with PAF_DELAYED (see skull trap)
+	if (extensionDelay) {
+		extensionDelay--;
+		// proper scorchers hit at the start then have a delayed hit at the end
+		// but also anyone else that walks into them gets hit once or twice if unlucky
+		// this enables use in a fanning motion/AOE if the caster can move (bg2, not HoW)
+		// slightly throttle calls for efficiency
+		if (ExtFlags & PEF_LINE && core->GetGame()->GameTime % 5 == 0) {
+			LineTarget();
+		}
+		return state;
+	}
+
+	//0 and 1 have the same effect (1 explosion)
+	if (extensionExplosionCount) {
+		extensionExplosionCount--;
+	}
+
+	//Line targets are actors between source and destination point
+	if (ExtFlags & PEF_LINE) {
+		if (Target) {
+			SetTarget(Target, false);
+		}
+		LineTarget();
+	}
+
+	//no idea what is PAF_SECONDARY
+	//probably it is to alter some behaviour in the secondary
+	//projectile generation
+	//In trapskul.pro it isn't set, yet it has a secondary (invisible) projectile
+	//All area effects are created by secondary projectiles
+
+	//the secondary projectile will target everyone in the area of effect
+	SecondaryTarget();
+
+	if (Shake) {
+		core->timer.SetScreenShake(Point(Shake, Shake), Shake);
+		Shake = 0;
+	}
+
+	//the center of the explosion could be another projectile played over the target
+	//warning: this projectile doesn't inherit any effects, so its payload function
+	//won't be doing anything (any effect of PAF_SECONDARY?)
+
+	//remove PAF_SECONDARY if it is buggy, but that will break the 'HOLD' projectile
+	if ((Extension->AFlags & PAF_SECONDARY) && Extension->FragProjIdx) {
+		if (Extension->APFlags & APF_TILED) {
+			SpawnFragments(Extension);
+		} else {
+			SpawnFragment(Pos);
+		}
+	}
+
+	//the center of the explosion is based on hardcoded explosion type (this is fireball.cpp in the original engine)
+	//these resources are listed in areapro.2da and served by ProjectileServer.cpp
+
+	//draw it only once, at the time of explosion
+	auto nextState = state;
+
+	if (state == ProjectileState::EXPLODING) {
+		if (!(ExtFlags & PEF_WALL)) InitExplodingPhase1(); // wall projectiles init it immediately
+		nextState = ProjectileState::EXPLODING_AGAIN;
+	} else {
+		core->GetAudioPlayback().Play(Extension->AreaSound, AudioPreset::Spatial, SFXChannel::Missile, Pos);
+	}
+
+	if (Extension->Spread) {
+		SpawnChildren();
+	}
+
+	if (ExtFlags & PEF_WALL) {
+		extensionDelay = 5; // check more often, the limiting is done per-actor
+		if (duration < core->GetGame()->GameTime) {
+			nextState = ProjectileState::BURNING_DOWN;
+		}
+	} else if (extensionExplosionCount) {
+		extensionDelay = Extension->Delay;
+	} else {
+		nextState = ProjectileState::BURNING_DOWN;
+	}
+
+	return nextState;
+}
 
 void Projectile::DrawExplosion(const Region& vp, BlitFlags flags)
 {
@@ -1147,6 +1245,26 @@ void Projectile::DrawExplosion(const Region& vp, BlitFlags flags)
 
 
 
+void Projectile::DrawLine(const Region& vp, orient_t face, BlitFlags flag)
+{
+	const Game* game = core->GetGame();
+	auto iter = path.begin();
+	Holder<Sprite2D> frame;
+	if (game && game->IsTimestopActive() && !(travelData.flags & TravelData::PTF_TIMELESS)) {
+		frame = travelData.anim[face].LastFrame();
+		flag |= BlitFlags::GREY;
+	} else {
+		frame = travelData.anim[face].NextFrame();
+	}
+
+	// agannazar's scorcher and the bg1 wand of frost (only known line projectiles)
+	// should not have the global tint applied, which is easily tested at night
+	while (iter != path.end()) {
+		Point pos = iter->point - vp.origin - Point(0, ZPos);
+		Draw(frame, pos, flag, tint);
+		++iter;
+	}
+}
 
 // adjust position for arcing paths
 void Projectile::BendPosition(Point& pos) const
@@ -1178,6 +1296,34 @@ void Projectile::BendPosition(Point& pos) const
 	pos.y -= x_vector * length_of_normal;
 }
 
+// draw pop in/hold/pop out animation sequences
+void Projectile::DrawPopping(orient_t face, const Point& pos, BlitFlags flags, const Color& popTint)
+{
+	const Game* game = core->GetGame();
+	Holder<Sprite2D> frame;
+	if (game && game->IsTimestopActive() && !(travelData.flags & TravelData::PTF_TIMELESS)) {
+		frame = travelData.anim[face].LastFrame();
+		flags |= BlitFlags::GREY;
+		Draw(frame, pos, flags, popTint);
+		return;
+	}
+
+	if (ExtFlags & PEF_UNPOP) {
+		frame = shadowAnim[0].NextFrame();
+		if (shadowAnim[0].endReached) {
+			ExtFlags &= ~PEF_UNPOP;
+		}
+	} else {
+		frame = travelData.anim[0].NextFrame();
+		if (travelData.anim[0].endReached) {
+			travelData.anim[0].playReversed = true;
+			travelData.anim[0].SetFrame(0);
+			ExtFlags |= PEF_UNPOP;
+			frame = shadowAnim[0].NextFrame();
+		}
+	}
+	Draw(frame, pos, flags, popTint);
+}
 
 
 int Projectile::GetZPos() const
