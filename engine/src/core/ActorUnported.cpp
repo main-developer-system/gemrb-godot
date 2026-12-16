@@ -38,11 +38,6 @@
 
 namespace ie {
 
-void Actor::SetCircleSize()
-{
-	ReportUnported("Actor::SetCircleSize");
-}
-
 void Actor::RefreshPCStats()
 {
 	ReportUnported("Actor::RefreshPCStats");
@@ -122,17 +117,6 @@ void Actor::IncrementDeathVariable(Game::kaputz_t& vars, const char* format, Str
 void Actor::PerformAttack(ieDword gameTime)
 {
 	ReportUnported("Actor::PerformAttack");
-}
-
-void Actor::DrawActorSprite(const Point& p, BlitFlags flags,
-			    const std::vector<AnimationPart>& animParts, const Color& tint) const
-{
-	ReportUnported("Actor::DrawActorSprite");
-}
-
-void Actor::UpdateDrawingRegion()
-{
-	ReportUnported("Actor::UpdateDrawingRegion");
 }
 
 bool Actor::GetSoundFromINI(ResRef& sound, Verbal index) const

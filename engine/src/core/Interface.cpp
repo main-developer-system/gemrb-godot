@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+#include "ie_cursors.h"
 #include <cstring>
 #include "Variables.h"
 #include "DataStream.h"
@@ -67,6 +68,20 @@ void Interface::Init(GameData& gd)
 	InitItemTypes();
 	ReadRandomItems();
 	InitAbilityTables();
+	// Interface::LoadGemRBINI: the cursor and ground circle images
+	MainCursorsImage = ResRef(gd.GemRBIni().GetString("resources", "MainCursorsImage"));
+	for (int size = 0; size < MAX_CIRCLE_SIZE; size++) {
+		const std::string sv = gd.GemRBIni().GetString("resources", std::format("GroundCircleBAM{}", size + 1));
+		if (sv.empty()) continue;
+		size_t pos = sv.find('/');
+		if (pos != std::string::npos) {
+			GroundCircleScale[size] = atoi(sv.c_str() + pos + 1);
+			GroundCircleBam[size] = ResRef(sv.substr(0, pos));
+		} else {
+			GroundCircleBam[size] = ResRef(sv);
+		}
+	}
+	LoadSprites();
 	if (!ReadGameTimeTable()) {
 		throw CIE("Failed to read game time table...");
 	}
@@ -242,3 +257,58 @@ String StringFromTLK(std::string_view tlkview)
 }
 
 } // namespace ie
+
+namespace ie {
+
+// GemRB Interface.cpp's ThrowException (InterfaceRules.cpp has its own copy, file-static as there)
+[[noreturn]]
+static void ThrowException(const std::string& msg)
+{
+	FlushLogs();
+	throw CIE(msg);
+}
+
+void Interface::LoadSprites()
+{
+	Log(LogLevel::Message, "Core", "Loading Cursors...");
+	auto anim = gamedata->GetFactory(MainCursorsImage, true);
+	size_t CursorCount = 0;
+	if (anim) {
+		CursorCount = anim->GetCycleCount();
+		Cursors.reserve(CursorCount);
+		for (size_t i = 0; i < CursorCount; i++) {
+			Cursors.push_back(anim->GetFrame(0, (ieByte) i));
+		}
+	}
+	// GemRB's non-BAM cursors (MainCursorsImage + XX images) are an EE/mod feature the BAM
+	// games here do not use; they come with the image plugins
+
+	// this is the last existing cursor type
+	if (CursorCount < IE_CURSOR_WAY) {
+		ThrowException(std::format("Failed to load enough cursors ({} < {}).", CursorCount, IE_CURSOR_WAY));
+	}
+
+	// Load ground circle bitmaps (PST only)
+	Log(LogLevel::Message, "Core", "Loading Ground circle bitmaps...");
+	for (int size = 0; size < MAX_CIRCLE_SIZE; size++) {
+		if (GroundCircleBam[size].IsEmpty()) {
+			continue;
+		}
+		anim = gamedata->GetFactory(GroundCircleBam[size]);
+		if (!anim || anim->GetCycleCount() != 6) {
+			// unknown type of circle anim
+			ThrowException("Failed Loading Ground circle bitmaps...");
+		}
+
+		if (GroundCircleScale[size]) {
+			// VideoDriver->SpriteScaleDown: PST's scaled circles come with the video port
+			Log(LogLevel::Warning, "Core", "Ground circle {} is drawn unscaled until the video port", GroundCircleBam[size]);
+		}
+		for (int i = 0; i < 6; i++) {
+			Holder<Sprite2D> sprite = anim->GetFrame(0, (ieByte) i);
+			GroundCircles[size][i] = std::move(sprite);
+		}
+	}
+}
+
+}

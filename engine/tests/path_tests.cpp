@@ -156,10 +156,18 @@ int main(int argc, char** argv)
 		// the walker is a party member: GemRB ticks only areas that hold the party (Map::UpdateScripts)
 		core->GetGame()->JoinParty(&walker, JP_JOIN);
 		walkerCre.release(); // the game owns its party members and former members (Game::~Game deletes them)
-		int walks = 0, arrived = 0, stuck = 0, wallHits = 0;
+		int walks = 0, arrived = 0, stuck = 0, wallHits = 0, tooTight = 0;
 		long ticks = 0;
 		for (int i = 0; i < 30; ++i) {
 			Point dest = pickMain().ToNavmapCenter();
+			const Point start = walker.Pos;
+			// where a creature of the walker's size can get to (GemRB walks to the nearest
+			// reachable spot when dest is too tight for it); the pick above is size 1
+			ActorPathContext sized;
+			sized.circleSize = walker.circleSize;
+			const Path sizedPath = PathFinder::FindPath(empty, *props, start, dest, sized, 0, 0);
+			const Point goal = sizedPath ? Point(sizedPath.GetLastStep().point) : start;
+			if (Distance(goal, dest) > 32) ++tooTight;
 			walker.WalkTo(dest, 0, 0, FindPathRequestType::WalkTo);
 			++walks;
 			int t = 0;
@@ -184,10 +192,14 @@ int main(int argc, char** argv)
 			}
 			ticks += t;
 			if (t >= 4000) ++stuck;
-			else if (Distance(dest, &walker) <= 32) ++arrived;
+			else if (Distance(goal, &walker) <= 32) ++arrived;
+			else if (std::getenv("PATH_DEBUG")) {
+				std::printf("         short: (%d,%d) to (%d,%d) ended (%d,%d) after %d ticks, %u from the reachable goal (%d,%d)\n",
+					    start.x, start.y, dest.x, dest.y, walker.Pos.x, walker.Pos.y, t, Distance(goal, &walker), goal.x, goal.y);
+			}
 		}
-		std::printf("         walks %d, arrived %d, stopped short %d, stuck %d, ticks in a wall %d, %.1f s of game time\n",
-			    walks, arrived, walks - arrived - stuck, stuck, wallHits, ticks / 15.0);
+		std::printf("         walks %d (%d to spots too tight for size %d: goal is the nearest reachable), arrived %d, stopped short %d, stuck %d, ticks in a wall %d, %.1f s of game time\n",
+			    walks, tooTight, walker.circleSize, arrived, walks - arrived - stuck, stuck, wallHits, ticks / 15.0);
 		core->GetGame()->LeaveParty(&walker, false);
 		for (Actor* m : { &walker, &bystander }) nav.RemoveActor(m);
 		if (stuck || wallHits) ++bad;

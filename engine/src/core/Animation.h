@@ -23,10 +23,11 @@ class AnimationFactory;
 
 // BlitFlags: GemRB Sprite2D.h
 
-struct Sprite {
+// a Sprite2D, so GemRB's Holder<Sprite2D> holds BAM frames and tiles too (Frame: x/y = the
+// anchor, w/h = the size)
+struct Sprite : Sprite2D {
 	const AnimationFactory* factory = nullptr; // kept alive by Animation::owner
 	uint16_t frame = 0;                         // index into the BAM frame table
-	Region Frame;                               // x/y = anchor, w/h = size
 	uint32_t renderFlags = 0;                   // BlitFlags bits
 	ResRef source; // a tile: the TIS it is from (BAM frames name theirs through factory)
 	std::shared_ptr<Sprite> copy() const { return std::make_shared<Sprite>(*this); }

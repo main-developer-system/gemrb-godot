@@ -17,6 +17,8 @@ if not os.path.exists(src):  # a core class outside Scriptable/ (Item, Inventory
     src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', name + '.cpp')
 if not os.path.exists(src):  # the GUI classes the core drives (GameControl)
     src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', 'GUI', name + '.cpp')
+if not os.path.exists(src):  # the text system under the GUI (Font)
+    src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', 'GUI', 'TextSystem', name + '.cpp')
 if not os.path.exists(src):  # the video base class the map's drawing calls
     src = os.path.join(root, '..', 'gemrb', 'gemrb', 'core', 'Video', name + '.cpp')
 dst = os.path.join(root, 'src', 'core', name + '.cpp')
@@ -26,7 +28,7 @@ for a, b in (('#include "Audio/Playback.h"', '#include "Audio.h"'), ('#include "
              ('#include "Audio/', '#include "'), ('#include "Video/', '#include "'), ('#include "GUI/', '#include "'),
              ('#include "Streams/', '#include "'), ('#include "Logging/Logging.h"', '#include "Log.h"'),
              ('#include "Strings/', '#include "'), ('#include "System/', '#include "'), ('#include "Scriptable/', '#include "'), ('#include "GameScript/', '#include "script/'),
-             ('#include "GUI/', '#include "')):
+             ('#include "GUI/TextSystem/', '#include "'), ('#include "GUI/', '#include "')):
     c = c.replace(a, b)
 # headers of classes not ported yet: their users are deferred by the compile below
 def _exists(m):

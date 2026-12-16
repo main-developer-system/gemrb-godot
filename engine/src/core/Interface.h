@@ -19,6 +19,7 @@
 
 #include <map>
 #include <unordered_map>
+#include <array>
 #include <vector>
 #include "GFFlags.h"
 #include "Game.h"
@@ -336,6 +337,20 @@ public:
 
 	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
 	void SetEventFlag(int flag) { EventFlag |= flag; }
+	// GemRB Interface::LoadSprites: the cursors (MainCursorsImage's cycles) and the PST
+	// ground circle bitmaps; the Godot side draws them
+	ResRef MainCursorsImage;
+	ResRef GroundCircleBam[MAX_CIRCLE_SIZE];
+	int GroundCircleScale[MAX_CIRCLE_SIZE] {};
+	std::vector<Holder<Sprite2D>> Cursors;
+	std::array<std::array<Holder<Sprite2D>, 6>, MAX_CIRCLE_SIZE> GroundCircles;
+	void LoadSprites();
+	// GemRB Interface::ResetActionBar
+	void ResetActionBar()
+	{
+		GetDictionary().Set("ActionLevel", 0);
+		SetEventFlag(EF_ACTION);
+	}
 	int EventFlag = 0;
 
 	// Interface::GetAudioPlayback (sounds play from stage 12)

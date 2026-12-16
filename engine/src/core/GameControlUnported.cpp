@@ -9,6 +9,7 @@
 #include "CharAnimations.h"
 #include "DialogHandler.h"
 #include "DisplayMessage.h"
+#include "GUIScriptInterface.h"
 #include "Game.h"
 #include "GameData.h"
 #include "GlobalTimer.h"
@@ -19,6 +20,7 @@
 #include "RNG.h"
 #include "ScriptEngine.h"
 #include "TileMap.h"
+#include "Button.h"
 #include "EventMgr.h"
 #include "script/GSUtils.h"
 #include "Container.h"
@@ -35,16 +37,6 @@ void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
 	ReportUnported("GameControl::DrawArrowMarker");
 }
 
-void GameControl::DrawTargetReticle(uint16_t size, const Color& color, const Point& p, int radialOffset) const
-{
-	ReportUnported("GameControl::DrawTargetReticle");
-}
-
-void GameControl::DrawTargetReticle(const Movable* target, const Point& p, int offset) const
-{
-	ReportUnported("GameControl::DrawTargetReticle");
-}
-
 void GameControl::WillDraw(const Region& , const Region& )
 {
 	ReportUnported("GameControl::WillDraw");
@@ -53,12 +45,6 @@ void GameControl::WillDraw(const Region& , const Region& )
 void GameControl::DrawSelf(const Region& screen, const Region& )
 {
 	ReportUnported("GameControl::DrawSelf");
-}
-
-bool GameControl::DispatchEvent(const Event& event) const
-{
-	ReportUnported("GameControl::DispatchEvent");
-	return {};
 }
 
 bool GameControl::OnKeyPress(const KeyboardEvent& Key, unsigned short mod)
@@ -79,36 +65,6 @@ String GameControl::TooltipText() const
 	return {};
 }
 
-Holder<Sprite2D> GameControl::GetTargetActionCursor(TargetMode mode)
-{
-	ReportUnported("GameControl::GetTargetActionCursor");
-	return {};
-}
-
-Holder<Sprite2D> GameControl::Cursor() const
-{
-	ReportUnported("GameControl::Cursor");
-	return {};
-}
-
-bool GameControl::OnMouseOver(const MouseEvent& )
-{
-	ReportUnported("GameControl::OnMouseOver");
-	return {};
-}
-
-bool GameControl::OnMouseDrag(const MouseEvent& me)
-{
-	ReportUnported("GameControl::OnMouseDrag");
-	return {};
-}
-
-bool GameControl::OnTouchGesture(const GestureEvent& gesture)
-{
-	ReportUnported("GameControl::OnTouchGesture");
-	return {};
-}
-
 bool GameControl::OnGlobalMouseMove(const Event& e)
 {
 	ReportUnported("GameControl::OnGlobalMouseMove");
@@ -126,35 +82,20 @@ bool GameControl::MoveViewportTo(Point p, bool center, int speed)
 	return {};
 }
 
-void GameControl::InitFormation(const Point& clickPoint, bool rotating)
-{
-	ReportUnported("GameControl::InitFormation");
-}
-
-bool GameControl::OnMouseUp(const MouseEvent& me, unsigned short Mod)
-{
-	ReportUnported("GameControl::OnMouseUp");
-	return {};
-}
-
-void GameControl::SetTargetMode(TargetMode mode)
-{
-	ReportUnported("GameControl::SetTargetMode");
-}
-
 void GameControl::SetCutSceneMode(bool active)
 {
 	ReportUnported("GameControl::SetCutSceneMode");
 }
 
-void GameControl::ChangeMap(const Actor* pc, bool forced)
-{
-	ReportUnported("GameControl::ChangeMap");
-}
-
 void GameControl::SetDisplayText(HCStrings text, unsigned int time)
 {
 	ReportUnported("GameControl::SetDisplayText");
+}
+
+bool GameControl::DispatchEvent(const Event& event) const
+{
+	ReportUnported("GameControl::DispatchEvent");
+	return {};
 }
 
 bool GameControl::OnKeyRelease(const KeyboardEvent& key, unsigned short mod)

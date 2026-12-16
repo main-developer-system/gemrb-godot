@@ -1,0 +1,10 @@
+// ---- deferred: no member named 'HasTransparency' in 'ie::Sprite2D'
+bool ScrollBar::IsOpaque() const
+{
+	bool opaque = Control::IsOpaque();
+	if (!opaque) {
+		opaque = Frames[IMAGE_TROUGH]->HasTransparency() == false;
+	}
+	return opaque;
+}
+

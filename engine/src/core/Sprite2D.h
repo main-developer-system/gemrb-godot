@@ -51,6 +51,7 @@ class Sprite2D {
 public:
 	Region Frame;
 
+	Sprite2D() noexcept = default;
 	explicit Sprite2D(const Region& frame) noexcept : Frame(frame) {}
 	virtual ~Sprite2D() noexcept = default;
 };

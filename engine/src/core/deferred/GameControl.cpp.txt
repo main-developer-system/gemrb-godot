@@ -1,4 +1,4 @@
-// ---- deferred: unknown type name 'WindowManager'
+// ---- deferred: no member named 'GetWindowManager' in 'ie::Interface'
 // Draws arrow markers along the edge of the game window
 void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
 {
@@ -13,97 +13,6 @@ void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
 
 	const Point& dp = bounds.Intercept(p) - bounds.origin;
 	VideoDriver->BlitGameSprite(arrow, dp, BlitFlags::COLOR_MOD | BlitFlags::BLENDED, color);
-}
-
-// ---- deferred: use of undeclared identifier 'GlobalColorCycle'
-void GameControl::DrawTargetReticle(uint16_t size, const Color& color, const Point& p, int radialOffset) const
-{
-	uint8_t offset = GlobalColorCycle.Step() >> 1;
-	BasePoint offsetH = BasePoint(offset, 0);
-	BasePoint offsetV = BasePoint(0, offset);
-
-	/* segments should not go outside selection radius */
-	uint16_t xradius = (size * 4) - 5 + radialOffset;
-	uint16_t yradius = (size * 3) - 5 + radialOffset;
-	const Size s(xradius * 2, yradius * 2);
-	const Region r(p - s.Center(), s);
-
-	std::vector<BasePoint> points = PlotEllipse(r);
-	assert(points.size() % 4 == 0);
-
-	// a line bisecting the ellipse diagonally
-	const Point adj(size + 1, 0);
-	BasePoint b1 = r.origin - adj;
-	BasePoint b2 = r.Maximum() + adj;
-
-	size_t i = 0;
-	// points are ordered per quadrant, so we can process 4 each iteration
-	// at first, 2 points will be the left segment and 2 will be the right segment
-	for (; i < points.size(); i += 4) {
-		// each point is in a different quadrant
-		const BasePoint& q1 = points[i];
-		const BasePoint& q2 = points[i + 1];
-		const BasePoint& q3 = points[i + 2];
-		const BasePoint& q4 = points[i + 3];
-
-		if (left(b1, b2, q1)) {
-			// remaining points are top and bottom segments
-			break;
-		}
-
-		VideoDriver->DrawPoint(q1 + offsetH, color);
-		VideoDriver->DrawPoint(q2 - offsetH, color);
-		VideoDriver->DrawPoint(q3 - offsetH, color);
-		VideoDriver->DrawPoint(q4 + offsetH, color);
-	}
-
-	assert(i < points.size() - 4);
-
-	// the current points are the ends of the side segments
-	BasePoint p2(p);
-	VideoDriver->DrawLine(points[i++] + offsetH, p2 + offsetH, color); // begin right segment
-	VideoDriver->DrawLine(points[i++] - offsetH, p2 - offsetH, color); // begin left segment
-	VideoDriver->DrawLine(points[i++] - offsetH, p2 - offsetH, color); // end left segment
-	VideoDriver->DrawLine(points[i++] + offsetH, p2 + offsetH, color); // end right segment
-
-	b1 = r.origin + adj;
-	b2 = r.Maximum() - adj;
-
-	// skip the void between segments
-	for (; i < points.size(); i += 4) {
-		if (left(b1, b2, points[i])) {
-			break;
-		}
-	}
-
-	// the current points are the ends of the top/bottom segments
-	VideoDriver->DrawLine(points[i++] + offsetV, p2 + offsetV, color); // begin top segment
-	VideoDriver->DrawLine(points[i++] + offsetV, p2 + offsetV, color); // end top segment
-	VideoDriver->DrawLine(points[i++] - offsetV, p2 - offsetV, color); // begin bottom segment
-	VideoDriver->DrawLine(points[i++] - offsetV, p2 - offsetV, color); // end bottom segment
-
-	// remaining points are top/bottom segments
-	for (; i < points.size(); i += 4) {
-		const BasePoint& q1 = points[i];
-		const BasePoint& q2 = points[i + 1];
-		const BasePoint& q3 = points[i + 2];
-		const BasePoint& q4 = points[i + 3];
-
-		VideoDriver->DrawPoint(q1 + offsetV, color);
-		VideoDriver->DrawPoint(q2 + offsetV, color);
-		VideoDriver->DrawPoint(q3 - offsetV, color);
-		VideoDriver->DrawPoint(q4 - offsetV, color);
-	}
-}
-
-// ---- deferred: use of undeclared identifier 'GlobalColorCycle'
-void GameControl::DrawTargetReticle(const Movable* target, const Point& p, int offset) const
-{
-	int size = target->CircleSize2Radius();
-	const Color& green = target->selectedColor;
-	const Color& color = (target->Over) ? GlobalColorCycle.Blend(target->overColor, green) : green;
-
-	DrawTargetReticle(size, color, p, offset);
 }
 
 // ---- deferred: no member named 'GetMouseScrollSpeed' in 'ie::Interface'
@@ -249,25 +158,6 @@ static void DisplayHeadHPNames(bool enable, const Region& vp)
 			pc->DisplayHeadHPRatio();
 		}
 	}
-}
-
-// ---- deferred: member access into incomplete type 'Window'
-// this existly only so tab can be handled
-// it's used both for tooltips everywhere and hp display on game control
-bool GameControl::DispatchEvent(const Event& event) const
-{
-	if (!window || window->IsDisabled() || (Flags() & IgnoreEvents)) {
-		return false;
-	}
-
-	if (event.keyboard.keycode == GEM_TAB) {
-		DisplayHeadHPNames(true, viewport);
-		return true;
-	} else if (event.keyboard.keycode == GEM_ESCAPE) {
-		core->ResetActionBar();
-		core->SetEventFlag(EF_RESETTARGET);
-	}
-	return false;
 }
 
 // ---- deferred: no member named 'GetKeyMap' in 'ie::Interface'
@@ -721,212 +611,7 @@ String GameControl::TooltipText() const
 	return tip;
 }
 
-// ---- deferred: no member named 'Cursors' in 'ie::Interface'
-Holder<Sprite2D> GameControl::GetTargetActionCursor(TargetMode mode)
-{
-	int curIdx = -1;
-	switch (mode) {
-		case TargetMode::Talk:
-			curIdx = IE_CURSOR_TALK;
-			break;
-		case TargetMode::Attack:
-			curIdx = IE_CURSOR_ATTACK;
-			break;
-		case TargetMode::Cast:
-			curIdx = IE_CURSOR_CAST;
-			break;
-		case TargetMode::Defend:
-			curIdx = IE_CURSOR_DEFEND;
-			break;
-		case TargetMode::Pick:
-			curIdx = IE_CURSOR_PICK;
-			break;
-		default:
-			break;
-	}
-	if (curIdx != -1) {
-		return core->Cursors[curIdx];
-	}
-	return nullptr;
-}
-
-// ---- deferred: no member named 'Cursors' in 'ie::Interface'
-Holder<Sprite2D> GameControl::Cursor() const
-{
-	Holder<Sprite2D> cursor = View::Cursor();
-	if (!cursor && lastCursor != IE_CURSOR_INVALID) {
-		int idx = lastCursor & ~IE_CURSOR_GRAY;
-		if (EventMgr::MouseDown()) {
-			++idx;
-		}
-		cursor = core->Cursors[idx];
-	}
-	return cursor;
-}
-
-// ---- deferred: no member named 'GetWindow' in namespace 'ie'; did you mean simply 'GetWindow'?
-/** Mouse Over Event */
-bool GameControl::OnMouseOver(const MouseEvent& /*me*/)
-{
-	const Map* area = CurrentArea();
-	if (!area) {
-		return false;
-	}
-
-	Actor* lastActor = area->GetActorByGlobalID(lastActorID);
-
-	// (un)highlight portrait border for pcs
-	auto PulsateBorder = [&lastActor](bool enable) {
-		if (!lastActor || !lastActor->InParty) return;
-
-		const Window* win = ie::GetWindow(0, "PORTWIN");
-		if (!win) return;
-
-		Button* btn = GetControl<Button>(lastActor->InParty - 1, win);
-		if (!btn) return;
-		bool selected = lastActor->IsSelected();
-		if (!selected) btn->EnableBorder(0, enable);
-		btn->EnablePulsating(enable);
-	};
-
-	if (lastActor) {
-		lastActor->SetOver(false);
-		PulsateBorder(false);
-	}
-
-	Point gameMousePos = GameMousePos();
-	// let us target party members even if they are invisible
-	lastActor = area->GetActor(gameMousePos, GA_NO_DEAD | GA_NO_UNSCHEDULED);
-	if (lastActor && lastActor->Modified[IE_EA] >= EA_CONTROLLED) {
-		if (!lastActor->ValidTarget(targetTypes) || !area->IsVisible(gameMousePos)) {
-			lastActor = nullptr;
-		}
-	}
-
-	if ((targetTypes & GA_NO_SELF) && lastActor == core->GetFirstSelectedActor()) {
-		lastActor = nullptr;
-	}
-
-	if (lastActor && lastActor->GetStat(IE_NOCIRCLE)) {
-		lastActor = nullptr;
-	}
-
-	SetLastActor(lastActor);
-	PulsateBorder(true);
-
-	return true;
-}
-
-// ---- deferred: no member named 'Cursors' in 'ie::Interface'
-bool GameControl::OnMouseDrag(const MouseEvent& me)
-{
-	if (EventMgr::ModState(GEM_MOD_CTRL)) {
-		Point p = ConvertPointFromScreen(me.Pos());
-		DebugPaint(p + viewport.origin, false);
-		return true;
-	}
-
-	auto furtherAwayFromZero = [this](int a) {
-		// at closer zoom, mouse and move speed may not be colinear due to hitting almost 0 here
-		int b = a * static_cast<int>(GetScalePercent()) / 100;
-		return std::abs(a) > std::abs(b) ? a : b;
-	};
-
-	if (me.ButtonState(GEM_MB_MIDDLE)) {
-		auto delta = me.Delta();
-		delta.x = furtherAwayFromZero(delta.x);
-		delta.y = furtherAwayFromZero(delta.y);
-		Scroll(delta);
-		return true;
-	}
-
-	if (me.ButtonState(GEM_MB_MENU)) {
-		InitFormation(gameClickPoint, true);
-		return true;
-	}
-
-	if (targetMode != TargetMode::None) {
-		// we are in a target mode; nothing here applies
-		return true;
-	}
-
-	if (overMe) {
-		return true;
-	}
-
-	if (me.ButtonState(GEM_MB_ACTION) && !isFormationRotation) {
-		isSelectionRect = true;
-		SetCursor(core->Cursors[IE_CURSOR_PRESSED]);
-	}
-
-	return true;
-}
-
-// ---- deferred: no member named 'GetWindow' in namespace 'ie'; did you mean simply 'GetWindow'?
-bool GameControl::OnTouchGesture(const GestureEvent& gesture)
-{
-	if (gesture.numFingers == 1) {
-		if (targetMode != TargetMode::None) {
-			// we are in a target mode; nothing here applies
-			return true;
-		}
-
-		screenMousePos = gesture.Pos();
-		isSelectionRect = true;
-	} else if (gesture.numFingers == 2) {
-		if (gesture.dTheta < -0.2 || gesture.dTheta > 0.2) { // TODO: actually figure out a good number
-			if (EventMgr::ModState(GEM_MOD_ALT) == false) {
-				DebugFlags &= ~(DEBUG_SHOW_CONTAINERS | DEBUG_SHOW_DOORS);
-			}
-
-			isSelectionRect = false;
-
-			if (core->GetGame()->selected.size() <= 1) {
-				isFormationRotation = false;
-			} else {
-				screenMousePos = gesture.fingers[1].Pos();
-				InitFormation(screenMousePos, true);
-			}
-		} else { // scroll viewport
-			MoveViewportTo(viewport.origin - gesture.Delta(), false);
-		}
-	} else if (gesture.numFingers == 3) { // keyboard/console
-		enum class SWIPE { DOWN = -1,
-				   NONE = 0,
-				   UP = 1 };
-		SWIPE swipe = SWIPE::NONE;
-		if (gesture.deltaY < -EventMgr::mouseDragRadius) {
-			swipe = SWIPE::UP;
-		} else if (gesture.deltaY > EventMgr::mouseDragRadius) {
-			swipe = SWIPE::DOWN;
-		}
-
-		Window* consoleWin = ie::GetWindow(0, "WIN_CON");
-		assert(consoleWin);
-
-		// swipe up to show the keyboard
-		// if the kwyboard is showing swipe up to access console
-		// swipe down to hide both keyboard and console
-		switch (swipe) {
-			case SWIPE::DOWN:
-				consoleWin->Close();
-				VideoDriver->StopTextInput();
-				consoleWin->Close();
-				break;
-			case SWIPE::UP:
-				if (VideoDriver->InTextInput()) {
-					consoleWin->Focus();
-				}
-				VideoDriver->StartTextInput();
-				break;
-			case SWIPE::NONE:
-				break;
-		}
-	}
-	return true;
-}
-
-// ---- deferred: member access into incomplete type 'Window'
+// ---- deferred: no member named 'EdgeScrollOffset' in 'ie::Interface::(unnamed struct at /Users/main/Custom/AI-Projects/GemRB/engine/src/core/Interface.h:328:2)'
 bool GameControl::OnGlobalMouseMove(const Event& e)
 {
 	// we are using the window->IsDisabled on purpose
@@ -1059,158 +744,7 @@ bool GameControl::MoveViewportTo(Point p, bool center, int speed)
 	return canMove;
 }
 
-// ---- deferred: no member named 'Cursors' in 'ie::Interface'
-// Calculate the angle between a clicked point and the first selected character,
-// so that we can set a sensible orientation for the formation.
-void GameControl::InitFormation(const Point& clickPoint, bool rotating)
-{
-	// Of course single actors don't get rotated, but we need to ensure
-	// isFormationRotation is set in all cases where we initiate movement,
-	// since OnMouseUp tests for it.
-	if (isFormationRotation || core->GetGame()->selected.empty()) {
-		return;
-	}
-
-	const Actor* selectedActor = GetMainSelectedActor();
-
-	isFormationRotation = rotating;
-	formationBaseAngle = AngleFromPoints(clickPoint, selectedActor->Pos);
-	SetCursor(core->Cursors[IE_CURSOR_USE]);
-}
-
-// ---- deferred: no member named 'ResetActionBar' in 'ie::Interface'
-/** Mouse Button Up */
-bool GameControl::OnMouseUp(const MouseEvent& me, unsigned short Mod)
-{
-	if (Mod & GEM_MOD_CTRL) {
-		Point p = ConvertPointFromScreen(me.Pos());
-		DebugPaint(p + viewport.origin, me.button == GEM_MB_MENU);
-		return true;
-	}
-
-	//heh, i found no better place
-	core->CloseCurrentContainer();
-
-	Point p = ConvertPointFromScreen(me.Pos()) + viewport.origin;
-	bool isDoubleClick = me.repeats == 2;
-	bool tryToRun = isDoubleClick;
-	if (core->HasFeature(GFFlags::HAS_FLOAT_MENU)) {
-		tryToRun = tryToRun || (Mod & GEM_MOD_SHIFT);
-	}
-
-	// right click
-	if (me.button == GEM_MB_MENU) {
-		ieDword actionLevel = core->GetDictionary().Get("ActionLevel", 0);
-
-		if (targetMode != TargetMode::None || actionLevel) {
-			if (!core->HasFeature(GFFlags::HAS_FLOAT_MENU)) {
-				SetTargetMode(TargetMode::None);
-			}
-			// update the action bar
-			core->ResetActionBar();
-			ClearMouseState();
-			return true;
-		} else {
-			p = gameClickPoint;
-		}
-	} else if (me.button == GEM_MB_MIDDLE) {
-		// do nothing, so middle button panning doesn't trigger a move
-		// except reset zoom if there's no panning
-		if (me.Pos() == screenMousePos) {
-			SetScalePercent(100, true);
-		}
-		return true;
-	} else {
-		// any other button behaves as left click (scrollwhell buttons are mouse wheel events now)
-		if (isDoubleClick)
-			MoveViewportTo(p, true);
-
-		// handle actions
-		if (targetMode == TargetMode::None && lastActorID) {
-			switch (lastCursor & ~IE_CURSOR_GRAY) {
-				case IE_CURSOR_TALK:
-					SetTargetMode(TargetMode::Talk);
-					break;
-				case IE_CURSOR_ATTACK:
-					SetTargetMode(TargetMode::Attack);
-					break;
-				case IE_CURSOR_CAST:
-					SetTargetMode(TargetMode::Cast);
-					break;
-				case IE_CURSOR_DEFEND:
-					SetTargetMode(TargetMode::Defend);
-					break;
-				case IE_CURSOR_PICK:
-					SetTargetMode(TargetMode::Pick);
-					break;
-				default:
-					break;
-			}
-		}
-
-		if (targetMode == TargetMode::None && (isSelectionRect || lastActorID)) {
-			MakeSelection(Mod & GEM_MOD_SHIFT);
-			ClearMouseState();
-			return true;
-		}
-
-		if (lastCursor == IE_CURSOR_BLOCKED) {
-			// don't allow travel if the destination is actually blocked
-			return false;
-		}
-
-		bool alreadyActed = false;
-		if (overMe && (overMe->Type == ST_DOOR || overMe->Type == ST_CONTAINER || (overMe->Type == ST_TRAVEL && targetMode == TargetMode::None))) {
-			// move to the object before trying to interact with it
-			// except for pst worldmapping purposes, where we need Actor::UsedExit to be called sooner
-			Actor* mainActor = GetMainSelectedActor();
-			if (mainActor && overMe->Type != ST_TRAVEL) {
-				CreateMovement(mainActor, p, false, tryToRun); // let one actor handle doors, loot and containers
-			} else if (core->HasFeature(GFFlags::TEAM_MOVEMENT) && overMe->Type == ST_TRAVEL) {
-				PerformSelectedAction(p);
-				alreadyActed = true;
-				CommandSelectedMovement(p, overMe->Type != ST_TRAVEL, false, tryToRun);
-			} else {
-				CommandSelectedMovement(p, overMe->Type != ST_TRAVEL, false, tryToRun);
-			}
-		}
-
-		if (targetMode != TargetMode::None || (overMe && overMe->Type != ST_ACTOR)) {
-			if (!alreadyActed) PerformSelectedAction(p);
-			ClearMouseState();
-			return true;
-		}
-
-		// Ensure that left-click movement also orients the formation
-		// in the direction of movement.
-		InitFormation(p, false);
-	}
-
-	// handle movement/travel, but not if we just opened the float window
-	// or if it doesn't make sense due to the location
-	bool saneCursor = lastCursor != IE_CURSOR_BLOCKED && lastCursor != IE_CURSOR_NORMAL && lastCursor != IE_CURSOR_TALK;
-	if ((!core->HasFeature(GFFlags::HAS_FLOAT_MENU) || me.button != GEM_MB_MENU) && saneCursor) {
-		// pst has different mod keys
-		int modKey = GEM_MOD_SHIFT;
-		if (core->HasFeature(GFFlags::HAS_FLOAT_MENU)) modKey = GEM_MOD_CTRL;
-		CommandSelectedMovement(p, lastCursor != IE_CURSOR_TRAVEL, Mod & modKey, tryToRun);
-	}
-	ClearMouseState();
-	return true;
-}
-
-// ---- deferred: no member named 'GetWindow' in namespace 'ie'; did you mean simply 'GetWindow'?
-//sets target mode, and resets the cursor
-void GameControl::SetTargetMode(TargetMode mode)
-{
-	targetMode = mode;
-	Window* win = ie::GetWindow(0, "PORTWIN");
-	if (win) {
-		win->SetCursor(GetTargetActionCursor(mode));
-	}
-}
-
-// ---- deferred: unknown type name 'WindowManager'
+// ---- deferred: no member named 'GetWindowManager' in 'ie::Interface'
 void GameControl::SetCutSceneMode(bool active)
 {
 	WindowManager* wm = core->GetWindowManager();
@@ -1225,52 +759,29 @@ void GameControl::SetCutSceneMode(bool active)
 	SetFlags(IgnoreEvents, (active || InDialog()) ? BitOp::OR : BitOp::NAND);
 }
 
-// ---- deferred: member access into incomplete type 'Window'
-/** changes displayed map to the currently selected PC */
-void GameControl::ChangeMap(const Actor* pc, bool forced)
-{
-	//swap in the area of the actor
-	Game* game = core->GetGame();
-	if (forced || (pc && pc->AreaName != game->CurrentArea)) {
-		// disable so that drawing and events dispatched doesn't happen while there is not an area
-		// we are single threaded, but game loading runs its own event loop which will cause events/drawing to come in
-		SetDisabled(true);
-		ClearMouseState();
-
-		dialoghandler->EndDialog();
-		overMe = nullptr;
-		/*this is loadmap, because we need the index, not the pointer*/
-		if (pc) {
-			game->GetMap(pc->AreaName, true);
-		} else {
-			ResRef oldMaster = game->LastMasterArea; // only update it for party travel
-			game->GetMap(game->CurrentArea, true);
-			game->LastMasterArea = oldMaster;
-		}
-
-		if (!core->InCutSceneMode()) {
-			// don't interfere with any scripted moves of the viewport
-			// checking core->timer->ViewportIsMoving() is not enough
-			screenFlags.Set(ScreenFlags::CenterOnActor);
-		}
-
-		SetDisabled(false);
-
-		if (window) {
-			window->Focus();
-		}
-	}
-	//center on first selected actor
-	if (pc && screenFlags.Test(ScreenFlags::CenterOnActor)) {
-		MoveViewportTo(pc->Pos, true);
-		screenFlags.Clear(ScreenFlags::CenterOnActor);
-	}
-}
-
 // ---- deferred: cannot initialize a parameter of type 'ieStrRef' with an lvalue of type 'HCStrings'
 void GameControl::SetDisplayText(HCStrings text, unsigned int time)
 {
 	SetDisplayText(core->GetString(text, STRING_FLAGS::NONE), time);
+}
+
+// ---- deferred: use of undeclared identifier 'DisplayHeadHPNames'
+// this existly only so tab can be handled
+// it's used both for tooltips everywhere and hp display on game control
+bool GameControl::DispatchEvent(const Event& event) const
+{
+	if (!window || window->IsDisabled() || (Flags() & IgnoreEvents)) {
+		return false;
+	}
+
+	if (event.keyboard.keycode == GEM_TAB) {
+		DisplayHeadHPNames(true, viewport);
+		return true;
+	} else if (event.keyboard.keycode == GEM_ESCAPE) {
+		core->ResetActionBar();
+		core->SetEventFlag(EF_RESETTARGET);
+	}
+	return false;
 }
 
 // ---- deferred: use of undeclared identifier 'DisplayHeadHPNames'

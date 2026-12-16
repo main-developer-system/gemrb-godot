@@ -1,0 +1,107 @@
+// ---- deferred: no member named 'GetButtonFont' in 'ie::Interface'
+Button::Button(const Region& frame)
+	: Control(frame)
+{
+	ControlType = IE_GUI_BUTTON;
+
+	SetFont(core->GetButtonFont());
+	SetFlags(IE_GUI_BUTTON_NORMAL, BitOp::OR);
+}
+
+// ---- deferred: no member named 'HasTransparency' in 'ie::Sprite2D'
+bool Button::IsOpaque() const
+{
+	bool opaque = Control::IsOpaque();
+	if (!opaque && animation && animation->Current()) {
+		auto AnimPicture = animation->Current();
+		opaque = !AnimPicture->HasTransparency();
+	}
+	if (!opaque && Picture && !(flags & IE_GUI_BUTTON_NO_IMAGE)) {
+		opaque = !Picture->HasTransparency();
+	}
+
+	return opaque;
+}
+
+// ---- deferred: no member named 'GetDraggedItem' in 'ie::Interface'
+/** Mouse Button Down */
+bool Button::OnMouseDown(const MouseEvent& me, unsigned short mod)
+{
+	ActionKey key(Control::Action::DragDropDest);
+	if (core->GetDraggedItem() && !SupportsAction(key)) {
+		return true;
+	}
+
+	if (me.button == GEM_MB_ACTION) {
+		if (ButtonState == State::LOCKED) {
+			SetState(State::LOCKED_PRESSED);
+			return true;
+		}
+		SetState(State::PRESSED);
+		if (flags & IE_GUI_BUTTON_SOUND) {
+			core->GetAudioPlayback().PlayDefaultSound(DS_BUTTON_PRESSED, SFXChannel::GUI);
+		}
+	}
+	return Control::OnMouseDown(me, mod);
+}
+
+// ---- deferred: no member named 'GetDraggedItem' in 'ie::Interface'
+/** Mouse Button Up */
+bool Button::OnMouseUp(const MouseEvent& me, unsigned short mod)
+{
+	bool drag = core->GetDraggedItem() != NULL;
+
+	if (drag && me.repeats == 1) {
+		ActionKey key(Control::Action::DragDropDest);
+		if (SupportsAction(key)) {
+			return PerformAction(key);
+		} else {
+			//if something was dropped, but it isn't handled here: it didn't happen
+			return false;
+		}
+	}
+
+	if (ButtonState == State::LOCKED_PRESSED) {
+		SetState(State::LOCKED);
+	} else if (ButtonState != State::LOCKED) {
+		SetState(State::UNPRESSED);
+	}
+
+	// not sure why we limit this on checkboxes and radios - perhaps to match the originals?
+	if (me.button == GEM_MB_ACTION || !(flags & (IE_GUI_BUTTON_CHECKBOX | IE_GUI_BUTTON_RADIOBUTTON))) {
+		DoToggle();
+	}
+	return Control::OnMouseUp(me, mod);
+}
+
+// ---- deferred: no matching function for call to 'StringToLower'
+/** Sets the Text of the current control */
+void Button::SetText(String string)
+{
+	Text = std::move(string);
+	if (Text.length()) {
+		if (flags & IE_GUI_BUTTON_LOWERCASE)
+			StringToLower(Text);
+		else if (flags & IE_GUI_BUTTON_CAPS)
+			StringToUpper(Text);
+		hasText = true;
+	} else {
+		hasText = false;
+	}
+	MarkDirty();
+}
+
+// ---- deferred: no member named 'IsPixelTransparent' in 'ie::Sprite2D'
+bool Button::HitTest(const Point& p) const
+{
+	bool hit = Control::HitTest(p);
+	if (hit) {
+		// some buttons have hollow Image frame filled w/ Picture
+		// some buttons in BG2 are text only (if BAM == 'GUICTRL')
+		Holder<Sprite2D> Unpressed = buttonImages[ButtonImage::Unpressed];
+		if (Picture || !PictureList.empty() || !Unpressed) return true;
+		hit = !Unpressed->IsPixelTransparent(p);
+	}
+	return hit;
+}
+

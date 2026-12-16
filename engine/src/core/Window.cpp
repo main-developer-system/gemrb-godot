@@ -1,0 +1,488 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "Window.h"
+
+#include "Debug.h"
+#include "Interface.h"
+
+#include "GUIScriptInterface.h"
+#include "Log.h"
+
+#include <utility>
+
+namespace ie {
+
+
+
+void Window::FocusLost()
+{
+	if (eventHandlers[LostFocus]) {
+		eventHandlers[LostFocus](this);
+	}
+}
+
+void Window::FocusGained()
+{
+	if (eventHandlers[GainedFocus]) {
+		eventHandlers[GainedFocus](this);
+	}
+}
+
+
+
+/** Add a Control in the Window */
+void Window::SubviewAdded(View* view, View* /*parent*/)
+{
+	Control* ctrl = dynamic_cast<Control*>(view);
+	if (ctrl) {
+		Controls.insert(ctrl);
+	}
+
+	// MoviePlayer at least relies on this
+	if (focusView == NULL) {
+		TrySetFocus(view);
+	}
+}
+
+void Window::SubviewRemoved(View* subview, View* parent)
+{
+	assert(subview);
+	Control* ctrl = dynamic_cast<Control*>(subview);
+	if (ctrl) {
+		Controls.erase(ctrl);
+	}
+
+	if (subview->ContainsView(trackingView)) {
+		trackingView = NULL;
+		drag = NULL;
+	}
+
+	if (subview->ContainsView(hoverView)) {
+		hoverView = parent;
+	}
+
+	if (subview->ContainsView(focusView)) {
+		focusView->DidUnFocus();
+		focusView = NULL;
+		for (auto control : Controls) {
+			if (TrySetFocus(control) == control) {
+				break;
+			}
+		}
+	}
+}
+
+void Window::SizeChanged(const Size& /*oldSize*/)
+{
+	RecreateBuffer();
+}
+
+void Window::FlagsChanged(unsigned int oldflags)
+{
+	if ((flags & AlphaChannel) != (oldflags & AlphaChannel)) {
+		RecreateBuffer();
+	}
+
+	if ((flags & View::Invisible) && focusView) {
+		focusView->DidUnFocus();
+	} else if ((oldflags & View::Invisible) && focusView) {
+		focusView->DidFocus();
+	}
+}
+
+void Window::RecreateBuffer()
+{
+	Video::BufferFormat fmt = (flags & AlphaChannel) ? Video::BufferFormat::DISPLAY_ALPHA : Video::BufferFormat::DISPLAY;
+	backBuffer = VideoDriver->CreateBuffer(frame, fmt);
+
+	UseScaleBuffer(scale, true);
+	// the entire window must be invalidated, because the new buffer is blank
+	// TODO: we *could* optimize this to instead blit the old buffer to the new one
+	MarkDirty();
+}
+
+const VideoBufferPtr& Window::DrawWithoutComposition()
+{
+	View::Draw();
+
+	VideoDriver->PopDrawingBuffer();
+	return backBuffer;
+}
+
+void Window::DrawAfterSubviews(const Region& /*drawFrame*/, const Region& /*clip*/)
+{
+	if (IsDisabled()) {
+		Region winrgn(Point(), Dimensions());
+		if (scaleBuffer) {
+			winrgn.size = scaleBuffer->Rect().size;
+		}
+
+		VideoDriver->DrawRect(winrgn, ColorBlack, true, BlitFlags::HALFTRANS | BlitFlags::BLENDED);
+	}
+}
+
+void Window::WillDraw(const Region& /*drawFrame*/, const Region& /*clip*/)
+{
+	backBuffer->SetOrigin(frame.origin);
+	VideoDriver->PushDrawingBuffer(backBuffer);
+
+	if (scaleBuffer) {
+		scaleBuffer->SetOrigin(frame.origin);
+		VideoDriver->PushDrawingBuffer(scaleBuffer);
+	}
+}
+
+
+
+void Window::SetFocused(View* ctrl)
+{
+	TrySetFocus(ctrl);
+}
+
+String Window::TooltipText() const
+{
+	if (hoverView) {
+		return hoverView->TooltipText();
+	}
+	return ScrollView::TooltipText();
+}
+
+Holder<Sprite2D> Window::Cursor() const
+{
+	if (drag) {
+		return drag->cursor;
+	}
+
+	Holder<Sprite2D> cursor = ScrollView::Cursor();
+	if (cursor == NULL && hoverView) {
+		cursor = hoverView->Cursor();
+	}
+	return cursor;
+}
+
+bool Window::IsDisabledCursor() const
+{
+	bool isDisabled = ScrollView::IsDisabledCursor();
+	if (hoverView) {
+		// if either the window or view is in a disabled state the cursor will be
+		isDisabled = isDisabled || hoverView->IsDisabledCursor();
+	}
+	return isDisabled;
+}
+
+bool Window::IsReceivingEvents() const
+{
+	return !IsDisabled();
+}
+
+
+
+View* Window::TrySetFocus(View* target)
+{
+	if (target == focusView) return focusView;
+
+	View* newFocus = focusView;
+	if (target && !target->CanLockFocus()) {
+		// target won't accept focus so dont bother unfocusing current
+	} else if (focusView && !focusView->CanUnlockFocus()) {
+		// current focus unwilling to reliquish
+	} else {
+		if (focusView)
+			focusView->DidUnFocus();
+
+		newFocus = target;
+
+		if (newFocus)
+			newFocus->DidFocus();
+	}
+	focusView = newFocus;
+
+	return newFocus;
+}
+
+bool Window::IsDraggable() const
+{
+	if (trackingView != this) {
+		return false;
+	}
+
+	return (flags & Draggable) ||
+		(EventMgr::ModState(GEM_MOD_CTRL) && EventMgr::MouseButtonState(GEM_MB_ACTION));
+}
+
+bool Window::HitTest(const Point& p) const
+{
+	bool hit = View::HitTest(p);
+	if (hit == false) {
+		// check the control list. we could make View::HitTest optionally recursive, but this is cheaper
+		for (const auto& ctrl : Controls) {
+			if (ctrl->IsVisible() && ctrl->View::HitTest(ctrl->ConvertPointFromWindow(p))) {
+				hit = true;
+				break;
+			}
+		}
+	}
+	return hit;
+}
+
+void Window::SetAction(Responder handler, const ActionKey& key)
+{
+	eventHandlers[key.Value()] = std::move(handler);
+}
+
+bool Window::PerformAction(const ActionKey& key)
+{
+	const auto& handler = eventHandlers[key.Value()];
+	if (handler) {
+		(handler)(this);
+		return true;
+	}
+	return false;
+}
+
+bool Window::SupportsAction(const ActionKey& key)
+{
+	return eventHandlers[key.Value()];
+}
+
+void Window::DispatchMouseMotion(View* target, const MouseEvent& me)
+{
+	if (hoverView && target != hoverView) {
+		hoverView->MouseLeave(me, drag.get());
+	}
+
+	if (target && target != hoverView) {
+		// must create the drag event before calling MouseEnter
+		target->MouseEnter(me, drag.get());
+	}
+
+	if (trackingView && Distance(dragOrigin, me.Pos()) > EventMgr::mouseDragRadius) {
+		// tracking will eat this event
+		if (me.buttonStates) {
+			trackingView->MouseDrag(me);
+			if (trackingView == target && drag == nullptr) {
+				drag = trackingView->DragOperation();
+			}
+		} else {
+			trackingView = NULL;
+		}
+	} else if (target) {
+		target->MouseOver(me);
+	}
+	hoverView = target;
+}
+
+void Window::DispatchMouseDown(View* target, const MouseEvent& me, unsigned short mod)
+{
+	assert(target);
+
+	if (me.button == GEM_MB_ACTION && !(Flags() & View::IgnoreEvents)) {
+		Focus();
+	}
+
+	TrySetFocus(target);
+	target->MouseDown(me, mod);
+	trackingView = target; // all views track the mouse within their bounds
+	dragOrigin = me.Pos();
+	assert(me.buttonStates);
+}
+
+void Window::DispatchMouseUp(View* target, const MouseEvent& me, unsigned short mod)
+{
+	assert(target);
+
+	if (drag && drag->dragView != target && target->AcceptsDragOperation(*drag)) {
+		drag->dropView = target;
+		target->CompleteDragOperation(*drag);
+	} else if (trackingView) {
+		if (trackingView == target || trackingView->TracksMouseDown()) {
+			trackingView->MouseUp(me, mod);
+		}
+	} else if (target) {
+		target->MouseUp(me, mod);
+	}
+	drag = NULL;
+	trackingView = NULL;
+}
+
+void Window::DispatchTouchDown(View* target, const TouchEvent& te, unsigned short mod)
+{
+	assert(target);
+
+	if (te.numFingers == 1 && !(Flags() & View::IgnoreEvents)) {
+		Focus();
+	}
+
+	TrySetFocus(target);
+	target->TouchDown(te, mod);
+	trackingView = target; // all views track the mouse within their bounds
+}
+
+void Window::DispatchTouchUp(View* target, const TouchEvent& te, unsigned short mod)
+{
+	assert(target);
+
+	if (drag && te.numFingers == 1) {
+		if (target->AcceptsDragOperation(*drag) && drag->dragView != target) {
+			drag->dropView = target;
+			target->CompleteDragOperation(*drag);
+		}
+	} else if (trackingView) {
+		if (trackingView == target || trackingView->TracksMouseDown())
+			trackingView->TouchUp(te, mod);
+	} else if (target) {
+		target->TouchUp(te, mod);
+	}
+	drag = NULL;
+	trackingView = NULL;
+}
+
+void Window::DispatchTouchGesture(View* target, const GestureEvent& gesture)
+{
+	// FIXME: this is incomplete
+	// this should be a bit closer to DispatchMouseMotion
+	// drag and drop for example won't function
+
+	//trackingView = target;
+	target->TouchGesture(gesture);
+}
+
+bool Window::DispatchKey(View* keyView, const Event& event)
+{
+	// hotkeys first
+	KeyMap::iterator it = HotKeys.find(event.keyboard.keycode);
+	if (it != HotKeys.end()) {
+		return (it->second.second)(event);
+	}
+
+	// try the keyView view first, if it fails have the window itself try
+	bool handled = false;
+	if (keyView) {
+		handled = (event.type == Event::KeyDown) ? keyView->KeyPress(event.keyboard, event.mod) : keyView->KeyRelease(event.keyboard, event.mod);
+	}
+
+	if (!handled) {
+		// FIXME: using OnKeyPress to avoid eventProxy from eating esc key
+		// would be better if we could delegate proxies for different event classes (keys, mouse, etc)
+		handled = (event.type == Event::KeyDown) ? OnKeyPress(event.keyboard, event.mod) : OnKeyRelease(event.keyboard, event.mod);
+	}
+	return handled;
+}
+
+
+bool Window::InActionHandler() const
+{
+	for (const auto& ctrl : Controls) {
+		if (ctrl->IsExecutingResponseHandler()) {
+			return true;
+		}
+	}
+
+	return !responderStack.empty();
+}
+
+EventMgr::HotKeyId Window::RegisterHotKeyCallback(EventMgr::EventCallback cb, KeyboardKey key)
+{
+	if (key < ' ') { // allowing certain non printables (eg 'F' keys)
+		return 0;
+	}
+
+	// replaces anything already registered
+	HotKeys[key] = std::make_pair(++lastHotKeyId, std::move(cb));
+	return lastHotKeyId;
+}
+
+bool Window::UnRegisterHotKeyCallback(EventMgr::HotKeyId id, KeyboardKey key)
+{
+	KeyMap::iterator it = HotKeys.find(key);
+	if (it != HotKeys.end() && it->second.first == id) {
+		HotKeys.erase(it);
+		return true;
+	}
+	return false;
+}
+
+bool Window::OnMouseDrag(const MouseEvent& me)
+{
+	// dragging the window to a new position. only happens with left mouse.
+	if (IsDraggable()) {
+		Point newOrigin = frame.origin - me.Delta();
+		SetFrameOrigin(newOrigin);
+	} else {
+		ScrollView::OnMouseDrag(me);
+	}
+	return true;
+}
+
+void Window::OnMouseLeave(const MouseEvent& me, const DragOp*)
+{
+	DispatchMouseMotion(NULL, me);
+}
+
+bool Window::OnKeyPress(const KeyboardEvent& key, unsigned short mod)
+{
+	if (Flags() & View::IgnoreEvents) {
+		return false;
+	}
+
+	if (key.keycode == GEM_ESCAPE && mod == 0) {
+		Close();
+		return true;
+	}
+
+	if (ScrollView::OnKeyPress(key, mod)) {
+		return true;
+	}
+
+	// This way, we can assign GameControl as EP and handle some left-over keys,
+	// e.g. Pause from the Container window.
+	if (GetEventProxy()) {
+		return View::KeyPress(key, mod);
+	}
+
+	return false;
+}
+
+bool Window::OnControllerButtonDown(const ControllerEvent& ce)
+{
+	if (ce.button == CONTROLLER_BUTTON_BACK) {
+		Close();
+		return true;
+	}
+
+	return View::OnControllerButtonDown(ce);
+}
+
+ViewScriptingRef* Window::CreateScriptingRef(ScriptingId id, ScriptingGroup_t group)
+{
+	return new WindowScriptingRef(this, id, group);
+}
+
+void Window::DropScaleBuffer()
+{
+	scale = 100;
+	scaleBuffer = nullptr;
+}
+
+void Window::UseScaleBuffer(unsigned int percent, bool force)
+{
+	if (!((force && percent != 100) || scale != percent)) {
+		return;
+	}
+
+	DropScaleBuffer();
+	scale = percent;
+	if (percent == 100) {
+		return;
+	}
+
+	auto r = backBuffer->Rect();
+	r.Scale(percent);
+
+	Video::BufferFormat fmt = (flags & AlphaChannel) ? Video::BufferFormat::DISPLAY_ALPHA : Video::BufferFormat::DISPLAY;
+	scaleBuffer = VideoDriver->CreateBuffer(r, fmt);
+}
+
+}
