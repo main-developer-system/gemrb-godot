@@ -198,19 +198,6 @@ void GameScript::PlaySound(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//no string, increase talkcount, no interrupt
-void GameScript::Dialogue(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_SOURCE | BD_TALKCOUNT | BD_CHECKDIST);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-void GameScript::DialogueForceInterrupt(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_SOURCE | BD_TALKCOUNT | BD_INTERRUPT);
-}
-
 // ---- deferred: unknown type name 'AmbientMgr'; did you mean 'Ambient'?
 // not in IESDP but this one should affect ambients
 void GameScript::SoundActivate(Scriptable* /*Sender*/, Holder<Action> parameters)
@@ -245,84 +232,6 @@ void GameScript::PlaySequenceGlobal(Scriptable* Sender, Holder<Action> parameter
 {
 	ieDword value = CheckVariable(Sender, parameters->string0Parameter);
 	PlaySequenceCore(Sender, std::move(parameters), value);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//string0, no interrupt, talkcount increased
-void GameScript::StartDialogue(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_STRING0 | BD_TALKCOUNT | BD_SETDIALOG);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//string0, no interrupt, talkcount increased, don't set default
-//optionally item name is used
-void GameScript::StartDialogueOverride(Scriptable* Sender, Holder<Action> parameters)
-{
-	int flags = BD_STRING0 | BD_TALKCOUNT;
-
-	if (parameters->int2Parameter) {
-		flags |= BD_ITEM;
-	}
-	BeginDialog(Sender, std::move(parameters), flags);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//string0, no interrupt, talkcount increased, don't set default
-//optionally item name is used
-void GameScript::StartDialogueOverrideInterrupt(Scriptable* Sender,
-						Holder<Action> parameters)
-{
-	int flags = BD_STRING0 | BD_TALKCOUNT | BD_INTERRUPT;
-
-	if (parameters->int2Parameter) {
-		flags |= BD_ITEM;
-	}
-	BeginDialog(Sender, std::move(parameters), flags);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//start talking to oneself
-void GameScript::PlayerDialogue(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_RESERVED | BD_OWN);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//we hijack this action for the player initiated dialogue
-void GameScript::NIDSpecial1(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_INTERRUPT | BD_TARGET /*| BD_NUMERIC*/ | BD_TALKCOUNT | BD_CHECKDIST);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-void GameScript::StartDialogueInterrupt(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters),
-		    BD_STRING0 | BD_INTERRUPT | BD_TALKCOUNT | BD_SETDIALOG);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//No string, flags:0
-void GameScript::StartDialogueNoSet(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_TALKCOUNT | BD_SOURCE);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-void GameScript::StartDialogueNoSetInterrupt(Scriptable* Sender,
-					     Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_TALKCOUNT | BD_SOURCE | BD_INTERRUPT);
-}
-
-// ---- deferred: use of undeclared identifier 'BeginDialog'
-//no talkcount, using banter dialogs
-//probably banter dialogs are random, like rumours!
-//no, they aren't, but they increase interactcount
-void GameScript::Interact(Scriptable* Sender, Holder<Action> parameters)
-{
-	BeginDialog(Sender, std::move(parameters), BD_INTERACT | BD_NOEMPTY);
 }
 
 // ---- deferred: use of undeclared identifier 'SpellCore'
@@ -492,18 +401,6 @@ void GameScript::AddXPObject(Scriptable* Sender, Holder<Action> parameters)
 	core->GetAudioPlayback().PlayDefaultSound(DS_GOTXP, SFXChannel::Actions);
 }
 
-// ---- deferred: use of undeclared identifier 'AddXPCore'
-void GameScript::AddXP2DA(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	AddXPCore(std::move(parameters));
-}
-
-// ---- deferred: use of undeclared identifier 'AddXPCore'
-void GameScript::AddXPVar(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	AddXPCore(std::move(parameters), true);
-}
-
 // ---- deferred: use of undeclared identifier 'SetTokenAsString'
 //Assigns a numeric variable to the token
 void GameScript::SetTokenGlobal(Scriptable* Sender, Holder<Action> parameters)
@@ -553,7 +450,7 @@ void GameScript::PickPockets(Scriptable* Sender, Holder<Action> parameters)
 	static bool turnHostile = core->HasFeature(GFFlags::STEAL_IS_ATTACK);
 	static bool reportFailure = core->HasFeedback(FT_MISC);
 	static bool breakInvisibility = true;
-	auto ppBehave = core->gamedata->LoadTable("ppbehave");
+	AutoTable ppBehave = core->gamedata->LoadTable("ppbehave");
 	if (ppBehave) {
 		turnHostile = ppBehave->QueryFieldSigned<int>("TURN_HOSTILE", "VALUE") == 1;
 		reportFailure &= ppBehave->QueryFieldSigned<int>("REPORT_FAILURE", "VALUE") == 1;
@@ -572,7 +469,7 @@ void GameScript::PickPockets(Scriptable* Sender, Holder<Action> parameters)
 		slot = scr->inventory.FindStealableItem();
 	}
 	int checkDC = 50;
-	auto slotStealDC = core->gamedata->LoadTable("sltsteal", true);
+	AutoTable slotStealDC = core->gamedata->LoadTable("sltsteal", true);
 	if (slotStealDC && slot != -1) {
 		int realSlot = core->QuerySlot(slot);
 		checkDC = slotStealDC->QueryFieldSigned<int>(realSlot, 0);
@@ -798,7 +695,7 @@ void GameScript::SaveGame(Scriptable* /*Sender*/, Holder<Action> parameters)
 
 	if (core->HasFeature(GFFlags::STRREF_SAVEGAME)) {
 		String basename = u"Auto-Save";
-		auto tab = core->gamedata->LoadTable("savegame");
+		AutoTable tab = core->gamedata->LoadTable("savegame");
 		if (tab) {
 			basename = StringFromTLK(tab->QueryDefault());
 		}

@@ -48,7 +48,7 @@ int GetReaction(const Actor* target, const Scriptable* Sender)
 {
 	int reaction = 10;
 
-	auto repModTable = core->gamedata->LoadTable("rmodrep", true);
+	AutoTable repModTable = core->gamedata->LoadTable("rmodrep", true);
 	if (repModTable) {
 		int rep;
 		if (target->GetStat(IE_EA) == EA_PC) {
@@ -60,7 +60,7 @@ int GetReaction(const Actor* target, const Scriptable* Sender)
 		reaction += repModTable->QueryFieldSigned<int>(0, rep);
 	}
 
-	auto chrModTable = core->gamedata->LoadTable("rmodchr", true);
+	AutoTable chrModTable = core->gamedata->LoadTable("rmodchr", true);
 	if (chrModTable) {
 		int chr = Clamp<int>(0, target->GetStat(IE_CHR) - 1, 24);
 		reaction += chrModTable->QueryFieldSigned<int>(0, chr);
@@ -89,7 +89,7 @@ ieWordSigned GetHappiness(const Scriptable* Sender, int reputation)
 	}
 	reputation = Clamp(reputation, 10, 200);
 
-	auto happyTable = core->gamedata->LoadTable("happy", true);
+	AutoTable happyTable = core->gamedata->LoadTable("happy", true);
 	if (happyTable) {
 		return happyTable->QueryFieldSigned<ieWordSigned>(reputation / 10 - 1, alignment - 1);
 	}
@@ -126,7 +126,7 @@ static const StringView spell_suffices[] = { "SPIT", "SPPR", "SPWI", "SPIN", "SP
 
 //this function handles the polymorphism of Spell[RES] actions
 //it returns spellres
-bool ResolveSpellName(ResRef& spellRes, const Holder<Action>parameters)
+bool ResolveSpellName(ResRef& spellRes, const Holder<Action>& parameters)
 {
 	if (!parameters->resref0Parameter.IsEmpty()) {
 		spellRes = parameters->resref0Parameter;
@@ -269,7 +269,7 @@ void ClickCore(Scriptable* Sender, const MouseEvent& me, int speed)
 	Sender->ReleaseCurrentAction();
 }
 
-void PlaySequenceCore(Scriptable* Sender, const Holder<Action>parameters, Animation::index_t value)
+void PlaySequenceCore(Scriptable* Sender, const Holder<Action>& parameters, Animation::index_t value)
 {
 	Scriptable* tar;
 
@@ -979,6 +979,259 @@ void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool dest
 	}
 }
 
+void BeginDialog(Scriptable* Sender, const Holder<Action>& parameters, int Flags)
+{
+	Scriptable* tar = nullptr;
+	Scriptable* scr = nullptr;
+
+	ScriptDebugLog(DebugMode::VARIABLES, "BeginDialog core");
+
+	tar = GetStoredActorFromObject(Sender, parameters, GA_NO_DEAD);
+	if (Flags & BD_OWN) {
+		scr = tar;
+	} else {
+		scr = Sender;
+	}
+	if (!scr) {
+		assert(Sender);
+		Log(LogLevel::Error, "GameScript", "Speaker for dialog couldn't be found (Sender: {}, Type: {}) Flags:{}.",
+		    Sender->GetScriptName(), Sender->Type, Flags);
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	// do not allow disabled actors to start dialog
+	if (!(scr->GetInternalFlag() & IF_VISIBLE)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (!tar || tar->Type != ST_ACTOR) {
+		Log(LogLevel::Error, "GameScript", "Target for dialog couldn't be found (Sender: {}, Type: {}).",
+		    Sender->GetScriptName(), Sender->Type);
+		if (Sender->Type == ST_ACTOR) {
+			Sender->As<const Actor>()->dump();
+		}
+		std::string buffer("Target object: ");
+		if (parameters->objects[1]) {
+			buffer.append(parameters->objects[1]->dump(false));
+		} else {
+			buffer.append("<NULL>\n");
+		}
+		Log(LogLevel::Error, "GameScript", "{}", buffer);
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	const Actor* speaker = Scriptable::As<Actor>(scr);
+	Actor* target = (Actor*) tar;
+	bool swap = false;
+	if (speaker) {
+		if (speaker->GetStat(IE_STATE_ID) & STATE_DEAD) {
+			Log(LogLevel::Error, "GameScript", "Speaker is dead, cannot start dialogue. Speaker and target are:");
+			speaker->dump();
+			target->dump();
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+		//making sure speaker is the protagonist, player, actor
+		const Actor* protagonist = core->GetGame()->GetPC(0, false);
+		if (target == protagonist)
+			swap = true;
+		else if (speaker != protagonist && target->InParty)
+			swap = true;
+		//CHECKDIST works only for mobile scriptables
+		if (Flags & BD_CHECKDIST) {
+			//DialogueRange is set in IWD
+			ieDword range = MAX_OPERATING_DISTANCE + speaker->GetBase(IE_DIALOGRANGE);
+			if (core->HasFeature(GFFlags::PST_STATE_FLAGS)) range += 160; // approx value to make the FFG range in 1201csg3 match
+			if (scr->GetCurrentArea() != target->GetCurrentArea() ||
+			    PersonalDistance(scr, target) > range) {
+				MoveNearerTo(Sender, target, MAX_OPERATING_DISTANCE, MNT::FinalDistance);
+				return;
+			}
+		}
+	} else {
+		//pst style dialog with trigger points
+		swap = true;
+		if (Flags & BD_CHECKDIST) {
+			Point TalkPos;
+
+			if (target->InMove()) {
+				//waiting for target
+				return;
+			}
+			GetTalkPositionFromScriptable(scr, TalkPos);
+			if (PersonalDistance(TalkPos, target) > MAX_OPERATING_DISTANCE) {
+				//try to force the target to come closer???
+				if (!MoveNearerTo(target, TalkPos, MAX_OPERATING_DISTANCE, MNT::NoRelease))
+					return;
+			}
+		}
+	}
+
+	GameControl* gc = core->GetGameControl();
+	if (!gc) {
+		Log(LogLevel::Warning, "GameScript", "Dialog cannot be initiated because there is no GameControl.");
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//can't initiate dialog, because it is already there
+	if (gc->InDialog()) {
+		if (Flags & BD_INTERRUPT) {
+			//break the current dialog if possible
+			gc->dialoghandler->EndDialog(true);
+		}
+		//check if we could manage to break it, not all dialogs are breakable!
+		if (gc->InDialog()) {
+			Log(LogLevel::Warning, "GameScript", "Dialog cannot be initiated because there is already one.");
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+	}
+
+	// starting a dialog ends cutscenes!
+	core->SetCutSceneMode(false);
+
+	ResRef Dialog;
+	AutoTable pdtable;
+
+	switch (Flags & BD_LOCMASK) {
+		case BD_STRING0:
+			Dialog = parameters->string0Parameter;
+			if (Flags & BD_SETDIALOG) {
+				scr->SetDialog(Dialog);
+			}
+			break;
+		case BD_SOURCE:
+			// can't handle swap as BD_TARGET, since it just breaks dialog with PCs (eg. Maadeen in the gov. district)
+			// freeing Minsc requires skipping the non-interruptible check for the second dialog to properly start
+			if (speaker) {
+				Dialog = speaker->GetDialog(swap ? GD_NORMAL : GD_FEEDBACK);
+			} else {
+				Dialog = scr->GetDialog();
+			}
+			break;
+		case BD_TARGET:
+			// Don't check for the target being non-interruptible if we swapped speakers
+			// or if the speaker is the target, otherwise do (and request feedback on failure).
+			if (swap || speaker == target)
+				Dialog = scr->GetDialog();
+			else
+				Dialog = target->GetDialog(GD_FEEDBACK);
+			break;
+		case BD_RESERVED:
+			//what if playerdialog was initiated from Player2?
+			Dialog = "PLAYER1";
+			break;
+		case BD_INTERACT: //using the source for the dialog
+			const Game* game = core->GetGame();
+			if (game->BanterBlockFlag || game->BanterBlockTime) {
+				Log(LogLevel::Message, "GameScript", "Banterblock disabled interaction.");
+				Sender->ReleaseCurrentAction();
+				return;
+			}
+			const ieVariable& scriptingname = scr->GetScriptName();
+
+			/* banter dialogue */
+			pdtable = core->gamedata->LoadTable("interdia");
+			if (pdtable) {
+				if (game->Expansion == GAME_TOB) {
+					Dialog = pdtable->QueryField(scriptingname, "25FILE");
+				} else {
+					Dialog = pdtable->QueryField(scriptingname, "FILE");
+				}
+			}
+			break;
+	}
+
+	// moved this here from InitDialog, because InitDialog doesn't know which side is which
+	// post-swap (and non-actors always have IF_NOINT set) .. also added a check that it's
+	// actually busy doing something, for the same reason
+	Holder<Action> curact = target->GetCurrentAction();
+	if ((speaker != target) && (target->GetInternalFlag() & IF_NOINT) &&
+	    (!curact && target->GetNextAction())) {
+		core->GetTokenDictionary()["TARGET"] = target->GetName();
+		displaymsg->DisplayConstantString(HCStrings::TargetBusy, GUIColors::RED);
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (speaker != target) {
+		if (swap) {
+			Scriptable* tmp = tar;
+			tar = scr;
+			scr = tmp;
+		} else if (!(Flags & BD_INTERRUPT)) {
+			// added CurrentAction as part of blocking action fixes
+			if (tar->GetCurrentAction() || tar->GetNextAction()) {
+				core->GetTokenDictionary()["TARGET"] = target->GetName();
+				displaymsg->DisplayConstantString(HCStrings::TargetBusy, GUIColors::RED);
+				Sender->ReleaseCurrentAction();
+				return;
+			}
+		}
+	}
+
+	// When dialog is initiated in IWD2 it directly clears the action queue of all party members.
+	// Bubb: in this case, and only this case as far as I can tell, it specifically preserves spell actions.
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
+		const Game* game = core->GetGame();
+		for (int i = game->GetPartySize(false) - 1; i >= 0; --i) {
+			Actor* pc = game->GetPC(i, false);
+			pc->ClearActions(2);
+		}
+	}
+
+	//don't clear target's actions, because a sequence like this will be broken:
+	//StartDialog([PC]); SetGlobal("Talked","LOCALS",1);
+	// Update orientation and potentially stance
+	// sarevok's resurrection cutscene shows a need for this (cut206a)
+	// however we do not want to affect lying actors (eg. Malla from tob)
+	if (scr != tar) {
+		if (scr->Type == ST_ACTOR) {
+			// might not be equal to speaker anymore due to swapping
+			Actor* talker = (Actor*) scr;
+			if (!talker->Immobile() && !(talker->GetStat(IE_STATE_ID) & STATE_SLEEP) && !(talker->AppearanceFlags & APP_NOTURN)) {
+				talker->SetOrientation(scr->Pos, tar->Pos, true);
+				if (talker->InParty) {
+					talker->SetStance(IE_ANI_READY);
+				}
+			}
+		}
+		if (tar->Type == ST_ACTOR) {
+			// might not be equal to target anymore due to swapping
+			Actor* talkee = static_cast<Actor*>(tar);
+			if (!talkee->Immobile() && !(talkee->GetStat(IE_STATE_ID) & STATE_SLEEP) && !(talkee->AppearanceFlags & APP_NOTURN)) {
+				talkee->SetOrientation(tar->Pos, scr->Pos, true);
+				if (talkee->InParty) {
+					talkee->SetStance(IE_ANI_READY);
+				}
+				if (!core->InCutSceneMode()) {
+					// temporarily pretend the dialog already started, so the VB isn't spatial
+					gc->SetDialogueFlags(DF_IN_DIALOG, BitOp::OR);
+					talkee->DialogInterrupt();
+					gc->SetDialogueFlags(DF_IN_DIALOG, BitOp::NAND);
+				}
+			}
+		}
+	}
+
+	//increasing NumTimesTalkedTo or NumTimesInteracted
+	if (Flags & BD_TALKCOUNT) {
+		gc->SetDialogueFlags(DF_TALKCOUNT, BitOp::OR);
+	} else if ((Flags & BD_LOCMASK) == BD_INTERACT) {
+		gc->SetDialogueFlags(DF_INTERACT, BitOp::OR);
+	}
+
+	core->GetDictionary().Set("DialogChoose", -1);
+	if (!gc->dialoghandler->InitDialog(scr, tar, Dialog)) {
+		if (!(Flags & BD_NOEMPTY)) {
+			displaymsg->DisplayConstantStringName(HCStrings::NothingToSay, GUIColors::RED, tar);
+		}
+	}
+
+	Sender->ReleaseCurrentAction();
+}
 
 static EffectRef fx_movetoarea_ref = { "MoveToArea", -1 };
 
@@ -1555,7 +1808,7 @@ Actor* GetNearestOf(const Map* map, const Actor* origin, int whoseeswho)
 
 Point GetEntryPoint(const ResRef& areaname, const ResRef& entryname)
 {
-	auto tab = core->gamedata->LoadTable("entries");
+	AutoTable tab = core->gamedata->LoadTable("entries");
 	if (!tab) {
 		return {};
 	}
@@ -1624,7 +1877,7 @@ void SetupWishCore(Scriptable* Sender, TableMgr::index_t column, int picks)
 	// but then it was hard coded to 5 (and SetupWishObject disused)
 	if (picks == 1) picks = 5;
 
-	auto tm = core->gamedata->LoadTable("wish");
+	AutoTable tm = core->gamedata->LoadTable("wish");
 	if (!tm) {
 		Log(LogLevel::Error, "GameScript", "Cannot find wish.2da.");
 		return;
@@ -1697,7 +1950,7 @@ Gem_Polygon* GetPolygon2DA(ieDword index)
 		return polygons[index];
 	}
 	resRef.Format("ISLAND{:02d}", index);
-	auto tm = core->gamedata->LoadTable(resRef);
+	AutoTable tm = core->gamedata->LoadTable(resRef);
 	if (!tm) {
 		return nullptr;
 	}
@@ -1720,6 +1973,37 @@ Gem_Polygon* GetPolygon2DA(ieDword index)
 
 
 
+void AddXPCore(const Holder<Action>& parameters, bool divide)
+{
+	AutoTable xptable;
+
+	if (core->HasFeature(GFFlags::HAS_EXPTABLE)) {
+		xptable = core->gamedata->LoadTable("exptable");
+	} else {
+		xptable = core->gamedata->LoadTable("xplist");
+	}
+
+	if (parameters->int0Parameter > 0 && core->HasFeedback(FT_MISC)) {
+		displaymsg->DisplayString(ieStrRef(parameters->int0Parameter), GUIColors::XPCHANGE, STRING_FLAGS::SOUND);
+	}
+	if (!xptable) {
+		Log(LogLevel::Error, "GameScript", "Can't perform AddXP2DA/AddXPVar!");
+		return;
+	}
+	const char* xpvalue = xptable->QueryField(parameters->string0Parameter, "0").c_str(); // level is unused
+
+	if (divide) {
+		// force divide party xp
+		core->GetGame()->ShareXP(atoi(xpvalue), SX_DIVIDE);
+	} else if (xpvalue[0] == 'P' && xpvalue[1] == '_') {
+		// divide party xp
+		core->GetGame()->ShareXP(atoi(xpvalue + 2), SX_DIVIDE);
+	} else {
+		// give xp to everyone
+		core->GetGame()->ShareXP(atoi(xpvalue), 0);
+	}
+	core->GetAudioPlayback().PlayDefaultSound(DS_GOTXP, SFXChannel::Actions);
+}
 
 int NumItemsCore(Scriptable* Sender, const Trigger* parameters)
 {

@@ -30,7 +30,7 @@ static void Cleanup()
 //cannot call this at the time of initialization because the tablemanager isn't alive yet
 static void Initializer()
 {
-	auto tm = core->gamedata->LoadTable("proftype", true);
+	AutoTable tm = core->gamedata->LoadTable("proftype", true);
 	if (!tm) {
 		Log(LogLevel::Error, "ITMImporter", "Cannot find proftype.2da, proficiency data is incomplete.");
 		return;
@@ -42,7 +42,7 @@ static void Initializer()
 	}
 
 	// check for iwd1 zz-weapon bonus table
-	auto tm2 = core->gamedata->LoadTable("zzweaps");
+	AutoTable tm2 = core->gamedata->LoadTable("zzweaps");
 	int indR = core->LoadSymbol("race");
 	auto sm = core->GetSymbol(indR);
 	if (!tm2 || !sm || indR == -1) {

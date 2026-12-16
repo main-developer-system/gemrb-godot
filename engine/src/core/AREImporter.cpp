@@ -91,7 +91,7 @@ struct PathFinderCosts {
 private:
 	PathFinderCosts() noexcept
 	{
-		auto tm = core->gamedata->LoadTable("terrain");
+		AutoTable tm = core->gamedata->LoadTable("terrain");
 
 		if (!tm) {
 			return;
@@ -121,7 +121,7 @@ static int GetTrackString(const ResRef& areaName)
 	bool trackFlag = DisplayMessage::HasStringReference(HCStrings::Tracking);
 
 	if (tracks.empty()) {
-		auto tm = core->gamedata->LoadTable("tracking", true);
+		AutoTable tm = core->gamedata->LoadTable("tracking", true);
 		if (!tm)
 			return -1;
 		TableMgr::index_t trackcount = tm->GetRowCount();

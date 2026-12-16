@@ -344,7 +344,7 @@ static void ReleaseMemoryCRE()
 
 static void GetSpellTable(const ResRef& tableRef, std::vector<ResRef>& list)
 {
-	auto tab = core->gamedata->LoadTable(tableRef);
+	AutoTable tab = core->gamedata->LoadTable(tableRef);
 	if (!tab) return;
 
 	TableMgr::index_t column = tab->GetColumnCount() - 1;
@@ -360,7 +360,7 @@ static void GetSpellTable(const ResRef& tableRef, std::vector<ResRef>& list)
 // different tables, but all use listspll.2da for the spell indices
 static void GetKitSpell(const ResRef& tableRef, std::vector<std::unique_ptr<SpellEntry>>& list)
 {
-	auto tab = core->gamedata->LoadTable(tableRef);
+	AutoTable tab = core->gamedata->LoadTable(tableRef);
 	if (!tab) return;
 
 	TableMgr::index_t lastCol = tab->GetColumnCount() - 1; // the last column is not numeric, so we'll skip it
@@ -653,7 +653,7 @@ void CREImporter::SetupColor(ieDword& stat) const
 
 	TableMgr::index_t RandRows = 0;
 	if (randcolors.empty()) {
-		auto rndcol = core->gamedata->LoadTable("randcolr", true);
+		AutoTable rndcol = core->gamedata->LoadTable("randcolr", true);
 		if (rndcol) {
 			RandColor = rndcol->GetColumnCount();
 			RandRows = rndcol->GetRowCount();

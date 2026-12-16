@@ -58,7 +58,7 @@ void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool only
 void CreateVisualEffectCore(Actor* target, const ResRef& effect, int iterations);
 void CreateVisualEffectCore(const Scriptable* Sender, const Point& position, const ResRef& effect, int iterations);
 void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool trap);
-// deferred: void BeginDialog(Scriptable* Sender, const Holder<Action>& parameters, int flags);
+void BeginDialog(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 void ChangeAnimationCore(Actor* src, const ResRef& replacement, bool effect);
 void PolymorphCopyCore(const Actor* src, Actor* tar);
 void CreateCreatureCore(Scriptable* Sender, Holder<Action> parameters, int flags);
@@ -67,7 +67,7 @@ void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword fla
 bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ieWord expiry = 0);
 void AttackCore(Scriptable* Sender, Scriptable* target, int flags);
 void HandleBitMod(ieDword& value1, ieDword value2, BitOp opcode);
-bool ResolveSpellName(ResRef& spellRes, const Holder<Action> parameter);
+bool ResolveSpellName(ResRef& spellRes, const Holder<Action>& parameter);
 void ResolveSpellName(ResRef& spellRes, ieDword number);
 ieDword ResolveSpellNumber(const ResRef& spellRef);
 bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot);
@@ -101,7 +101,7 @@ unsigned int GetItemDistance(const ResRef& itemres, int header, float_t angle);
 // deferred: void SpellCore(Scriptable* Sender, Holder<Action> parameters, int flags);
 // deferred: void SpellPointCore(Scriptable* Sender, Holder<Action> parameters, int flags);
 Gem_Polygon* GetPolygon2DA(ieDword index);
-// deferred: void AddXPCore(const Holder<Action>& parameters, bool divide = false);
+void AddXPCore(const Holder<Action>& parameters, bool divide = false);
 int NumItemsCore(Scriptable* Sender, const Trigger* parameters);
 unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
 unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parameters);

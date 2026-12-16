@@ -929,7 +929,7 @@ void GameScript::ResetPlayerAI(Scriptable* Sender, Holder<Action> parameters)
 	Actor* actor = Scriptable::As<Actor>(tar);
 	if (!actor) return;
 
-	auto partyAI = core->gamedata->LoadTable("partyai", true);
+	AutoTable partyAI = core->gamedata->LoadTable("partyai", true);
 	if (!partyAI) return;
 	ResRef defaultAI = partyAI->QueryField(actor->GetScriptName(), "AI_SCRIPT");
 	// should we set 0 (SCR_OVERRIDE) instead, now it's the class slot?
@@ -1872,7 +1872,16 @@ void GameScript::UnlockScroll(Scriptable* /*Sender*/, Holder<Action> /*parameter
 	}
 }
 
+//no string, increase talkcount, no interrupt
+void GameScript::Dialogue(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_SOURCE | BD_TALKCOUNT | BD_CHECKDIST);
+}
 
+void GameScript::DialogueForceInterrupt(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_SOURCE | BD_TALKCOUNT | BD_INTERRUPT);
+}
 
 
 
@@ -1989,10 +1998,48 @@ void GameScript::ChangeDialogue(Scriptable* Sender, Holder<Action> parameters)
 	target->SetDialog(parameters->resref0Parameter);
 }
 
+//string0, no interrupt, talkcount increased
+void GameScript::StartDialogue(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_STRING0 | BD_TALKCOUNT | BD_SETDIALOG);
+}
 
+//string0, no interrupt, talkcount increased, don't set default
+//optionally item name is used
+void GameScript::StartDialogueOverride(Scriptable* Sender, Holder<Action> parameters)
+{
+	int flags = BD_STRING0 | BD_TALKCOUNT;
 
+	if (parameters->int2Parameter) {
+		flags |= BD_ITEM;
+	}
+	BeginDialog(Sender, std::move(parameters), flags);
+}
 
+//string0, no interrupt, talkcount increased, don't set default
+//optionally item name is used
+void GameScript::StartDialogueOverrideInterrupt(Scriptable* Sender,
+						Holder<Action> parameters)
+{
+	int flags = BD_STRING0 | BD_TALKCOUNT | BD_INTERRUPT;
 
+	if (parameters->int2Parameter) {
+		flags |= BD_ITEM;
+	}
+	BeginDialog(Sender, std::move(parameters), flags);
+}
+
+//start talking to oneself
+void GameScript::PlayerDialogue(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_RESERVED | BD_OWN);
+}
+
+//we hijack this action for the player initiated dialogue
+void GameScript::NIDSpecial1(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_INTERRUPT | BD_TARGET /*| BD_NUMERIC*/ | BD_TALKCOUNT | BD_CHECKDIST);
+}
 
 void GameScript::NIDSpecial2(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -2063,9 +2110,31 @@ void GameScript::NIDSpecial2(Scriptable* Sender, Holder<Action> /*parameters*/)
 	Sender->ReleaseCurrentAction();
 }
 
+void GameScript::StartDialogueInterrupt(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters),
+		    BD_STRING0 | BD_INTERRUPT | BD_TALKCOUNT | BD_SETDIALOG);
+}
 
+//No string, flags:0
+void GameScript::StartDialogueNoSet(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_TALKCOUNT | BD_SOURCE);
+}
 
+void GameScript::StartDialogueNoSetInterrupt(Scriptable* Sender,
+					     Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_TALKCOUNT | BD_SOURCE | BD_INTERRUPT);
+}
 
+//no talkcount, using banter dialogs
+//probably banter dialogs are random, like rumours!
+//no, they aren't, but they increase interactcount
+void GameScript::Interact(Scriptable* Sender, Holder<Action> parameters)
+{
+	BeginDialog(Sender, std::move(parameters), BD_INTERACT | BD_NOEMPTY);
+}
 
 //this is an immediate action without checking Sender
 void GameScript::DetectSecretDoor(Scriptable* Sender, Holder<Action> parameters)
@@ -2558,7 +2627,15 @@ void GameScript::GiveObjectGoldGlobal(Scriptable* Sender, Holder<Action> paramet
 }
 
 
+void GameScript::AddXP2DA(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	AddXPCore(std::move(parameters));
+}
 
+void GameScript::AddXPVar(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	AddXPCore(std::move(parameters), true);
+}
 
 void GameScript::AddXPWorth(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2705,7 +2782,7 @@ void GameScript::JoinParty(Scriptable* Sender, Holder<Action> parameters)
 		act->SetScript(ResRef(), SCR_GENERAL, true);
 		act->SetScript("DPLAYER2", SCR_DEFAULT, false);
 	}
-	auto pdtable = core->gamedata->LoadTable("pdialog");
+	AutoTable pdtable = core->gamedata->LoadTable("pdialog");
 	if (pdtable) {
 		const ieVariable& scriptname = act->GetScriptName();
 		ResRef resRef;
@@ -3260,7 +3337,7 @@ void GameScript::SetLeavePartyDialogFile(Scriptable* Sender, Holder<Action> /*pa
 	if (!act) {
 		return;
 	}
-	auto pdtable = core->gamedata->LoadTable("pdialog");
+	AutoTable pdtable = core->gamedata->LoadTable("pdialog");
 	if (!pdtable) return;
 
 	const ieVariable& scriptname = act->GetScriptName();
@@ -4224,7 +4301,7 @@ void GameScript::TakeItemList(Scriptable* Sender, Holder<Action> parameters)
 	if (!tar || tar->Type != ST_ACTOR) {
 		return;
 	}
-	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
+	AutoTable tab = core->gamedata->LoadTable(parameters->resref0Parameter);
 	if (!tab) {
 		return;
 	}
@@ -4237,7 +4314,7 @@ void GameScript::TakeItemList(Scriptable* Sender, Holder<Action> parameters)
 
 void GameScript::TakeItemListParty(Scriptable* Sender, Holder<Action> parameters)
 {
-	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
+	AutoTable tab = core->gamedata->LoadTable(parameters->resref0Parameter);
 	if (!tab) {
 		return;
 	}
@@ -4254,7 +4331,7 @@ void GameScript::TakeItemListParty(Scriptable* Sender, Holder<Action> parameters
 
 void GameScript::TakeItemListPartyNum(Scriptable* Sender, Holder<Action> parameters)
 {
-	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
+	AutoTable tab = core->gamedata->LoadTable(parameters->resref0Parameter);
 	if (!tab) {
 		return;
 	}
@@ -6547,7 +6624,7 @@ void GameScript::TransformPartyItemAll(Scriptable* /*Sender*/, Holder<Action> pa
 // pst spawning
 void GameScript::GeneratePartyMember(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
-	auto pcs = core->gamedata->LoadTable("bios");
+	AutoTable pcs = core->gamedata->LoadTable("bios");
 	if (!pcs) {
 		return;
 	}
@@ -6853,7 +6930,7 @@ void GameScript::DoubleClickRButtonPoint(Scriptable* Sender, Holder<Action> para
 //the row label column sets the token names
 void GameScript::SetToken2DA(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
-	auto tm = core->gamedata->LoadTable(parameters->resref0Parameter);
+	AutoTable tm = core->gamedata->LoadTable(parameters->resref0Parameter);
 	if (!tm) {
 		Log(LogLevel::Error, "Actions", "Cannot find {}.2da.", parameters->string0Parameter);
 		return;

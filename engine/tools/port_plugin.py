@@ -43,7 +43,6 @@ c = re.sub(r'#include "([^"]+)"[^\n]*\n', _exists, c)
 if 'core->' in c or 'gamedata->' in c:
     # GemRB's Interface.h brings GameData.h; ours declares it only
     c = c.replace('#include', '#include "Interface.h"\n#include "GameData.h"\n#include', 1)
-c = re.sub(r'\bAutoTable\b', 'auto', c)
 c = re.sub(r'(?<![>.\w])gamedata->', 'core->gamedata->', c)
 for lvl, o in (('WARNING', 'Warning'), ('ERROR', 'Error'), ('DEBUG', 'Debug'), ('MESSAGE', 'Message'), ('FATAL', 'Error')):
     c = c.replace(f'Log({lvl},', f'Log(LogLevel::{o},')

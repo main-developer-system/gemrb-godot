@@ -4231,7 +4231,7 @@ int GameScript::UsedExit(Scriptable* Sender, const Trigger* parameters)
 		return 0;
 	}
 
-	auto tm = core->gamedata->LoadTable(parameters->resref0Parameter);
+	AutoTable tm = core->gamedata->LoadTable(parameters->resref0Parameter);
 	if (!tm) {
 		return 0;
 	}

@@ -74,8 +74,7 @@ c = c[:first] + f'''// Port of GemRB core/GameScript/{name}, made by tools/port_
 
 for lvl, ours in (('WARNING', 'Warning'), ('ERROR', 'Error'), ('DEBUG', 'Debug'), ('MESSAGE', 'Message'), ('FATAL', 'Error')):
     c = c.replace(f'Log({lvl},', f'Log(LogLevel::{ours},')
-c = c.replace('const Holder<Action> parameter', 'const Holder<Action>& parameter')
-c = re.sub(r'\bAutoTable\b', 'auto', c)
+c = re.sub(r'const Holder<Action>\s*parameter', 'const Holder<Action>& parameter', c)
 c = re.sub(r'(?<![>.\w])gamedata->', 'core->gamedata->', c)
 if name == 'GSUtils.cpp':
     i = c.index('//these tables will get freed by Core')

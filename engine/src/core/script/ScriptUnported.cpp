@@ -76,25 +76,11 @@ void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("Activate");
 }
 
-void GameScript::AddXP2DA(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AddXP2DA");
-}
-
 void GameScript::AddXPObject(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("AddXPObject");
-}
-
-void GameScript::AddXPVar(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AddXPVar");
 }
 
 void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
@@ -130,20 +116,6 @@ void GameScript::DemoEnd(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("DemoEnd");
-}
-
-void GameScript::Dialogue(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Dialogue");
-}
-
-void GameScript::DialogueForceInterrupt(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DialogueForceInterrupt");
 }
 
 void GameScript::DisplayMessage(Scriptable* Sender, Holder<Action> parameters)
@@ -251,13 +223,6 @@ void GameScript::IncrementKillStat(Scriptable* Sender, Holder<Action> parameters
 	ReportUnported("IncrementKillStat");
 }
 
-void GameScript::Interact(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Interact");
-}
-
 void GameScript::MarkSpellAndObject(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -278,13 +243,6 @@ void GameScript::MoveToCampaign(Scriptable* /*Sender*/, Holder<Action> parameter
 	ReportUnported("MoveToCampaign");
 }
 
-void GameScript::NIDSpecial1(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("NIDSpecial1");
-}
-
 void GameScript::PickPockets(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -297,13 +255,6 @@ void GameScript::PickUpItem(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("PickUpItem");
-}
-
-void GameScript::PlayerDialogue(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PlayerDialogue");
 }
 
 void GameScript::PlaySequence(Scriptable* Sender, Holder<Action> parameters)
@@ -457,50 +408,6 @@ void GameScript::StartCutSceneEx(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("StartCutSceneEx");
-}
-
-void GameScript::StartDialogue(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartDialogue");
-}
-
-void GameScript::StartDialogueInterrupt(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartDialogueInterrupt");
-}
-
-void GameScript::StartDialogueNoSet(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartDialogueNoSet");
-}
-
-void GameScript::StartDialogueNoSetInterrupt(Scriptable* Sender,
-						Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartDialogueNoSetInterrupt");
-}
-
-void GameScript::StartDialogueOverride(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartDialogueOverride");
-}
-
-void GameScript::StartDialogueOverrideInterrupt(Scriptable* Sender,
-						   Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartDialogueOverrideInterrupt");
 }
 
 void GameScript::StartSong(Scriptable* Sender, Holder<Action> parameters)
