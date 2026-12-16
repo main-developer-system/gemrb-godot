@@ -30,6 +30,7 @@
 #include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/time.hpp>
+#include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
@@ -213,6 +214,15 @@ bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 		const Vector2 p = motion->get_position();
 		ie::Event e = ie::EventMgr::CreateMouseMotionEvent(ie::Point(int(p.x), int(p.y)), mod);
 		video->GetEventMgr()->DispatchEvent(std::move(e));
+		if (std::getenv("GEMRB_MOUSE_DEBUG") && map) {
+			const ie::GameControl* gc = ie::core->GetGameControl();
+			const ie::Point gp = gc->GameMousePos();
+			const ie::Door* d = map->TMap->GetDoor(gp);
+			const ie::Actor* a = map->GetActor(gp, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+			UtilityFunctions::print("[over] game ", gp.x, ",", gp.y, " door ", d ? d->GetScriptName().c_str() : "-",
+				" visible ", d && d->Visible(), " cursor field ", d ? int(d->Cursor) : -1, " actor ", a ? a->GetScriptName().c_str() : "-",
+				" explored ", map->IsExplored(gp));
+		}
 		return true;
 	}
 	const Ref<InputEventMouseButton> button = event;
@@ -235,7 +245,7 @@ bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 				" gc in window ", gc && gc->GetWindow() == gw, " gc frame ", gc ? gc->Frame().w : -1, "x", gc ? gc->Frame().h : -1,
 				" mousedown ", ie::EventMgr::MouseDown(), " hit ", gc ? gc->HitTest(gc->ConvertPointFromScreen(ie::Point(int(p.x), int(p.y)))) : false,
 				" subview is gc ", gw->SubviewAt(gw->ConvertPointFromScreen(ie::Point(int(p.x), int(p.y))), false, true) == gc,
-				" gc flags ", int64_t(gc ? gc->Flags() : 0), " area ", ie::core->GetGame()->GetCurrentArea() != nullptr);
+				" gc flags ", int64_t(gc ? gc->Flags() : 0), " cutscene ", ie::core->InCutSceneMode(), " dialog flags ", int64_t(gc ? gc->GetDialogueFlags() : 0), " area ", ie::core->GetGame()->GetCurrentArea() != nullptr);
 		}
 		return true;
 	}
@@ -526,6 +536,12 @@ void IEArea::_process(double)
 	// the cursor for the spot under the mouse, which a click then acts on). The pixels it would
 	// draw come from IEArea for the map; the rest waits for the GUI stage (GodotVideo).
 	if (ie::core->winmgr) ie::core->winmgr->DrawWindows();
+	if (std::getenv("GEMRB_MOUSE_DEBUG") && ie::core->GetGameControl()) {
+		static int lastSeen = -99;
+		const int cur = ie::core->GetGameControl()->GetLastCursor();
+		if (cur != lastSeen) UtilityFunctions::print("[cursor] ", cur, " frame ", int64_t(Engine::get_singleton()->get_process_frames()));
+		lastSeen = cur;
+	}
 	SyncActors();
 	SyncTileStates();
 	UpdateTileTint();

@@ -38,6 +38,18 @@ last = c.rindex('#include')
 last = c.index('\n', last) + 1
 std = ''.join(l + '\n' for l in c[first:last].split('\n') if l.startswith('#include <'))
 own = '#include "GSUtils.h"\n' if name != 'GSUtils.cpp' else ''
+# GemRB's own includes of core headers that are ported (by base name, any folder)
+fixed = {'Actor.h', 'Container.h', 'Door.h', 'InfoPoint.h', 'Game.h', 'GameData.h', 'Geometry.h', 'Interface.h',
+         'Map.h', 'SClassID.h', 'Tables.h', 'TileMap.h', 'ie_stats.h'}
+coreDir = os.path.join(os.path.dirname(os.path.dirname(dst)))
+extra = ''
+for inc in re.findall(r'^#include "([^"]+)"', c[first:last], re.M):
+    base = os.path.basename(inc)
+    if base in fixed or base.startswith('GSUtils') or base.startswith('GameScript'):
+        continue
+    if os.path.exists(os.path.join(coreDir, base)):
+        extra += f'#include "../{base}"\n'
+        fixed.add(base)
 c = c[:first] + f'''// Port of GemRB core/GameScript/{name}, made by tools/port_script_unit.py; the
 // definitions that need classes not ported yet are in deferred/{name}.txt.
 #include "GSUtils.h"
@@ -57,7 +69,7 @@ c = c[:first] + f'''// Port of GemRB core/GameScript/{name}, made by tools/port_
 #include "../Tables.h"
 #include "../TileMap.h"
 #include "../ie_stats.h"
-
+{extra}
 {std}''' + c[last:]
 
 for lvl, ours in (('WARNING', 'Warning'), ('ERROR', 'Error'), ('DEBUG', 'Debug'), ('MESSAGE', 'Message'), ('FATAL', 'Error')):

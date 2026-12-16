@@ -21,6 +21,10 @@
 #include "../Tables.h"
 #include "../TileMap.h"
 #include "../ie_stats.h"
+#include "../DialogHandler.h"
+#include "../Polygon.h"
+#include "../TableMgr.h"
+#include "../GameControl.h"
 
 #include <cmath>
 
@@ -265,6 +269,37 @@ int GameScript::NearbyDialog(Scriptable* Sender, const Trigger* parameters)
 	return CanSee(Sender, target, true, GA_NO_DEAD | GA_NO_HIDDEN | GA_NO_UNSCHEDULED);
 }
 
+//atm this checks for InParty and See, it is unsure what is required
+int GameScript::IsValidForPartyDialog(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* target = Scriptable::As<Actor>(scr);
+	if (!target) {
+		return 0;
+	}
+
+	if (core->GetGame()->InParty(target) == -1) {
+		return 0;
+	}
+	//don't accept parties currently in dialog!
+	//this might disturb some modders, but this is the correct behaviour
+	//for example the aaquatah dialog in irenicus dungeon depends on it
+	const GameControl* gc = core->GetGameControl();
+	if (gc->dialoghandler->InDialog(scr)) {
+		return 0;
+	}
+
+	//don't accept parties with the no interrupt flag
+	//this fixes bug #2573808 on gamescript level
+	//(still someone has to turn the no interrupt flag off)
+	if (target->GetDialog(GD_CHECK).IsEmpty()) {
+		return 0;
+	}
+	return CanSee(Sender, target, false, GA_NO_DEAD | GA_NO_UNSCHEDULED);
+}
 
 int GameScript::InParty(Scriptable* Sender, const Trigger* parameters, bool allowdead)
 {
@@ -328,6 +363,16 @@ int GameScript::IsAClown(Scriptable* Sender, const Trigger* parameters)
 	return 1;
 }
 
+int GameScript::IsGabber(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr || scr->Type != ST_ACTOR) {
+		return 0;
+	}
+	if (core->GetGameControl()->dialoghandler->IsSpeaker(scr))
+		return 1;
+	return 0;
+}
 
 
 int GameScript::InTrap(Scriptable* Sender, const Trigger* parameters)
@@ -2978,6 +3023,22 @@ int GameScript::InternalLT(Scriptable* Sender, const Trigger* parameters)
 	return (signed) actor->GetStat(IE_INTERNAL_0 + idx) < parameters->int1Parameter;
 }
 
+//we check if target is currently in dialog or not
+int GameScript::NullDialog(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	if (tar->Type != ST_ACTOR) {
+		return 0;
+	}
+	const GameControl* gc = core->GetGameControl();
+	if (!gc->dialoghandler->InDialog(tar)) {
+		return 1;
+	}
+	return 0;
+}
 
 //this one checks scriptname (deathvar), i hope it is right
 //IsScriptName depends on this too
@@ -3084,6 +3145,24 @@ int GameScript::TrapTriggered(Scriptable* Sender, const Trigger* parameters)
 	return Sender->MatchTriggerWithObject(trigger_traptriggered, parameters->objectParameter.get());
 }
 
+int GameScript::InteractingWith(Scriptable* Sender, const Trigger* parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		return 0;
+	}
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	const GameControl* gc = core->GetGameControl();
+	if (!gc->dialoghandler->InDialog(Sender)) {
+		return 0;
+	}
+	if (!gc->dialoghandler->InDialog(tar)) {
+		return 0;
+	}
+	return 1;
+}
 
 int GameScript::LastPersonTalkedTo(Scriptable* Sender, const Trigger* parameters)
 {
@@ -3461,6 +3540,17 @@ int GameScript::HasWeaponEquipped(Scriptable* Sender, const Trigger* parameters)
 }
 
 
+//this checks if the launch point is onscreen, a more elaborate check
+//would see if any piece of the Scriptable is onscreen, what is the original
+//behaviour?
+int GameScript::OnScreen(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	Region vp = core->GetGameControl()->Viewport();
+	if (vp.PointInside(Sender->Pos)) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::IsPlayerNumber(Scriptable* Sender, const Trigger* parameters)
 {
@@ -3926,6 +4016,31 @@ int GameScript::HasImmunityEffects(Scriptable* Sender, const Trigger* parameters
 #define SYSV_REPUTATION    2
 #define SYSV_PARTYGOLD     3
 
+// gemrb extension
+int GameScript::SystemVariable_Trigger(Scriptable* Sender, const Trigger* parameters)
+{
+	ieDword value;
+
+	switch (parameters->int0Parameter) {
+		case SYSV_SCREENFLAGS:
+			value = core->GetGameControl()->GetScreenFlags().to_ulong();
+			break;
+		case SYSV_CONTROLSTATUS:
+			value = core->GetGame()->ControlStatus;
+			break;
+		case SYSV_REPUTATION:
+			value = core->GetGame()->Reputation;
+			break;
+		case SYSV_PARTYGOLD:
+			value = core->GetGame()->PartyGold;
+			break;
+		default:
+			return 0;
+	}
+
+	SetVariable(Sender, parameters->string0Parameter, value);
+	return 1;
+}
 
 int GameScript::SpellCast(Scriptable* Sender, const Trigger* parameters)
 {
@@ -3996,6 +4111,10 @@ int GameScript::UsedExit(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::IsTouchGUI(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	return EventMgr::TouchInputEnabled;
+}
 
 // always evaluates to true on Windows/OS X/Linux (there's no DLC); on other platforms it depends
 //TODO: add the real check

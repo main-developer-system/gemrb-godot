@@ -21,6 +21,23 @@
 #include "../Tables.h"
 #include "../TileMap.h"
 #include "../ie_stats.h"
+#include "../defsounds.h"
+#include "../CharAnimations.h"
+#include "../DataFileMgr.h"
+#include "../DialogHandler.h"
+#include "../DisplayMessage.h"
+#include "../GlobalTimer.h"
+#include "../Item.h"
+#include "../MusicMgr.h"
+#include "../Projectile.h"
+#include "../RNG.h"
+#include "../ScriptEngine.h"
+#include "../ScriptedAnimation.h"
+#include "../StringMgr.h"
+#include "../WorldMap.h"
+#include "../EventMgr.h"
+#include "../GameControl.h"
+#include "../WindowManager.h"
 
 
 namespace ie {
@@ -280,7 +297,80 @@ void GameScript::ChangeSpecifics(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetBase(IE_SPECIFIC, parameters->int0Parameter);
 }
 
+inline void PermanentStatChangeFeedback(int stat, const Actor* actor)
+{
+	// figure out PC index (TNO, Morte, Annah, Dakkon, FFG, Nordom, Ignus, Vhailor)
+	// then use it to calculate personalized feedback strings
+	int spec2offset[] = { 0, 7, 5, 6, 4, 3, 2, 1 };
+	int pcOffset = spec2offset[actor->GetStat(IE_SPECIFIC) - 2];
 
+	ieStrRef ref = ieStrRef(int(ieStrRef::PST_STR_MOD) + pcOffset);
+	if (stat == IE_STR) {
+		displaymsg->DisplayString(ref, GUIColors::WHITE, STRING_FLAGS::SOUND);
+		return;
+	}
+
+	// the strings follow the main stat order and are back to back (only ruined by IE_STREXTRA)
+	// "Strength increased permanently" and so on until
+	// @34889 = ~Charisma increased permanently [Nameless One]~
+	if (stat >= IE_INT && stat <= IE_CHR) {
+		ref = ieStrRef(int(ref) + 8 * (stat - IE_INT + 1));
+		displaymsg->DisplayString(ref, GUIColors::WHITE, STRING_FLAGS::SOUND);
+		return;
+	}
+
+	// these two have strrefs right after
+	// @34897 = ~MaxHP increased permanently [Nameless One]~
+	// @34905 = ~Armor Class increased permanently [Nameless One]~
+	if (stat == IE_MAXHITPOINTS || stat == IE_ARMORCLASS) {
+		ref = ieStrRef(int(ref) + 8 * (IE_CHR - IE_INT + 1 + stat - IE_MAXHITPOINTS + 1));
+		displaymsg->DisplayString(ref, GUIColors::WHITE, STRING_FLAGS::SOUND);
+		return;
+	}
+
+	// @34913 = ~Proficiency Points increased permanently [Nameless One]~
+	if (stat == IE_FREESLOTS) {
+		ref = ieStrRef(int(ref) + 8 * (IE_CHR - IE_INT + 1 + IE_ARMORCLASS + 1));
+		displaymsg->DisplayString(ref, GUIColors::WHITE, STRING_FLAGS::SOUND);
+		return;
+	}
+	// there's also this one, but it is unused, nothing calls the feedback function to print it:
+	// @35621 = ~Characteristic Points increased permanently [Nameless One]~
+}
+
+void GameScript::PermanentStatChange(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* scr = Sender;
+	if (parameters->objects[1]) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	}
+	Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return;
+	}
+
+	ieDword value;
+	int stat = parameters->int0Parameter;
+	// int1Parameter is from delta.ids
+	// int2Parameter is supposed to support also bones.ids, but nothing uses it like that
+	// if we need it, take the implementation from GameScript::Damage
+	switch (parameters->int1Parameter) {
+		case DM_LOWER:
+			value = actor->GetBase(stat);
+			value -= parameters->int2Parameter;
+			break;
+		case DM_RAISE:
+			value = actor->GetBase(stat);
+			value += parameters->int2Parameter;
+			if (actor->InParty) PermanentStatChangeFeedback(stat, actor);
+			break;
+		case DM_SET:
+		default:
+			value = parameters->int2Parameter;
+			break;
+	}
+	actor->SetBase(stat, value);
+}
 
 void GameScript::ChangeStat(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -472,8 +562,25 @@ void GameScript::TriggerActivation(Scriptable* Sender, Holder<Action> parameters
 	}
 }
 
+// not blocking in the originals, just sent a message
+void GameScript::FadeToColor(Scriptable* Sender, Holder<Action> parameters)
+{
+	core->timer.SetFadeToColor(parameters->pointParameter.x);
+	Sender->ReleaseCurrentAction();
+}
 
+void GameScript::FadeFromColor(Scriptable* Sender, Holder<Action> parameters)
+{
+	core->timer.SetFadeFromColor(parameters->pointParameter.x);
+	Sender->ReleaseCurrentAction();
+}
 
+void GameScript::FadeToAndFromColor(Scriptable* Sender, Holder<Action> parameters)
+{
+	core->timer.SetFadeToColor(parameters->pointParameter.x);
+	core->timer.SetFadeFromColor(parameters->pointParameter.x);
+	Sender->ReleaseCurrentAction();
+}
 
 void GameScript::JumpToPoint(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -541,19 +648,99 @@ void GameScript::MoveToExpansion(Scriptable* Sender, Holder<Action> parameters)
 
 
 
+//don't use offset from Sender
+void GameScript::CreateCreature(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP | CC_SCRIPTNAME);
+}
 
+//another highly redundant action
+void GameScript::CreateCreatureDoor(Scriptable* Sender, Holder<Action> parameters)
+{
+	//we hack this to death
+	parameters->resref1Parameter = "SPDIMNDR";
+	CreateCreatureCore(Sender, std::move(parameters), CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP | CC_PLAY_ANIM);
+}
 
+//another highly redundant action
+void GameScript::CreateCreatureObjectDoor(Scriptable* Sender, Holder<Action> parameters)
+{
+	//we hack this to death
+	parameters->resref1Parameter = "SPDIMNDR";
+	CreateCreatureCore(Sender, std::move(parameters), CC_OBJECT | CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP | CC_PLAY_ANIM);
+}
 
+//don't use offset from Sender
+void GameScript::CreateCreatureImpassable(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_CHECK_OVERLAP);
+}
 
+void GameScript::CreateCreatureImpassableAllowOverlap(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), 0);
+}
 
+//use offset from Sender
+void GameScript::CreateCreatureAtFeet(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_OFFSET | CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP);
+}
 
+void GameScript::CreateCreatureOffScreen(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_OFFSCREEN | CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP);
+}
 
+//creates copy at actor, plays animation
+void GameScript::CreateCreatureObjectCopy(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_OBJECT | CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP | CC_COPY | CC_PLAY_ANIM);
+}
 
+//creates copy at absolute point
+void GameScript::CreateCreatureCopyPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP | CC_COPY | CC_PLAY_ANIM);
+}
 
+//this is the same, object + offset
+//using this for simple createcreatureobject, (0 offsets)
+//createcreatureobjecteffect may have animation
+void GameScript::CreateCreatureObjectOffset(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_OBJECT | CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP | CC_PLAY_ANIM);
+}
 
+void GameScript::CreateCreatureObjectOffScreen(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateCreatureCore(Sender, std::move(parameters), CC_OFFSCREEN | CC_OBJECT | CC_CHECK_IMPASSABLE | CC_CHECK_OVERLAP);
+}
 
+//I think this simply removes the cursor and hides the gui without disabling scripts
+//See Interface::SetCutSceneMode
+void GameScript::SetCursorState(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	int active = parameters->int0Parameter;
 
+	Game* game = core->GetGame();
+	game->SetControlStatus(CS_HIDEGUI, active ? BitOp::OR : BitOp::NAND);
+	if (active) {
+		core->GetWindowManager()->SetCursorFeedback(WindowManager::MOUSE_NONE);
+	} else {
+		core->GetWindowManager()->SetCursorFeedback(WindowManager::CursorFeedback(core->config.MouseFeedback));
+	}
+}
 
+void GameScript::StartCutSceneMode(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	core->SetCutSceneMode(true);
+}
+
+void GameScript::EndCutSceneMode(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	core->SetCutSceneMode(false);
+}
 
 // StartCutScene("my_nifty_cut_scene") = StartCutSceneEx("my_nifty_cut_scene",FALSE)
 void GameScript::StartCutScene(Scriptable* Sender, Holder<Action> parameters)
@@ -729,6 +916,18 @@ void GameScript::SaveObjectLocation(Scriptable* Sender, Holder<Action> parameter
 	SetPointVariable(Sender, parameters->string0Parameter, tar->Pos);
 }
 
+/** you may omit the string0Parameter, in this case this will be a */
+/** CreateCreatureAtSavedLocation */
+void GameScript::CreateCreatureAtLocation(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (parameters->variable0Parameter.IsEmpty()) {
+		parameters->variable0Parameter = "LOCALSsavedlocation";
+	}
+	ieDword value = CheckVariable(Sender, parameters->string0Parameter);
+	parameters->pointParameter.y = (ieWord) (value & 0xffff);
+	parameters->pointParameter.x = (ieWord) (value >> 16);
+	CreateCreatureCore(Sender, std::move(parameters), CC_CHECK_IMPASSABLE | CC_STRING1);
+}
 
 void GameScript::WaitRandom(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -819,8 +1018,50 @@ void GameScript::SmallWaitRandom(Scriptable* Sender, Holder<Action> parameters)
 	assert(Sender->CurrentActionState >= 0);
 }
 
+// these two don't appear to be blocking at all - also marked as instant in all but iwd2
+// this test script for the bg1 start clearly doesn't wait for the move to finish
+// IF
+// 	HotKey(K)
+// THEN
+// 	RESPONSE #100
+// 		MoveViewPoint([1400.500],10)
+// 		MoveToPoint([1400.500])
+// END
+void GameScript::MoveViewPoint(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	// disable centering if anything enabled it before us (eg. LeaveAreaLUA as in movie02a.bcs)
+	GameControl* gc = core->GetGameControl();
+	gc->SetScreenFlags(ScreenFlags::CenterOnActor, BitOp::NAND);
+	core->timer.SetMoveViewPort(parameters->pointParameter, parameters->int0Parameter << 1, true);
+}
 
+void GameScript::MoveViewObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	core->timer.SetMoveViewPort(scr->Pos, parameters->int0Parameter << 1, true);
+}
 
+void GameScript::MoveViewPointUntilDone(Scriptable* Sender, Holder<Action> parameters)
+{
+	// skip after first run
+	if (Sender->CurrentActionTicks) {
+		if (core->timer.ViewportIsMoving()) {
+			return;
+		} else {
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+	}
+
+	// disable centering if anything enabled it before us (eg. LeaveAreaLUA as in movie02a.bcs)
+	GameControl* gc = core->GetGameControl();
+	gc->SetScreenFlags(ScreenFlags::CenterOnActor, BitOp::NAND);
+	core->timer.SetMoveViewPort(parameters->pointParameter, parameters->int0Parameter << 1, true);
+}
 
 void GameScript::AddWayPoint(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1138,6 +1379,26 @@ void GameScript::MoveToObjectUntilSee(Scriptable* Sender, Holder<Action> paramet
 	MoveToObjectCore(Sender, std::move(parameters), 0, true);
 }
 
+void GameScript::MoveToObjectFollow(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	const Scriptable* target = GetStoredActorFromObject(Sender, std::move(parameters));
+	const Actor* tar = Scriptable::As<Actor>(target);
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//follow leader from a distance of 5
+	//could also follow the leader with a point offset
+	if (tar) {
+		actor->SetLeader(tar, 5);
+	}
+	MoveNearerTo(Sender, target, MAX_OPERATING_DISTANCE);
+}
 
 void GameScript::StorePartyLocation(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 {
@@ -1153,6 +1414,25 @@ void GameScript::StorePartyLocation(Scriptable* /*Sender*/, Holder<Action> /*par
 }
 
 
+void GameScript::MoveToCenterOfScreen(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Region vp = core->GetGameControl()->Viewport();
+	Point p = vp.Center();
+	if (!actor->InMove() || actor->Destination != p) {
+		actor->WalkTo(p, IF_NOINT);
+	}
+	if (!actor->InMove()) {
+		// we should probably instead keep retrying until we reach dest
+		actor->Interrupt();
+		actor->ClearPath();
+		Sender->ReleaseCurrentAction();
+	}
+}
 
 void GameScript::MoveToOffset(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1378,10 +1658,58 @@ void GameScript::Continue(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 {
 }
 
+// creates area vvc at position of object
+void GameScript::CreateVisualEffectObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return;
+	}
+	CreateVisualEffectCore(tar, tar->Pos, parameters->resref0Parameter, parameters->int0Parameter);
+}
 
+// gemrb extension: creates sticky vvc on actor or normal animation on object
+void GameScript::CreateVisualEffectObjectSticky(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return;
+	}
+	if (tar->Type == ST_ACTOR) {
+		CreateVisualEffectCore(static_cast<Actor*>(tar), parameters->resref0Parameter, parameters->int0Parameter);
+	} else {
+		CreateVisualEffectCore(tar, tar->Pos, parameters->resref0Parameter, parameters->int0Parameter);
+	}
+}
 
+// creates area effect at point
+void GameScript::CreateVisualEffect(Scriptable* Sender, Holder<Action> parameters)
+{
+	CreateVisualEffectCore(Sender, parameters->pointParameter, parameters->resref0Parameter, parameters->int0Parameter);
+}
 
+void GameScript::DestroySelf(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return;
+	}
+	actor->DestroySelf();
+	// needed in pst #532, but softly breaks bg2 #1179
+	if (actor == core->GetCutSceneRunner() && core->HasFeature(GFFlags::PST_STATE_FLAGS)) {
+		core->SetCutSceneMode(false);
+	}
+}
 
+void GameScript::ScreenShake(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	if (parameters->int1Parameter) { //IWD2 has a different profile
+		Point p(parameters->int1Parameter, parameters->int2Parameter);
+		core->timer.SetScreenShake(p, parameters->int0Parameter);
+	} else {
+		core->timer.SetScreenShake(parameters->pointParameter, parameters->int0Parameter);
+	}
+}
 
 void GameScript::UnhideGUI(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 {
@@ -1395,7 +1723,23 @@ void GameScript::HideGUI(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 	game->SetControlStatus(CS_HIDEGUI, BitOp::OR);
 }
 
+void GameScript::LockScroll(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	GameControl* gc = core->GetGameControl();
+	if (gc) {
+		gc->SetScreenFlags(ScreenFlags::CenterOnActor, BitOp::OR);
+		gc->SetScreenFlags(ScreenFlags::AlwaysCenter, BitOp::OR);
+	}
+}
 
+void GameScript::UnlockScroll(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	GameControl* gc = core->GetGameControl();
+	if (gc) {
+		gc->SetScreenFlags(ScreenFlags::CenterOnActor, BitOp::NAND);
+		gc->SetScreenFlags(ScreenFlags::AlwaysCenter, BitOp::NAND);
+	}
+}
 
 
 
@@ -1519,6 +1863,74 @@ void GameScript::ChangeDialogue(Scriptable* Sender, Holder<Action> parameters)
 
 
 
+void GameScript::NIDSpecial2(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	const Game* game = core->GetGame();
+	if (!game->EveryoneStopped()) {
+		//wait for a while
+		Sender->SetWait(1 * core->Time.defaultTicksPerSec);
+		return;
+	}
+
+	Map* map = actor->GetCurrentArea();
+	if (!game->EveryoneNearPoint(map, actor->Pos, ENP::CanMove | ENP::Familars)) {
+		//we abort the command, everyone should be here
+		if (map->LastGoCloser < game->Ticks) {
+			displaymsg->DisplayMsgCentered(HCStrings::WholeParty, FT_ANY, GUIColors::WHITE);
+			map->LastGoCloser = game->Ticks + core->Time.round_size;
+		}
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//travel direction passed to guiscript
+	WMPDirection direction = Sender->GetCurrentArea()->WhichEdge(actor->Pos);
+	Log(LogLevel::Message, "Actions", "Travel direction returned: {}", static_cast<int>(direction));
+	//this is notoriously flaky
+	//if it doesn't work for the sender try other party members, too
+	if (direction == WMPDirection::NONE) {
+		int directions[4] = { -1, -1, -1, -1 };
+		for (int i = 0; i < game->GetPartySize(false); i++) {
+			actor = game->GetPC(i, false);
+			if (actor == Sender) continue;
+
+			WMPDirection partydir = actor->GetCurrentArea()->WhichEdge(actor->Pos);
+			if (partydir != WMPDirection::NONE) {
+				directions[static_cast<int>(partydir)]++;
+			}
+		}
+		int best = 0;
+		for (int i = 1; i < 4; ++i) {
+			if (directions[i] > directions[best]) {
+				best = i;
+			}
+		}
+		if (directions[best] != -1) {
+			direction = static_cast<WMPDirection>(best);
+		}
+		Log(LogLevel::Debug, "Actions", "Travel direction determined by party: {}", static_cast<int>(direction));
+	}
+
+	// pst enables worldmap travel only after visiting the lower ward
+	bool keyAreaVisited = core->HasFeature(GFFlags::TEAM_MOVEMENT) && CheckVariable(Sender, "AR0500_Visited", "GLOBAL") == 1;
+	if (direction == WMPDirection::NONE && !keyAreaVisited) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	// if we're now actually doing worldmap travel, pst ignores the direction and
+	// just dumps you to the FROMMAP entrance. But we need to circumvent the usual logic here
+	if (direction == WMPDirection::NONE && keyAreaVisited) {
+		direction = WMPDirection::WEST;
+	}
+	core->GetGUIScriptEngine()->RunFunction("GUIMA", "OpenTravelWindow", direction);
+	//sorry, i have absolutely no idea when i should do this :)
+	Sender->ReleaseCurrentAction();
+}
 
 
 
@@ -1627,7 +2039,138 @@ void GameScript::SetDoorFlag(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::RemoveTraps(Scriptable* Sender, Holder<Action> parameters)
+{
+	//only actors may try to pick a lock
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	unsigned int distance;
+	const Point* p;
+	Door* door = NULL;
+	Container* container = NULL;
+	InfoPoint* trigger = NULL;
+	ScriptableType type = tar->Type;
+	ieDword flags;
+
+	switch (type) {
+		case ST_DOOR:
+			door = static_cast<Door*>(tar);
+			if (door->IsOpen()) {
+				//door is already open
+				Sender->ReleaseCurrentAction();
+				return;
+			}
+
+			p = door->GetClosestApproach(Sender, distance);
+			flags = door->Trapped && door->TrapDetected;
+			break;
+		case ST_CONTAINER:
+			container = static_cast<Container*>(tar);
+			p = &container->Pos;
+			distance = Distance(*p, Sender);
+			flags = container->Trapped && container->TrapDetected;
+			break;
+		case ST_PROXIMITY:
+			trigger = (InfoPoint*) tar;
+			// this point is incorrect! will cause actor to enter trap
+			// need to find a point using trigger->outline
+			p = &trigger->Pos;
+			distance = Distance(tar, Sender);
+			flags = trigger->Trapped && trigger->TrapDetected && trigger->CanDetectTrap();
+			actor->SetDisarmingTrap(trigger->GetGlobalID());
+			break;
+		default:
+			Sender->ReleaseCurrentAction();
+			return;
+	}
+	actor->SetOrientation(actor->Pos, *p, false);
+	if (distance <= MAX_OPERATING_DISTANCE) {
+		if (flags) {
+			switch (type) {
+				case ST_DOOR:
+					door->TryDisarm(actor);
+					break;
+				case ST_CONTAINER:
+					container->TryDisarm(actor);
+					break;
+				case ST_PROXIMITY:
+					trigger->TryDisarm(actor);
+					break;
+				default:
+					//not gonna happen!
+					assert(false);
+			}
+		} else {
+			//no trap here
+		}
+	} else {
+		MoveNearerTo(Sender, *p, MAX_OPERATING_DISTANCE, MNT::None);
+		return;
+	}
+	Sender->SetWait(1);
+	Sender->ReleaseCurrentAction();
+}
+
+void GameScript::PickLock(Scriptable* Sender, Holder<Action> parameters)
+{
+	//only actors may try to pick a lock
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	unsigned int distance;
+	const Point* p;
+	const Door* door = nullptr;
+	ScriptableType type = tar->Type;
+
+	switch (type) {
+		case ST_DOOR:
+			door = static_cast<Door*>(tar);
+			if (door->IsOpen()) {
+				//door is already open
+				Sender->ReleaseCurrentAction();
+				return;
+			}
+			p = door->GetClosestApproach(Sender, distance);
+			break;
+		case ST_CONTAINER:
+			p = &tar->Pos;
+			distance = Distance(*p, Sender);
+			break;
+		default:
+			Sender->ReleaseCurrentAction();
+			return;
+	}
+
+	Highlightable* lockMount = static_cast<Highlightable*>(tar);
+	bool locked = lockMount->IsLocked();
+	actor->SetOrientation(actor->Pos, *p, false);
+	if (distance <= MAX_OPERATING_DISTANCE) {
+		if (locked) {
+			lockMount->TryPickLock(actor);
+		}
+	} else {
+		MoveNearerTo(Sender, *p, MAX_OPERATING_DISTANCE, MNT::None);
+		return;
+	}
+	Sender->SetWait(1);
+	Sender->ReleaseCurrentAction();
+}
 
 void GameScript::OpenDoor(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1829,7 +2372,23 @@ void GameScript::GiveObjectGoldGlobal(Scriptable* Sender, Holder<Action> paramet
 
 
 
+void GameScript::AddXPWorth(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) return;
 
+	int xp = actor->GetStat(IE_XPVALUE); // I guess
+	if (parameters->int0Parameter) actor->SetBase(IE_XPVALUE, 0);
+	core->GetGame()->ShareXP(xp, SX_DIVIDE);
+	core->GetAudioPlayback().PlayDefaultSound(DS_GOTXP, SFXChannel::Actions);
+}
+
+void GameScript::AddExperienceParty(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	core->GetGame()->ShareXP(parameters->int0Parameter, SX_DIVIDE);
+	core->GetAudioPlayback().PlayDefaultSound(DS_GOTXP, SFXChannel::Actions);
+}
 
 //this needs moncrate.2da, but otherwise independent from GFFlags::CHALLENGERATING
 void GameScript::AddExperiencePartyCR(Scriptable* /*Sender*/, Holder<Action> parameters)
@@ -1837,6 +2396,12 @@ void GameScript::AddExperiencePartyCR(Scriptable* /*Sender*/, Holder<Action> par
 	core->GetGame()->ShareXP(parameters->int0Parameter, SX_DIVIDE | SX_CR);
 }
 
+void GameScript::AddExperiencePartyGlobal(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword xp = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter);
+	core->GetGame()->ShareXP(xp, SX_DIVIDE);
+	core->GetAudioPlayback().PlayDefaultSound(DS_GOTXP, SFXChannel::Actions);
+}
 
 // these two didn't work in the original (bg2, ee) and were unused
 void GameScript::SetMoraleAI(Scriptable* Sender, Holder<Action> parameters)
@@ -1857,8 +2422,62 @@ void GameScript::IncMoraleAI(Scriptable* Sender, Holder<Action> parameters)
 	act->SetBase(IE_MORALE, parameters->int0Parameter + act->GetBase(IE_MORALE));
 }
 
+// these three are present in all engines
+void GameScript::MoraleSet(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* act = Scriptable::As<Actor>(tar);
+	if (!act) {
+		return;
+	}
 
+	ieDword oldMorale = act->GetBase(IE_MORALE);
+	act->SetBase(IE_MORALE, parameters->int0Parameter);
+	if (core->HasFeature(GFFlags::PST_STATE_FLAGS)) {
+		ScriptEngine::FunctionParameters params {
+			ScriptEngine::Parameter(act->GetGlobalID()),
+			ScriptEngine::Parameter(act->GetBase(IE_MORALE) - oldMorale),
+			ScriptEngine::Parameter(0)
+		};
+		core->GetGUIScriptEngine()->RunFunction("Game", "CheckKarachUpgrade", params);
+	}
+}
 
+void GameScript::MoraleInc(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* act = Scriptable::As<Actor>(tar);
+	if (!act) {
+		return;
+	}
+	act->SetBase(IE_MORALE, act->GetBase(IE_MORALE) + parameters->int0Parameter);
+	if (core->HasFeature(GFFlags::PST_STATE_FLAGS)) {
+		ScriptEngine::FunctionParameters params {
+			ScriptEngine::Parameter(act->GetGlobalID()),
+			ScriptEngine::Parameter(parameters->int0Parameter),
+			ScriptEngine::Parameter(0)
+		};
+		core->GetGUIScriptEngine()->RunFunction("Game", "CheckKarachUpgrade", params);
+	}
+}
+
+void GameScript::MoraleDec(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* act = Scriptable::As<Actor>(tar);
+	if (!act) {
+		return;
+	}
+	act->SetBase(IE_MORALE, act->GetBase(IE_MORALE) - parameters->int0Parameter);
+	if (core->HasFeature(GFFlags::PST_STATE_FLAGS)) {
+		ScriptEngine::FunctionParameters params {
+			ScriptEngine::Parameter(act->GetGlobalID()),
+			ScriptEngine::Parameter(-1 * parameters->int0Parameter),
+			ScriptEngine::Parameter(0)
+		};
+		core->GetGUIScriptEngine()->RunFunction("Game", "CheckKarachUpgrade", params);
+	}
+}
 
 // ee oddity
 void GameScript::ResetMorale(Scriptable* Sender, Holder<Action> parameters)
@@ -2401,6 +3020,11 @@ void GameScript::SetNumTimesTalkedTo(Scriptable* Sender, Holder<Action> paramete
 	actor->TalkCount = parameters->int0Parameter;
 }
 
+void GameScript::StartMovie(Scriptable* Sender, Holder<Action> parameters)
+{
+	core->PlayMovie(parameters->resref0Parameter);
+	Sender->ReleaseCurrentAction(); // should this be blocking?
+}
 
 void GameScript::SetLeavePartyDialogFile(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -2424,6 +3048,17 @@ void GameScript::SetLeavePartyDialogFile(Scriptable* Sender, Holder<Action> /*pa
 	}
 }
 
+void GameScript::TextScreen(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	core->SetPause(PauseState::On, PF_QUIET);
+	// bg2 sometimes calls IncrementChapter("") right after a TextScreen("sometable"),
+	// so we make sure they don't cancel out
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		core->GetGame()->TextScreen = parameters->resref0Parameter;
+	}
+
+	core->SetEventFlag(EF_TEXTSCREEN);
+}
 
 void GameScript::IncrementChapter(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2635,6 +3270,20 @@ void GameScript::DestroyItem(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+// DestroyAllFragileEquipment just adds an item type filter parameter
+void GameScript::DestroyAllDestructableEquipment(Scriptable* Sender, Holder<Action> parameters)
+{
+	Inventory* inv = GetInventory(Sender);
+
+	// bits are from itemflag.ids and are identical to our Item flags, not CREItem
+	// handling the only known user for now
+	ieDword flags = parameters->int0Parameter | IE_INV_ITEM_DESTRUCTIBLE;
+	if (flags & IE_ITEM_ADAMANTINE) flags = (flags | IE_INV_ITEM_ADAMANTINE) & ~IE_ITEM_ADAMANTINE;
+
+	if (inv) {
+		inv->DestroyItem("", flags, (ieDword) ~0);
+	}
+}
 
 //negative destroygold creates gold
 void GameScript::DestroyGold(Scriptable* Sender, Holder<Action> parameters)
@@ -2727,6 +3376,19 @@ void GameScript::Kill(Scriptable* Sender, Holder<Action> parameters)
 	target->fxqueue.AddEffect(std::move(fx), false);
 }
 
+void GameScript::SetGabber(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	if (!tar || tar->Type != ST_ACTOR) {
+		return;
+	}
+	const GameControl* gc = core->GetGameControl();
+	if (gc->InDialog()) {
+		gc->dialoghandler->SetSpeaker(tar);
+	} else {
+		Log(LogLevel::Warning, "GameScript", "Can't set gabber!");
+	}
+}
 
 void GameScript::ReputationSet(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
@@ -2755,7 +3417,35 @@ void GameScript::FullHeal(Scriptable* Sender, Holder<Action> parameters)
 }
 
 static EffectRef fx_disable_button_ref = { "DisableButton", -1 };
+void GameScript::RemovePaladinHood(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	Actor* act = Scriptable::As<Actor>(Sender);
+	if (!act) {
+		return;
+	}
+	act->ApplyKit(true, Actor::GetClassID(ISPALADIN));
+	act->SetMCFlag(MC_FALLEN_PALADIN, BitOp::OR);
+	auto fx = EffectQueue::CreateEffect(fx_disable_button_ref, 0, ACT_TURN, FX_DURATION_INSTANT_PERMANENT);
+	act->fxqueue.AddEffect(std::move(fx), false);
+	fx = EffectQueue::CreateEffect(fx_disable_button_ref, 0, ACT_CAST, FX_DURATION_INSTANT_PERMANENT);
+	act->fxqueue.AddEffect(std::move(fx), false);
+	if (act->InParty && core->HasFeedback(FT_STATES)) displaymsg->DisplayConstantStringName(HCStrings::PaladinFall, GUIColors::XPCHANGE, act);
+}
 
+void GameScript::RemoveRangerHood(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	Actor* act = Scriptable::As<Actor>(Sender);
+	if (!act) {
+		return;
+	}
+	act->ApplyKit(true, Actor::GetClassID(ISRANGER));
+	act->SetMCFlag(MC_FALLEN_RANGER, BitOp::OR);
+	auto fx = EffectQueue::CreateEffect(fx_disable_button_ref, 0, ACT_STEALTH, FX_DURATION_INSTANT_PERMANENT);
+	act->fxqueue.AddEffect(std::move(fx), false);
+	fx = EffectQueue::CreateEffect(fx_disable_button_ref, 0, ACT_CAST, FX_DURATION_INSTANT_PERMANENT);
+	act->fxqueue.AddEffect(std::move(fx), false);
+	if (act->InParty && core->HasFeedback(FT_STATES)) displaymsg->DisplayConstantStringName(HCStrings::RangerFall, GUIColors::XPCHANGE, act);
+}
 
 void GameScript::RegainPaladinHood(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -2795,7 +3485,99 @@ void GameScript::RegainRangerHood(Scriptable* Sender, Holder<Action> /*parameter
 
 
 
+//this action creates an item in a container or a creature
+//if there is an object it works as GiveItemCreate
+//otherwise it creates the item on the Sender
+void GameScript::CreateItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar;
+	if (parameters->objects[1]) {
+		tar = GetScriptableFromObject(Sender, parameters);
+		// originals fell back to Player1 if Player1-6 tried to match and failed
+		// one of the reasons for nodecode.ids #2233
+		if (!tar && parameters->objects[1]->objectFilters[0] >= 21 && parameters->objects[1]->objectFilters[0] < 27) {
+			tar = core->GetGame()->GetPC(0, false);
+		}
+	} else {
+		tar = Sender;
+	}
+	if (!tar)
+		return;
+	Inventory* myinv;
 
+	switch (tar->Type) {
+		case ST_ACTOR:
+			myinv = &(static_cast<Actor*>(tar)->inventory);
+			break;
+		case ST_CONTAINER:
+			myinv = &(static_cast<Container*>(tar)->inventory);
+			break;
+		default:
+			return;
+	}
+
+	CREItem* item = new CREItem();
+	if (!CreateItemCore(item, parameters->resref0Parameter, parameters->int0Parameter, parameters->int1Parameter, parameters->int2Parameter)) {
+		delete item;
+		return;
+	}
+	if (tar->Type == ST_CONTAINER) {
+		myinv->AddItem(item);
+		return;
+	}
+
+	const Actor* act = static_cast<const Actor*>(tar);
+	if (ASI_SUCCESS != myinv->AddSlotItem(item, SLOT_ONLYINVENTORY)) {
+		Map* map = tar->GetCurrentArea();
+		// drop it at my feet
+		map->AddItemToLocation(tar->Pos, item);
+		if (act->InParty) {
+			act->VerbalConstant(Verbal::InventoryFull);
+			displaymsg->DisplayMsgCentered(HCStrings::InventoryFullItemDrop, FT_MISC, GUIColors::XPCHANGE);
+		}
+	} else if (act->InParty) {
+		displaymsg->DisplayMsgCentered(HCStrings::GotItem, FT_MISC, GUIColors::XPCHANGE);
+	}
+}
+
+void GameScript::CreateItemNumGlobal(Scriptable* Sender, Holder<Action> parameters)
+{
+	Inventory* myinv;
+
+	switch (Sender->Type) {
+		case ST_ACTOR:
+			myinv = &(static_cast<Actor*>(Sender)->inventory);
+			break;
+		case ST_CONTAINER:
+			myinv = &(static_cast<Container*>(Sender)->inventory);
+			break;
+		default:
+			return;
+	}
+	int value = CheckVariable(Sender, parameters->string0Parameter);
+	CREItem* item = new CREItem();
+	if (!CreateItemCore(item, parameters->resref1Parameter, value, 0, 0)) {
+		delete item;
+		return;
+	}
+	if (Sender->Type == ST_CONTAINER) {
+		myinv->AddItem(item);
+		return;
+	}
+
+	const Actor* act = static_cast<const Actor*>(Sender);
+	if (ASI_SUCCESS != myinv->AddSlotItem(item, SLOT_ONLYINVENTORY)) {
+		Map* map = Sender->GetCurrentArea();
+		// drop it at my feet
+		map->AddItemToLocation(Sender->Pos, item);
+		if (act->InParty) {
+			act->VerbalConstant(Verbal::InventoryFull);
+			displaymsg->DisplayMsgCentered(HCStrings::InventoryFullItemDrop, FT_MISC, GUIColors::XPCHANGE);
+		}
+	} else if (act->InParty) {
+		displaymsg->DisplayMsgCentered(HCStrings::GotItem, FT_MISC, GUIColors::XPCHANGE);
+	}
+}
 
 // supports invitem.ids in ees
 void GameScript::SetItemFlags(Scriptable* Sender, Holder<Action> parameters)
@@ -2831,6 +3613,28 @@ void GameScript::SetItemFlags(Scriptable* Sender, Holder<Action> parameters)
 	myinv->ChangeItemFlag(slot, parameters->int0Parameter, op);
 }
 
+void GameScript::TakeItemReplace(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* scr = Scriptable::As<Actor>(tar);
+	if (!scr) {
+		return;
+	}
+
+	CREItem* item;
+	int slot = scr->inventory.RemoveItem(parameters->string1Parameter, IE_INV_ITEM_UNDROPPABLE, &item);
+	if (!item) {
+		item = new CREItem();
+	}
+	if (!CreateItemCore(item, parameters->resref0Parameter, -1, 0, 0)) {
+		delete item;
+		return;
+	}
+	if (ASI_SUCCESS != scr->inventory.AddSlotItem(item, slot)) {
+		Map* map = scr->GetCurrentArea();
+		map->AddItemToLocation(Sender->Pos, item);
+	}
+}
 
 
 //same as equipitem, but with additional slots parameter, and object to perform action
@@ -2956,6 +3760,36 @@ void GameScript::EquipItem(Scriptable* Sender, Holder<Action> parameters)
 	actor->ReinitQuickSlots();
 }
 
+void GameScript::DropItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* scr = Scriptable::As<Actor>(Sender);
+	if (!scr) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// iwd2 has two uses with [-1.-1]
+	if (parameters->pointParameter.x == -1) {
+		parameters->pointParameter = Sender->Pos;
+	}
+
+	if (Distance(parameters->pointParameter, Sender) > 10) {
+		MoveNearerTo(Sender, parameters->pointParameter, 10, MNT::None);
+		return;
+	}
+	Map* map = Sender->GetCurrentArea();
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		//dropping location isn't exactly our place, this is why i didn't use a simple DropItem
+		scr->inventory.DropItemAtLocation(parameters->resref0Parameter,
+						  0, map, parameters->pointParameter);
+	} else {
+		//this should be converted from scripting slot to physical slot
+		scr->inventory.DropItemAtLocation(parameters->int0Parameter, 0, map, parameters->pointParameter);
+	}
+
+	Sender->ReleaseCurrentAction();
+}
 
 void GameScript::DropInventory(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -3019,7 +3853,35 @@ void GameScript::SetRestEncounterChance(Scriptable* Sender, Holder<Action> param
 	map->RestHeader.NightChance = (ieWord) parameters->int1Parameter;
 }
 
+//easily hardcoded end sequence
+void GameScript::EndCredits(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (core->gamedata->Exists("25ecred", IE_2DA_CLASS_ID, true)) {
+		/* ToB */
+		ExecuteString(Sender, "TextScreen(\"25ecred\")");
+	} else {
+		core->PlayMovie("credits");
+		QuitGame(Sender, std::move(parameters));
+	}
+}
 
+//easily hardcoded end sequence
+void GameScript::ExpansionEndCredits(Scriptable* Sender, Holder<Action> parameters)
+{
+	core->PlayMovie("ecredit");
+
+	// end the game for HoW-only runs, but teleport back to Kuldahar for full iwd runs
+	bool howOnly = CheckVariable(Sender, "JOIN_POSSE", "GLOBAL") == 0; // 0 how only, >0 for full run
+	if (howOnly) {
+		QuitGame(Sender, std::move(parameters));
+	} else {
+		static const ResRef area = "ar2109";
+		Point dest(275, 235);
+		const Game* game = core->GetGame();
+		game->MovePCs(area, dest, -1);
+		game->MoveFamiliars(area, dest, -1);
+	}
+}
 
 
 
@@ -3169,6 +4031,18 @@ void GameScript::Panic(Scriptable* Sender, Holder<Action> /*parameters*/)
 	act->Panic(nullptr, PanicMode::RandomWalk);
 }
 
+// All Calm() does is apply op4 on the target as if it was applied by the script runner
+// NB: if berserking was caused by panic, we don't also cure the panic or stop any attacks
+void GameScript::Calm(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	static EffectRef fx_cure_berserk_state_ref = { "Cure:Berserk", -1 };
+	Actor* act = Scriptable::As<Actor>(Sender);
+	if (!act) {
+		return;
+	}
+	auto fx = EffectQueue::CreateEffect(fx_cure_berserk_state_ref, 0, 0, FX_DURATION_INSTANT_PERMANENT);
+	core->ApplyEffect(std::move(fx), act, Sender);
+}
 
 
 
@@ -3240,12 +4114,198 @@ void GameScript::RemoveMapnote(Scriptable* Sender, Holder<Action> parameters)
 	map->RemoveMapNote(parameters->pointParameter);
 }
 
+void GameScript::AttackOneRound(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//using auto target!
+	Scriptable* tar = GetStoredActorFromObject(Sender, std::move(parameters), GA_NO_DEAD);
+	if (!tar || (tar->Type != ST_ACTOR && tar->Type != ST_DOOR && tar->Type != ST_CONTAINER)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	//actor is already incapable of attack
+	if (Sender->GetInternalFlag() & IF_STOPATTACK) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	if (!Sender->CurrentActionState) {
+		Sender->CurrentActionState = core->Time.round_size;
+	}
 
+	AttackCore(Sender, tar, 0);
 
+	if (Sender->CurrentActionState <= 1) {
+		Sender->ReleaseCurrentAction();
+	} else {
+		Sender->CurrentActionState--;
+	}
+}
 
+void GameScript::RunningAttackNoSound(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//using auto target!
+	Scriptable* tar = GetStoredActorFromObject(Sender, std::move(parameters), GA_NO_DEAD);
+	if (!tar || (tar->Type != ST_ACTOR && tar->Type != ST_DOOR && tar->Type != ST_CONTAINER)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	//actor is already incapable of attack
+	if (Sender->GetInternalFlag() & IF_STOPATTACK) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	AttackCore(Sender, tar, AC_NO_SOUND | AC_RUNNING);
+}
+
+void GameScript::AttackNoSound(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//using auto target!
+	Scriptable* tar = GetStoredActorFromObject(Sender, std::move(parameters), GA_NO_DEAD);
+	if (!tar || (tar->Type != ST_ACTOR && tar->Type != ST_DOOR && tar->Type != ST_CONTAINER)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//actor is already incapable of attack
+	if (Sender->GetInternalFlag() & IF_STOPATTACK) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	AttackCore(Sender, tar, AC_NO_SOUND);
+}
+
+void GameScript::RunningAttack(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//using auto target!
+	Scriptable* tar = GetStoredActorFromObject(Sender, std::move(parameters), GA_NO_DEAD);
+	if (!tar || (tar->Type != ST_ACTOR && tar->Type != ST_DOOR && tar->Type != ST_CONTAINER)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//actor is already incapable of attack
+	if (Sender->GetInternalFlag() & IF_STOPATTACK) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	AttackCore(Sender, tar, AC_RUNNING);
+}
+
+void GameScript::Attack(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//using auto target!
+	Scriptable* tar = GetStoredActorFromObject(Sender, std::move(parameters), GA_NO_DEAD);
+
+	if (!tar || (tar->Type != ST_ACTOR && tar->Type != ST_DOOR && tar->Type != ST_CONTAINER) || tar == Sender) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//actor is already incapable of attack
+	if (Sender->GetInternalFlag() & IF_STOPATTACK) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	AttackCore(Sender, tar, 0);
+}
+
+void GameScript::ForceAttack(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* scr = GetScriptableFromObject(Sender, parameters, GA_NO_DEAD);
+	if (!scr || scr->Type != ST_ACTOR) {
+		return;
+	}
+	Scriptable* tar = GetScriptableFromObject2(Sender, std::move(parameters), GA_NO_DEAD);
+	if (!tar || (tar->Type != ST_ACTOR && tar->Type != ST_DOOR && tar->Type != ST_CONTAINER)) {
+		return;
+	}
+	//this is a hack, we use a gui variable for our own hideous reasons?
+	if (tar->Type == ST_ACTOR) {
+		const GameControl* gc = core->GetGameControl();
+		if (gc) {
+			//saving the target object ID from the gui variable
+			scr->AddAction(GenerateActionDirect("NIDSpecial3()", static_cast<Actor*>(tar)));
+		}
+	} else {
+		scr->AddAction(std::format("BashDoor({})", tar->GetScriptName()));
+	}
+}
+
+void GameScript::AttackReevaluate(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (Sender->CurrentActionState) {
+		// check if our target is still ok, otherwise try to reevaluate it
+		const Scriptable* curTar = core->GetGame()->GetActorByGlobalID(Sender->CurrentActionTarget);
+		const Actor* curAct = Scriptable::As<Actor>(curTar);
+		if (!curTar || (curAct && !curAct->ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED | GA_NO_HIDDEN))) {
+			Sender->CurrentActionTarget = 0; // grab the target object anew below
+		}
+	} else {
+		Sender->CurrentActionState = parameters->int0Parameter;
+	}
+
+	Scriptable* tar = GetStoredActorFromObject(Sender, parameters, GA_NO_DEAD);
+	if (!tar || (tar->Type != ST_ACTOR && tar->Type != ST_DOOR && tar->Type != ST_CONTAINER)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//actor is already incapable of attack
+	if (Sender->GetInternalFlag() & IF_STOPATTACK) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// if same target as before, don't play the war cry again, as they'd pop up too often
+	int flags = 0;
+	if (Sender->objects.LastTargetPersistent == tar->GetGlobalID()) {
+		flags = AC_NO_SOUND;
+	}
+
+	AttackCore(Sender, tar, flags);
+	parameters->int2Parameter = 1;
+
+	// we are trying to move between areas, so stop the normal flow
+	if (Sender->GetInternalFlag() & IF_USEEXIT) {
+		return;
+	}
+
+	Sender->CurrentActionState--;
+	if (Sender->CurrentActionState <= 0) {
+		Sender->ReleaseCurrentAction();
+	}
+}
 
 // attack creatures with the same specific value as the target creature
 void GameScript::GroupAttack(Scriptable* Sender, Holder<Action> parameters)
@@ -3495,6 +4555,11 @@ void GameScript::SetDialogueRange(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetBase(IE_DIALOGRANGE, parameters->int0Parameter);
 }
 
+void GameScript::SetGlobalTint(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	Color c(parameters->int0Parameter, parameters->int1Parameter, parameters->int2Parameter, 0xff);
+	core->GetWindowManager()->FadeColor = c;
+}
 
 void GameScript::SetArmourLevel(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -3574,6 +4639,71 @@ void GameScript::RandomFly(Scriptable* Sender, Holder<Action> /*parameters*/)
 	actor->MoveLine(20, actor->GetOrientation());
 }
 
+//UseContainer uses the predefined target (like Nidspecial1 dialog hack)
+void GameScript::UseContainer(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (core->InCutSceneMode()) {
+		//cannot use container in dialog or cutscene
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	Container* container = core->GetCurrentContainer();
+	if (!container) {
+		Log(LogLevel::Warning, "GameScript", "No container selected!");
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	if (parameters->int2Parameter > 20) {
+		Log(LogLevel::Warning, "GameScript", "Could not get close enough to container!");
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	ieDword distance = PersonalDistance(Sender, container);
+	ieDword needed = MAX_OPERATING_DISTANCE;
+	// give up the strictness after 10 retries from the same spot
+	if (!parameters->int2Parameter) {
+		parameters->int1Parameter = distance;
+		parameters->int2Parameter = 1;
+	} else {
+		if (parameters->int1Parameter == (signed) distance) {
+			parameters->int2Parameter++;
+		} else {
+			parameters->int1Parameter = distance;
+		}
+	}
+	if (container->containerType == IE_CONTAINER_PILE && parameters->int2Parameter < 10) {
+		needed = 0; // less than a search square (width)
+	}
+	if (distance <= needed) {
+		//check if the container is unlocked
+		if (!container->TryUnlock(actor)) {
+			//playsound can't open container
+			//display string, etc
+			displaymsg->DisplayMsgAtLocation(HCStrings::ContLocked, FT_MISC, container, actor);
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+		actor->SetModal(Modal::None);
+		if (container->Trapped) {
+			container->AddTrigger(TriggerEntry(trigger_opened, actor->GetGlobalID()));
+		} else {
+			container->AddTrigger(TriggerEntry(trigger_harmlessopened, actor->GetGlobalID()));
+		}
+		container->TriggerTrap(0, actor->GetGlobalID());
+		core->SetCurrentContainer(actor, container, true);
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	MoveNearerTo(Sender, container, needed, MNT::NoRelease);
+}
 
 //call the usecontainer action in target (not used)
 void GameScript::ForceUseContainer(Scriptable* Sender, Holder<Action> parameters)
@@ -3610,6 +4740,16 @@ void GameScript::GenerateMaze(Scriptable* /*Sender*/, Holder<Action> /*parameter
 	core->SetEventFlag(EF_CREATEMAZE);
 }
 
+void GameScript::FixEngineRoom(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	int value = CheckVariable(Sender, "EnginInMaze", "GLOBAL");
+	if (value) {
+		SetVariable(Sender, "EnginInMaze", 0, "GLOBAL");
+		//this works only because the engine room exit depends only on the EnginInMaze variable
+		auto sE = core->GetGUIScriptEngine();
+		sE->RunFunction("Maze", "CustomizeArea");
+	}
+}
 
 void GameScript::StartRainNow(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 {
@@ -3665,6 +4805,41 @@ void GameScript::CopyGroundPilesTo(Scriptable* Sender, Holder<Action> parameters
 	}
 }
 
+void GameScript::MoveContainerContents(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Map* map1 = Sender->GetCurrentArea();
+	const Map* map2 = map1;
+	ieVariable con1;
+	ieVariable con2;
+	Game* game = core->GetGame();
+	// do the container names have area name prefixes? Eg. BD0103.BCS:
+	// MoveContainerContents("BD0120*Imoen_import_eq","BD0103*Imoen_equipment")
+	auto strParam = Explode<StringParam, ieVariable>(parameters->string0Parameter, '*');
+	if (strParam.size() > 1) {
+		map1 = game->GetMap(strParam[0], false);
+		if (!map1) return;
+		con1 = strParam[1];
+	} else {
+		con1 = parameters->variable0Parameter;
+	}
+
+	strParam = Explode<StringParam, ieVariable>(parameters->string1Parameter, '*');
+	if (strParam.size() > 1) {
+		map2 = game->GetMap(strParam[0], false);
+		if (!map2) return;
+		con2 = strParam[1];
+	} else {
+		con2 = parameters->variable1Parameter;
+	}
+
+	Container* cont1 = map1->GetTileMap()->GetContainer(con1);
+	Container* cont2 = map2->GetTileMap()->GetContainer(con2);
+	unsigned int i = cont1->inventory.GetSlotCount();
+	while (i--) {
+		CREItem* item = cont1->RemoveItem(i, 0);
+		cont2->AddItem(item);
+	}
+}
 
 // iwd specific, but unused in original data
 // bardsong.ids mapping clearly does not follow regular spell naming:
@@ -3755,6 +4930,27 @@ void GameScript::TurnAMT(Scriptable* Sender, Holder<Action> parameters)
 	Sender->ReleaseCurrentAction(); // todo, blocking?
 }
 
+void GameScript::RandomTurn(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	// it doesn't take parameters, but we used them internally for one-shot runs
+	if (parameters->int0Parameter > 1) parameters->int0Parameter--;
+	if (parameters->int0Parameter == 1) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	actor->SetOrientation(RandomOrientation(), true);
+	// the original waited more if the actor was offscreen, perhaps as an optimization
+	int diceSides = 40;
+	Region vp = core->GetGameControl()->Viewport();
+	if (vp.PointInside(actor->Pos)) diceSides = 10;
+	actor->SetWait(core->Time.defaultTicksPerSec * core->Roll(1, diceSides, 0));
+}
 
 void GameScript::AttachTransitionToDoor(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -3767,7 +4963,24 @@ void GameScript::AttachTransitionToDoor(Scriptable* Sender, Holder<Action> param
 	door->LinkedInfo = MakeVariable(parameters->variable0Parameter);
 }
 
+/*getting a handle of a temporary actor resource to copy its selected attributes*/
+void GameScript::ChangeAnimation(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return;
+	}
+	ChangeAnimationCore(actor, parameters->resref0Parameter, true);
+}
 
+void GameScript::ChangeAnimationNoEffect(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return;
+	}
+	ChangeAnimationCore(actor, parameters->resref0Parameter, false);
+}
 
 // NOTE: pst has PolymorphEx (aliased) with RangeModes int1 that we ignore
 // scripts only used with 0, 1 or 4, but RE shows the field to be practically ignored
@@ -3812,11 +5025,151 @@ void GameScript::PolymorphCopyBase(Scriptable* Sender, Holder<Action> parameters
 
 
 
+static bool FindEscapePosition(Point& pos, const Scriptable* escapee)
+{
+	const Map* map = escapee->GetCurrentArea();
+	if (!map) {
+		return false;
+	}
 
+	const auto found = map->TMap->AdjustNearestTravel(pos);
+	Region vp = core->GetGameControl()->Viewport();
+	if (!found && vp.PointInside(pos)) {
+		// no travel region found, so look for alternative
+		// we don't need to bother if the actor isn't visible — immediate selfdestruction is fine
+		// the obvious direction would be to the closest map's edge, but that's not what the originals did
+		// it's on a timer, so we can simplify and direct to viewport edge (or only if it's closer)
+		// ... but even this simpler approach works good enough
+		pos = vp.Intercept(pos);
+	}
+	return true;
+}
 
+/*EscapeAreaMove(S:Area*,I:X*,I:Y*,I:Face*)*/
+void GameScript::EscapeArea(Scriptable* Sender, Holder<Action> parameters)
+{
+	ScriptDebugLog(DebugMode::ACTIONS, "EscapeArea/EscapeAreaMove");
 
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	Point p = Sender->Pos;
+	if (!FindEscapePosition(p, Sender)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		Point q(parameters->int0Parameter, parameters->int1Parameter);
+		EscapeAreaCore(Sender, p, parameters->resref0Parameter, q, EscapeArea::None, parameters->int2Parameter);
+	} else {
+		EscapeAreaCore(Sender, p, parameters->resref0Parameter, p, EscapeArea::Destroy, parameters->int0Parameter);
+	}
+	//EscapeAreaCore will do its ReleaseCurrentAction
+	//Sender->ReleaseCurrentAction();
+}
+
+void GameScript::EscapeAreaNoSee(Scriptable* Sender, Holder<Action> parameters)
+{
+	ScriptDebugLog(DebugMode::ACTIONS, "EscapeAreaNoSee");
+
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	Point p = Sender->Pos;
+	if (!FindEscapePosition(p, Sender)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		Point q(parameters->int0Parameter, parameters->int1Parameter);
+		EscapeAreaCore(Sender, p, parameters->resref0Parameter, q, EscapeArea::None, parameters->int2Parameter);
+	} else {
+		EscapeAreaCore(Sender, p, parameters->resref0Parameter, p, EscapeArea::DestroyNoSee, parameters->int0Parameter);
+	}
+	//EscapeAreaCore will do its ReleaseCurrentAction
+}
+
+void GameScript::EscapeAreaDestroy(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	Point p = Sender->Pos;
+	if (!FindEscapePosition(p, Sender)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//EscapeAreaCore will do its ReleaseCurrentAction
+	EscapeAreaCore(Sender, p, parameters->resref0Parameter, p, EscapeArea::Destroy, parameters->int0Parameter);
+}
+
+/*EscapeAreaObjectMove(S:Area*,I:X*,I:Y*,I:Face*)*/
+void GameScript::EscapeAreaObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Point p = tar->Pos;
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		Point q(parameters->int0Parameter, parameters->int1Parameter);
+		EscapeAreaCore(Sender, p, parameters->resref0Parameter, q, EscapeArea::None, parameters->int2Parameter);
+	} else {
+		EscapeAreaCore(Sender, p, {}, p, EscapeArea::Destroy, parameters->int0Parameter);
+	}
+	//EscapeAreaCore will do its ReleaseCurrentAction
+}
+
+// gemrb extension
+//This one doesn't require the object to be seen?
+//We don't have that feature yet, so this is the same as EscapeAreaObject
+void GameScript::EscapeAreaObjectNoSee(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Point p = tar->Pos;
+	Sender->SetWait(parameters->int0Parameter);
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		Point q(parameters->int0Parameter, parameters->int1Parameter);
+		EscapeAreaCore(Sender, p, parameters->resref0Parameter, q, EscapeArea::None, parameters->int2Parameter);
+	} else {
+		EscapeAreaCore(Sender, p, {}, p, EscapeArea::DestroyNoSee, parameters->int0Parameter);
+	}
+	//EscapeAreaCore will do its ReleaseCurrentAction
+}
 
 
 
@@ -3855,7 +5208,38 @@ void GameScript::SpawnPtSpawn(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::ApplySpell(Scriptable* Sender, Holder<Action> parameters)
+{
+	ResRef spellRes;
+	if (!ResolveSpellName(spellRes, parameters)) {
+		return;
+	}
 
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return;
+	}
+	if (tar->Type == ST_ACTOR) {
+		//apply spell on target
+		core->ApplySpell(spellRes, static_cast<Actor*>(tar), Sender, parameters->int1Parameter);
+	} else {
+		//apply spell on point
+		Point d;
+		GetPositionFromScriptable(tar, d, false);
+		core->ApplySpellPoint(spellRes, tar->GetCurrentArea(), d, Sender, parameters->int1Parameter);
+	}
+}
+
+// gemrb extension
+void GameScript::ApplySpellPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	ResRef spellRes;
+	if (!ResolveSpellName(spellRes, parameters)) {
+		return;
+	}
+
+	core->ApplySpellPoint(spellRes, Sender->GetCurrentArea(), parameters->pointParameter, Sender, parameters->int1Parameter);
+}
 
 // gemrb extension: sets a variable to the stat value
 void GameScript::GetStat(Scriptable* Sender, Holder<Action> parameters)
@@ -3878,6 +5262,19 @@ void GameScript::BreakInstants(Scriptable* Sender, Holder<Action> /*parameters*/
 	Sender->ReleaseCurrentAction(); // this doesn't really need to block
 }
 
+//an interesting improvement would be to pause game for a given duration
+void GameScript::PauseGame(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	GameControl* gc = core->GetGameControl();
+	if (gc) {
+		gc->SetDialogueFlags(DF_FREEZE_SCRIPTS, BitOp::OR);
+		displaymsg->DisplayConstantString(HCStrings::ScriptPaused, GUIColors::RED);
+	}
+	// releasing this action allows actions to continue executing,
+	// so we force a wait
+	Sender->SetWait(1);
+	Sender->ReleaseCurrentAction(); // does this need to block?
+}
 
 void GameScript::SetNoOneOnTrigger(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -3904,7 +5301,68 @@ void GameScript::SetNoOneOnTrigger(Scriptable* Sender, Holder<Action> parameters
 	}
 }
 
+void GameScript::UseDoor(Scriptable* Sender, Holder<Action> parameters)
+{
+	GameControl* gc = core->GetGameControl();
+	if (!gc) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	gc->ResetTargetMode();
+	OpenDoor(Sender, std::move(parameters));
+
+	Sender->ReleaseCurrentAction(); // this is blocking, OpenDoor is not
+}
+
+//this will force bashing the door, if bend bars check is successful,
+//it will unlock the door and sets the broken flag
+void GameScript::BashDoor(Scriptable* Sender, Holder<Action> parameters)
+{
+	GameControl* gc = core->GetGameControl();
+	if (!gc) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	Scriptable* target = GetScriptableFromObject(Sender, std::move(parameters));
+	if (!target) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	const Point* pos;
+	unsigned int distance;
+	if (target->Type == ST_DOOR) {
+		const Door* door = static_cast<Door*>(target);
+		pos = door->GetClosestApproach(Sender, distance);
+	} else if (target->Type == ST_CONTAINER) {
+		pos = &target->Pos;
+		distance = PersonalDistance(*pos, Sender);
+	} else {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (distance > MAX_OPERATING_DISTANCE) {
+		MoveNearerTo(Sender, *pos, MAX_OPERATING_DISTANCE, MNT::None);
+		return;
+	}
+
+	//bashing makes the actor visible
+	actor->CureInvisibility();
+	gc->SetTargetMode(TargetMode::Attack); // for bashing doors too
+
+	// try to bash it
+	static_cast<Highlightable*>(target)->TryBashLock(actor);
+
+	Sender->ReleaseCurrentAction();
+}
 
 //pst action
 void GameScript::ActivatePortalCursor(Scriptable* Sender, Holder<Action> parameters)
@@ -4085,7 +5543,160 @@ void GameScript::SelectWeaponAbility(Scriptable* Sender, Holder<Action> paramete
 	}
 }
 
+void GameScript::UseItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* act = Scriptable::As<Actor>(Sender);
+	if (!act) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	const Scriptable* tar = GetStoredActorFromObject(Sender, parameters);
+	const Actor* target = Scriptable::As<const Actor>(tar);
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	int Slot;
+	int header;
+	ieDword flags = 0; // aura pollution is on for everyone
+	ResRef itemres;
 
+	// cater to all 4 signatures:
+	//   UseItem(S:Object*,O:Target*)
+	//   UseItemAbility(S:Object*,O:Target*,I:Slot*,I:Ability*)
+	//   UseItemSlot(O:Target*,I:Slot*Slots)
+	//   UseItemSlotAbility(O:Target*,I:Slot*Slots,I:Ability*)
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		Slot = act->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE);
+		// UseItemAbility passes both the resref and slot, so we need to be stricter to deplete the right item
+		if (parameters->int0Parameter) {
+			int skip = 0;
+			while (Slot != -1 && Slot != parameters->int0Parameter) {
+				Slot = act->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE, ++skip);
+			}
+		}
+		//this IS in the original game code (ability)
+		header = parameters->int0Parameter;
+		flags |= parameters->int1Parameter;
+	} else {
+		Slot = parameters->int0Parameter;
+		//this is actually not in the original game code
+		header = parameters->int1Parameter;
+		flags |= parameters->int2Parameter;
+	}
+
+	if (Slot == -1) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (!ResolveItemName(itemres, act, Slot)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// make sure we can still see the target
+	const Item* itm = core->gamedata->GetItem(itemres, true);
+	if (Sender != tar && !(itm->Flags & IE_ITEM_NO_INVIS) && target && target->IsInvisibleTo(Sender)) {
+		Sender->ReleaseCurrentAction();
+		Sender->AddTrigger(TriggerEntry(trigger_targetunreachable, tar->GetGlobalID()));
+		displaymsg->DisplayConstantStringName(HCStrings::NoSeeNoCast, GUIColors::RED, Sender);
+		core->Autopause(AUTOPAUSE::NOTARGET, Sender);
+		core->gamedata->FreeItem(itm, itemres, false);
+		return;
+	}
+	const ITMExtHeader* hh = itm->GetExtHeader(header);
+	if (!hh) {
+		core->gamedata->FreeItem(itm, itemres, false);
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	bool inactive = (tar->GetInternalFlag() & (IF_ACTIVE | IF_VISIBLE)) != (IF_ACTIVE | IF_VISIBLE);
+	bool removed = target && target->GetStat(IE_AVATARREMOVAL);
+	if (hh->Target == TARGET_DEAD) {
+		if (!target || target->ValidTarget(GA_NO_DEAD) ||
+		    (target->InParty == 0 && (inactive || removed)) ||
+		    (target->InParty && removed)) {
+			core->gamedata->FreeItem(itm, itemres, false);
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+	} else {
+		if ((target && target->GetStat(IE_AVATARREMOVAL)) || inactive) {
+			core->gamedata->FreeItem(itm, itemres, false);
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+	}
+	core->gamedata->FreeItem(itm, itemres, false);
+
+	float_t angle = AngleFromPoints(Sender->Pos, tar->Pos);
+	unsigned int dist = GetItemDistance(itemres, header, angle);
+	if (PersonalDistance(Sender, tar) > dist) {
+		MoveNearerTo(Sender, tar, dist);
+		return;
+	}
+
+	// only one use per round; skip for our internal attack projectile
+	if (!(flags & UI_NOAURA) && act->AuraPolluted()) {
+		return;
+	}
+
+	Sender->ReleaseCurrentAction();
+	act->UseItem(Slot, header, tar, flags);
+}
+
+void GameScript::UseItemPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* act = Scriptable::As<Actor>(Sender);
+	if (!act) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	int Slot;
+	int header;
+	ResRef itemres;
+	ieDword flags;
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		Slot = act->inventory.FindItem(parameters->resref0Parameter, 0);
+		//this IS in the original game code (ability)
+		header = parameters->int0Parameter;
+		flags = parameters->int1Parameter;
+	} else {
+		Slot = parameters->int0Parameter;
+		//this is actually not in the original game code
+		header = parameters->int1Parameter;
+		flags = parameters->int2Parameter;
+	}
+
+	if (Slot == -1) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (!ResolveItemName(itemres, act, Slot)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	float_t angle = AngleFromPoints(Sender->Pos, parameters->pointParameter);
+	unsigned int dist = GetItemDistance(itemres, header, angle);
+	if (PersonalDistance(parameters->pointParameter, Sender) > dist) {
+		MoveNearerTo(Sender, parameters->pointParameter, dist, MNT::None);
+		return;
+	}
+
+	// only one use per round; skip for our internal attack projectile
+	if (!(flags & UI_NOAURA) && act->AuraPolluted()) {
+		return;
+	}
+
+	Point targetPos = parameters->pointParameter;
+
+	Sender->ReleaseCurrentAction();
+	act->UseItemPoint(Slot, header, targetPos, flags);
+}
 
 //addfeat will be able to remove feats too
 //(the second int parameter is a value to add to the feat)
@@ -4169,6 +5780,15 @@ void GameScript::AddSuperKit(Scriptable* Sender, Holder<Action> parameters)
 	scr->ApplyKit(false);
 }
 
+// gemrb extension
+void GameScript::SetSelection(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	GameControl* gc = core->GetGameControl();
+	if (!gc) {
+		return;
+	}
+	gc->SelectActor(parameters->int0Parameter, parameters->int1Parameter);
+}
 
 //this action is weird in the original game, because it overwrites ALL
 //IDS stats.
@@ -4331,7 +5951,63 @@ void GameScript::ProtectObject(Scriptable* Sender, Holder<Action> parameters)
 	Sender->ReleaseCurrentAction();
 }
 
+//keeps following the object in formation
+void GameScript::FollowObjectFormation(Scriptable* Sender, Holder<Action> parameters)
+{
+	const GameControl* gc = core->GetGameControl();
+	if (!gc) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Actor* scr = Scriptable::As<Actor>(Sender);
+	if (!scr) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	const Scriptable* tar = GetStoredActorFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	scr->objects.LastFollowed = actor->GetGlobalID();
+	ieDword formation = parameters->int0Parameter;
+	ieDword pos = parameters->int1Parameter;
+	scr->FollowOffset = gc->GetFormationOffset(formation, pos);
+	if (!scr->InMove() || scr->Destination != tar->Pos) {
+		scr->WalkTo(tar->Pos, 0, 1);
+	}
+	Sender->ReleaseCurrentAction();
+}
+
+//walks to a specific offset of target (quite like movetoobject)
+void GameScript::Formation(Scriptable* Sender, Holder<Action> parameters)
+{
+	const GameControl* gc = core->GetGameControl();
+	if (!gc) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Actor* scr = Scriptable::As<Actor>(Sender);
+	if (!scr) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	const Scriptable* tar = GetStoredActorFromObject(Sender, parameters);
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	ieDword formation = parameters->int0Parameter;
+	ieDword pos = parameters->int1Parameter;
+	Point FollowOffset = gc->GetFormationOffset(formation, pos) + tar->Pos;
+	if (!scr->InMove() || scr->Destination != FollowOffset) {
+		scr->WalkTo(FollowOffset, 0, 1);
+	}
+}
 
 void GameScript::TransformItem(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -4392,7 +6068,15 @@ void GameScript::GeneratePartyMember(Scriptable* /*Sender*/, Holder<Action> para
 	actor->SetBaseBit(IE_STATE_ID, STATE_DEAD, true);
 }
 
+void GameScript::EnableFogDither(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	GameControl::DebugFlags |= DEBUG_SHOW_FOG_ALL;
+}
 
+void GameScript::DisableFogDither(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	GameControl::DebugFlags &= ~DEBUG_SHOW_FOG_ALL;
+}
 
 void GameScript::EnableSpriteDither(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
 {
@@ -4404,6 +6088,26 @@ void GameScript::DisableSpriteDither(Scriptable* /*Sender*/, Holder<Action> /*pa
 	core->DitherSprites = false;
 }
 
+void GameScript::FloatRebus(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return;
+	}
+	//the PST crew apparently loved hardcoding stuff
+	static ResRef RebusResRef { "DABUS1" };
+	RebusResRef[5] = (char) core->Roll(1, 5, '0');
+	auto vvc = core->gamedata->GetScriptedAnimation(RebusResRef, false);
+	if (vvc) {
+		//setting the height
+		vvc->ZOffset = actor->circleSize * 20;
+		vvc->PlayOnce();
+		//maybe this needs setting up some time
+		vvc->SetDefaultDuration(20);
+		actor->AddVVCell(std::move(vvc));
+	}
+}
 
 
 static std::unique_ptr<Effect> GetEffect(ieDword opcode)
@@ -4422,22 +6126,228 @@ static std::unique_ptr<Effect> GetEffect(ieDword opcode)
 //in any case, this action just creates an opcode (0xeb) and plays sound
 static EffectRef fx_iwd_casting_glow_ref = { "CastingGlow2", -1 };
 
+void GameScript::SpellCastEffect(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* src = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(src);
+	if (!actor) {
+		return;
+	}
+
+	ieDword sparkle = parameters->int0Parameter;
+
+	int opcode = EffectQueue::ResolveEffect(fx_iwd_casting_glow_ref);
+	auto fx = GetEffect(opcode);
+	if (!fx) {
+		//invalid effect name didn't resolve to opcode
+		return;
+	}
+
+	SFXChannel channel = SFXChannel::Dialog;
+	if (actor->InParty > 0) {
+		channel = SFXChannel(ieByte(SFXChannel::Char0) + actor->InParty - 1);
+	} else if (actor->GetStat(IE_EA) >= EA_EVILCUTOFF) {
+		channel = SFXChannel::Monster;
+	}
+
+	// voice
+	core->GetAudioPlayback().Play(parameters->string0Parameter, AudioPreset::SpatialVoice, channel, Sender->Pos);
+	// string1Parameter has the starting sound, played at the same time, but on SFXChannel::Casting
+	// NOTE: only a few uses have also an ending sound that plays when the effect ends (also stopping Sound1)
+	// but we don't even read all three string parameters, as Action stores just two
+	// seems like a waste of memory to impose it on everyone, just for these few users
+	// (ok, many actions take three, but one is the variable context, so gets merged; here we actually end up with 1 and 3)
+
+	const Actor* caster = Scriptable::As<Actor>(Sender);
+	int adjustedDuration = 0;
+	if (caster) {
+		adjustedDuration = parameters->int1Parameter - caster->GetStat(IE_MENTALSPEED);
+		if (adjustedDuration < 0) adjustedDuration = 0;
+	}
+	adjustedDuration *= 10; // it's really not core->Time.defaultTicksPerSec
+
+	// tell the effect to not use the main casting glow
+	fx->Parameter4 = 1;
+	fx->ProbabilityRangeMax = 100;
+	fx->ProbabilityRangeMin = 0;
+	fx->Parameter2 = sparkle; //animation type
+	fx->TimingMode = FX_DURATION_INSTANT_LIMITED_TICKS;
+	fx->Duration = adjustedDuration;
+	fx->Target = FX_TARGET_PRESET;
+	fx->Resource = parameters->string1Parameter;
+	//int2param isn't actually used in the original engine
+
+	core->ApplyEffect(std::move(fx), actor, src);
+
+	// SpellCastEffect tries to keep the action alive until the effect is over
+	Sender->SetWait(adjustedDuration);
+}
 
 //this action plays a vvc animation over target
 //we simply apply the appropriate opcode on the target (see iwdopcodes)
 //the list of vvcs is in iwdshtab.2da (sheffect.ids)
 static EffectRef fx_iwd_visual_spell_hit_ref = { "IWDVisualSpellHit", -1 };
 
+void GameScript::SpellHitEffectSprite(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* src = GetScriptableFromObject(Sender, parameters);
+	if (!src) {
+		return;
+	}
+	Scriptable* tar = GetScriptableFromObject2(Sender, parameters);
+	Actor* target = Scriptable::As<Actor>(tar);
+	if (!target) {
+		return;
+	}
+	int opcode = EffectQueue::ResolveEffect(fx_iwd_visual_spell_hit_ref);
+	auto fx = GetEffect(opcode);
+	if (!fx) {
+		//invalid effect name didn't resolve to opcode
+		return;
+	}
+
+	// int1Parameter was supposed to be height ... but was unused
+	// these projectiles hardcoded a -100 y offset:
+	// 69 RIGHTEOUS_WRATH_OF_THE_FAITHFUL_GROUND
+	// 74 BLADE_BARRIER_BACK
+	// 76 CIRCLE_OF_BONES_BACK
+	// 98 UNDEAD_WARD
+	// 104 MONSTER_SUMMONING_CIRCLE
+	// 105 ANIMAL_SUMMONING_CIRCLE
+	// 106 EARTH_SUMMONING_CIRCLE
+	// 107 FIRE_SUMMONING_CIRCLE
+	// 108 WATER_SUMMONING_CIRCLE
+	std::array<int, 9> exceptions = { 69, 74, 76, 98, 104, 105, 106, 107, 108 };
+	fx->Pos = tar->Pos;
+	fx->Pos.y += int(ProHeights::Normal); // negate future ZPos
+	for (const auto& pro : exceptions) {
+		if (parameters->int0Parameter == pro) {
+			fx->Pos.y -= 100;
+			break;
+		}
+	}
+
+	//vvc type
+	fx->Parameter2 = parameters->int0Parameter + 0x1001;
+	fx->Parameter4 = 1; // mark for special treatment
+	fx->ProbabilityRangeMax = 100;
+	fx->ProbabilityRangeMin = 0;
+	fx->TimingMode = FX_DURATION_INSTANT_PERMANENT_AFTER_BONUSES;
+	fx->Target = FX_TARGET_PRESET;
+	core->ApplyEffect(std::move(fx), target, src);
+
+	// see note in SpellHitEffectPoint, helps with #2109 efreeti all spawning at the same time
+	Sender->SetWait(3);
+}
+
+void GameScript::SpellHitEffectPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* src = GetScriptableFromObject(Sender, parameters);
+	if (!src) {
+		return;
+	}
+
+	int opcode = EffectQueue::ResolveEffect(fx_iwd_visual_spell_hit_ref);
+	auto fx = GetEffect(opcode);
+	if (!fx) {
+		//invalid effect name didn't resolve to opcode
+		return;
+	}
+
+	//vvc type
+	fx->Parameter2 = parameters->int0Parameter;
+	//height (not sure if this is in the opcode, but seems acceptable)
+	fx->Parameter1 = parameters->int1Parameter;
+	fx->Parameter4 = 1; // mark for special treatment
+	fx->ProbabilityRangeMax = 100;
+	fx->ProbabilityRangeMin = 0;
+	fx->TimingMode = FX_DURATION_INSTANT_PERMANENT_AFTER_BONUSES;
+	// iwd2 with [-1.-1] again
+	if (parameters->pointParameter.x == -1) {
+		fx->Pos = src->Pos;
+	} else {
+		fx->Pos = parameters->pointParameter;
+	}
+	fx->Pos.y += int(ProHeights::Normal); // negate future ZPos
+	fx->Target = FX_TARGET_PRESET;
+	core->ApplyEffect(std::move(fx), nullptr, src);
+
+	// it should probably wait until projectile payload, but a single tick works well for the use in 41cnatew
+	Sender->SetWait(1);
+}
 
 
+void GameScript::ClickLButtonObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Sender->ReleaseCurrentAction(); // this is blocking for some reason?
+		return;
+	}
+	Event e = EventMgr::CreateMouseBtnEvent(tar->Pos, GEM_MB_ACTION, true);
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
+void GameScript::ClickLButtonPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	Event e = EventMgr::CreateMouseBtnEvent(parameters->pointParameter, GEM_MB_ACTION, true);
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
+void GameScript::ClickRButtonObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Sender->ReleaseCurrentAction(); // this is blocking for some reason?
+		return;
+	}
+	Event e = EventMgr::CreateMouseBtnEvent(tar->Pos, GEM_MB_MENU, true);
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
+void GameScript::ClickRButtonPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	Event e = EventMgr::CreateMouseBtnEvent(parameters->pointParameter, GEM_MB_MENU, true);
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
+void GameScript::DoubleClickLButtonObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Sender->ReleaseCurrentAction(); // this is blocking for some reason?
+		return;
+	}
+	Event e = EventMgr::CreateMouseBtnEvent(tar->Pos, GEM_MB_ACTION, true);
+	e.mouse.repeats = 2;
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
+void GameScript::DoubleClickLButtonPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	Event e = EventMgr::CreateMouseBtnEvent(parameters->pointParameter, GEM_MB_ACTION, true);
+	e.mouse.repeats = 2;
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
+void GameScript::DoubleClickRButtonObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		Sender->ReleaseCurrentAction(); // this is blocking for some reason?
+		return;
+	}
+	Event e = EventMgr::CreateMouseBtnEvent(tar->Pos, GEM_MB_MENU, true);
+	e.mouse.repeats = 2;
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
-
+void GameScript::DoubleClickRButtonPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	Event e = EventMgr::CreateMouseBtnEvent(parameters->pointParameter, GEM_MB_MENU, true);
+	e.mouse.repeats = 2;
+	ClickCore(Sender, e.mouse, parameters->int0Parameter);
+}
 
 
 
@@ -4568,9 +6478,60 @@ void GameScript::OverrideAreaDifficulty(Scriptable* /*Sender*/, Holder<Action> p
 // IESDP says: this action activates or deactivates all creature scripts of the given target depending on the second parameter.
 // ... but they're already disabled; is this used more to enable them despite cutscene logic?
 
+// 412 ZoomLock(I:Lock*Boolean)
+// 	This action can be used to set zoom to 100%. When set to TRUE zoom factor is locked at 100% and can not be changed by user input. Setting it to FALSE restores the original zoom factor.
+void GameScript::ZoomLock(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	GameControl* gc = core->GetGameControl();
+	assert(gc);
+	gc->SetScalePercent(100, true);
+	core->GetDictionary().Set("Zoom Lock", parameters->int0Parameter);
+}
 
+// 463 SetZoomViewport(P:Point*)
+// 	Changes the current zoom level to match the viewport size specified by the point parameter. The action has no effect if Zoom Lock has been enabled in the game options.
+void GameScript::SetZoomViewport(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	if (core->GetDictionary().Get("Zoom Lock", 0) == 1) return;
 
+	GameControl* gc = core->GetGameControl();
+	assert(gc);
+	const WindowManager* wm = core->GetWindowManager();
+	int gcWidth = wm->GetGameWindow()->Frame().w;
+	int newWidth = parameters->pointParameter.x;
+	int bestScale = -1;
+	int minDiff = gcWidth * 150 / 100 - newWidth;
+	for (int i = 0; i < 27; i++) {
+		int scale = 20 + i * 5; // mimicking GameControl::GetScalePercent()
+		if (gcWidth * scale / 100 - newWidth < minDiff) {
+			minDiff = gcWidth * scale / 100 - newWidth;
+			bestScale = scale;
+		}
+	}
+	if (bestScale != -1) {
+		gc->SetScalePercent(bestScale, true);
+	}
+}
 
+// 464 StoreZoomLevel()
+// 	Stores the current zoom level internally. It can be restored with RestoreZoomLevel(). The stored zoom level is not saved.
+void GameScript::StoreZoomLevel(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	const GameControl* gc = core->GetGameControl();
+	assert(gc);
+	core->GetDictionary().Set("Zoom Save", gc->GetScalePercent());
+}
+
+// 465 RestoreZoomLevel()
+// 	Restores the zoom level stored by a previous call of StoreZoomLevel(). The action has no effect if Zoom Lock has been enabled in the game options.
+void GameScript::RestoreZoomLevel(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	if (core->GetDictionary().Get("Zoom Lock", 0) == 1) return;
+
+	GameControl* gc = core->GetGameControl();
+	assert(gc);
+	gc->SetScalePercent(core->GetDictionary().Get("Zoom Save", gc->GetScalePercent()));
+}
 
 // TODO: ee, voice channels actions
 // 470 WaitForVoiceChannel()

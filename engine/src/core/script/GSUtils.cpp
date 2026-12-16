@@ -21,6 +21,22 @@
 #include "../Tables.h"
 #include "../TileMap.h"
 #include "../ie_stats.h"
+#include "../defsounds.h"
+#include "../strrefs.h"
+#include "../CharAnimations.h"
+#include "../DialogHandler.h"
+#include "../DisplayMessage.h"
+#include "../GlobalTimer.h"
+#include "../Item.h"
+#include "../RNG.h"
+#include "../ScriptedAnimation.h"
+#include "../Spell.h"
+#include "../StringMgr.h"
+#include "../TableMgr.h"
+#include "../VEFObject.h"
+#include "../WorldMap.h"
+#include "../GameControl.h"
+#include "../Highlightable.h"
 
 #include <cstdio>
 
@@ -167,6 +183,36 @@ bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot)
 
 
 
+void ClickCore(Scriptable* Sender, const MouseEvent& me, int speed)
+{
+	Point mp = me.Pos();
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Size size = map->TMap->GetMapSize();
+	Region r(Point(), size);
+	if (!r.PointInside(mp)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	GlobalTimer& timer = core->timer;
+	timer.SetMoveViewPort(mp, speed, true);
+	timer.DoStep(0);
+	if (timer.ViewportIsMoving()) {
+		Sender->AddActionInFront(Sender->GetCurrentAction());
+		Sender->SetWait(1);
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	GameControl* gc = core->GetGameControl();
+	gc->MouseDown(me, 0);
+	gc->MouseUp(me, 0);
+
+	Sender->ReleaseCurrentAction();
+}
 
 void PlaySequenceCore(Scriptable* Sender, const Holder<Action>parameters, Animation::index_t value)
 {
@@ -392,11 +438,233 @@ static bool InspectEdges(Point& walkableStartPoint, const Region& vp, int curren
 	return isPassable;
 }
 
+// this complicated search has been reverse-engineered from the original
+static Point FindOffScreenPoint(const Scriptable* Sender, int flags, int phase)
+{
+	Region vp0 = core->GetGameControl()->Viewport();
+	// go for 640x480, so large viewports are less likely to interfere with scripting
+	Region vp(vp0.x + (vp0.w - 640) / 2, vp0.y + (vp0.h - 480) / 2, 640, 480);
+	Point vpCenter = vp.Center();
+	int maxRandExclusive = std::max(vp.w, vp.h);
+	int firstRandStep = RAND(0, maxRandExclusive);
+	int currentStep = RAND(0, 3);
+	int slowlyIncrements = 0;
 
+	const Map* map = Sender->GetCurrentArea();
+	Point walkableStartPoint;
+	Point walkableGoal;
+	if (flags & CC_OBJECT) {
+		// the point of the target creature for CreateCreatureObjectOffscreen
+		walkableGoal = Sender->Pos;
+	} else {
+		// center of the viewport for CreateCreatureOffscreen
+		walkableGoal = vpCenter;
+	}
 
+	do {
+		int finalRandStep = (firstRandStep + slowlyIncrements) % maxRandExclusive;
 
+		for (int switchAttemptCounter = 0; switchAttemptCounter < 4; ++switchAttemptCounter) {
+			bool isPassable = InspectEdges(walkableStartPoint, vp, currentStep, phase ? slowlyIncrements : finalRandStep);
 
+			++currentStep;
+			currentStep %= 4;
 
+			if (isPassable) {
+				// Check if the search map allows a creature to be at walkableStartPoint (note: ignoring creatureSize)
+				isPassable = bool(map->GetBlocked(walkableStartPoint) & PathMapFlags::PASSABLE);
+			}
+			if (!isPassable) continue;
+
+			if (flags & CC_OBJECT) {
+				// Check if walkableStartPoint can traverse to walkableGoal
+				// finding a full path via Map::FindPath is too expensive, just consider the searchmap
+				bool isWalkable = map->IsWalkableTo(walkableStartPoint, walkableGoal, true, nullptr);
+				if (isWalkable) return walkableStartPoint;
+			} else {
+				// walkableStartPoint is the final point
+				return walkableStartPoint;
+			}
+		}
+
+		slowlyIncrements += 10;
+	} while (slowlyIncrements < maxRandExclusive);
+
+	if (phase) {
+		// fallback in case nothing was found even in the second try
+		return vpCenter;
+	} else {
+		return Point();
+	}
+}
+
+void CreateCreatureCore(Scriptable* Sender, Holder<Action> parameters, int flags)
+{
+	Scriptable* tmp = GetScriptableFromObject(Sender, parameters);
+	//if there is nothing to copy, don't spawn anything
+	if (flags & CC_COPY && (!tmp || tmp->Type != ST_ACTOR)) {
+		return;
+	}
+
+	Actor* ab;
+	if (flags & CC_STRING1) {
+		ab = core->gamedata->GetCreature(parameters->resref1Parameter);
+	} else {
+		ab = core->gamedata->GetCreature(parameters->resref0Parameter);
+	}
+
+	if (!ab) {
+		Log(LogLevel::Error, "GameScript", "Failed to create creature! (missing creature file {}?)",
+		    parameters->string0Parameter);
+		// maybe this should abort()?
+		return;
+	}
+
+	//iwd2 allows an optional scriptname to be set
+	//but bg2 doesn't have this feature
+	//this way it works for both games
+	if ((flags & CC_SCRIPTNAME) && !parameters->variable1Parameter.IsEmpty()) {
+		ab->SetScriptName(parameters->variable1Parameter);
+	}
+
+	Point pnt;
+	const Scriptable* referer = Sender;
+
+	switch (flags & CC_MASK) {
+		//creates creature just off the screen
+		case CC_OFFSCREEN:
+			// handle also the combo with CC_OBJECT, so we don't have fallthrough problems
+			if (flags & CC_OBJECT && tmp) referer = tmp;
+			pnt = FindOffScreenPoint(referer, flags, 0);
+			if (pnt.IsZero()) {
+				pnt = FindOffScreenPoint(referer, flags, 1);
+			}
+			break;
+		case CC_OBJECT: //use object + offset
+			if (tmp) Sender = tmp;
+			//fall through
+		case CC_OFFSET: //use sender + offset
+			pnt = parameters->pointParameter + Sender->Pos;
+			break;
+		default: //absolute point, but -1,-1 means AtFeet
+			pnt = parameters->pointParameter;
+			if (!pnt.IsInvalid()) break;
+
+			if (Sender->Type == ST_PROXIMITY || Sender->Type == ST_TRIGGER) {
+				pnt = static_cast<InfoPoint*>(Sender)->TrapLaunch;
+			} else {
+				pnt = Sender->Pos;
+			}
+			break;
+	}
+
+	Map* map = Sender->GetCurrentArea();
+	map->AddActor(ab, true);
+	ab->SetPosition(pnt, flags & CC_CHECK_IMPASSABLE);
+	ab->SetOrientation(ClampToOrientation(parameters->int0Parameter), false);
+
+	// also set it as Sender's LastMarkedObject (fixes worg rider dismount killing players)
+	if (Sender->Type == ST_ACTOR) {
+		Actor* actor = static_cast<Actor*>(Sender);
+		actor->objects.LastMarked = ab->GetGlobalID();
+	}
+
+	//if string1 is animation, then we can't use it for a DV too
+	if (flags & CC_PLAY_ANIM) {
+		CreateVisualEffectCore(ab, ab->Pos, parameters->resref1Parameter, 1);
+	} else if (!parameters->variable1Parameter.IsEmpty()) {
+		//setting the deathvariable if it exists (iwd2)
+		ab->SetScriptName(parameters->variable1Parameter);
+	}
+
+	if (flags & CC_COPY) {
+		PolymorphCopyCore((const Actor*) tmp, ab);
+	}
+}
+
+static std::unique_ptr<ScriptedAnimation> GetVVCEffect(const ResRef& effect, int iterations)
+{
+	if (effect.IsEmpty()) {
+		return nullptr;
+	}
+
+	auto vvc = core->gamedata->GetScriptedAnimation(effect, false);
+	if (!vvc) {
+		Log(LogLevel::Error, "GameScript", "Failed to create effect.");
+		return nullptr;
+	}
+	if (iterations > 1) {
+		vvc->SetDefaultDuration(vvc->GetSequenceDuration(core->Time.defaultTicksPerSec * iterations));
+	} else {
+		vvc->PlayOnce();
+	}
+	return vvc;
+}
+
+void CreateVisualEffectCore(Actor* target, const ResRef& effect, int iterations)
+{
+	auto vvc = GetVVCEffect(effect, iterations);
+	if (vvc) {
+		target->AddVVCell(std::move(vvc));
+	}
+}
+
+void CreateVisualEffectCore(const Scriptable* Sender, const Point& position, const ResRef& effect, int iterations)
+{
+	Map* area = Sender->GetCurrentArea();
+	if (!area) {
+		Log(LogLevel::Warning, "GSUtils", "Skipping visual effect positioning due to missing area!");
+		return;
+	}
+
+	if (core->gamedata->Exists(effect, IE_VEF_CLASS_ID, true)) {
+		auto vef = core->gamedata->GetVEFObject(effect, false);
+		vef->Pos = position;
+		area->AddVVCell(std::move(vef));
+	} else {
+		auto vvc = GetVVCEffect(effect, iterations);
+		if (vvc) {
+			vvc->SetPos(position);
+			area->AddVVCell(std::move(vvc));
+		}
+	}
+}
+
+//this destroys the current actor and replaces it with another
+void ChangeAnimationCore(Actor* src, const ResRef& replacement, bool effect)
+{
+	Actor* tar = core->gamedata->GetCreature(replacement);
+	if (!tar) {
+		return;
+	}
+
+	// bg1 copied just the position, hp and non-equipping effects
+	// iwds added more fields, but we copy them over in bg1 too
+	// those are: removal time, destination, orientation, appearance schedule
+	// and two movement restriction fields (one skipped in AREImporter)
+	Map* map = src->GetCurrentArea();
+	Point pos = src->Pos;
+	// make sure to copy the HP, to avoid things like magically-healing trolls
+	tar->BaseStats[IE_HITPOINTS] = src->BaseStats[IE_HITPOINTS];
+	tar->Destination = src->Destination;
+	tar->SetOrientation(src->GetOrientation(), false);
+	tar->Timers.removalTime = src->Timers.removalTime;
+	tar->appearance = src->appearance;
+	tar->maxWalkDistance = src->maxWalkDistance;
+	// equipping effects don't expire on their own here, so do it manually
+	tar->fxqueue = src->fxqueue;
+	tar->fxqueue.RemoveEquippingEffects(0xffffffff);
+
+	src->DestroySelf();
+
+	// can't SetPosition while the old actor is taking the spot
+	map->AddActor(tar, true);
+	tar->SetPosition(pos, true, Size(8 * effect, 8 * effect));
+
+	if (effect) {
+		CreateVisualEffectCore(tar, tar->Pos, "spsmpuff", 1);
+	}
+}
 
 // check for searchmap travel regions, which should be identical to accessible map borders in practice
 static bool NearEdge(const Scriptable* escapee)
@@ -404,6 +672,42 @@ static bool NearEdge(const Scriptable* escapee)
 	return bool(escapee->GetCurrentArea()->GetBlockedTile(escapee->SMPos) & PathMapFlags::TRAVEL);
 }
 
+void EscapeAreaCore(Scriptable* Sender, const Point& p, const ResRef& area, const Point& enter, EscapeArea flags, int wait)
+{
+	if (Sender->CurrentActionTicks < 100) {
+		if (!p.IsInvalid() && PersonalDistance(p, Sender) > MAX_OPERATING_DISTANCE) {
+			//MoveNearerTo will return 0, if the actor is in move
+			//it will return 1 (the fourth parameter) if the target is unreachable
+			if (!MoveNearerTo(Sender, p, MAX_OPERATING_DISTANCE, MNT::NoRelease) && !NearEdge(Sender)) {
+				if (!Sender->InMove()) Log(LogLevel::Warning, "GSUtils", "At least it said so...");
+				// ensure the action doesn't get interrupted
+				// fixes Nalia starting a second dialog in the Coronet, if she gets a chance #253
+				Sender->CurrentActionInterruptible = false;
+				return;
+			}
+		}
+	}
+
+	std::string Tmp;
+	if (flags == EscapeArea::Destroy || flags == EscapeArea::DestroyNoSee) {
+		//this must be put into a non-const variable
+		Tmp = "DestroySelf()";
+	} else {
+		// last parameter is 'face', which should be passed from relevant action parameter..
+		Tmp = std::format("MoveBetweenAreas(\"{}\",[{}.{}],{})", area, enter.x, enter.y, 0);
+	}
+	Log(LogLevel::Message, "GSUtils", "Executing {} in EscapeAreaCore", Tmp);
+	//drop this action, but add another (destroyself or movebetweenareas)
+	//between the arrival and the final escape, there should be a wait time
+	//that wait time could be handled here
+	if (wait) {
+		Log(LogLevel::Warning, "GSUtils", "But wait a bit... ({})", wait);
+		Sender->SetWait(wait);
+	}
+	Sender->ReleaseCurrentAction();
+	auto action = GenerateAction(std::move(Tmp));
+	Sender->AddActionInFront(std::move(action));
+}
 
 static void GetTalkPositionFromScriptable(Scriptable* scr, Point& position)
 {
@@ -473,6 +777,22 @@ void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool dest
 
 static EffectRef fx_movetoarea_ref = { "MoveToArea", -1 };
 
+bool CreateMovementEffect(Actor* actor, const ResRef& area, const Point& position, int face)
+{
+	if (actor->AreaName == area) return false; // no need of this for intra area movement
+
+	if (core->HasFeature(GFFlags::RULES_3ED) && core->config.SaveAsOriginal && !actor->InParty) {
+		// iwd2 disabled following through areas, so fake success
+		return true;
+	}
+
+	auto fx = EffectQueue::CreateEffect(fx_movetoarea_ref, 0, face, FX_DURATION_INSTANT_PERMANENT);
+	if (!fx) return false;
+	fx->SetPosition(position);
+	fx->Resource = area;
+	core->ApplyEffect(std::move(fx), actor, actor);
+	return true;
+}
 
 
 //repeat movement, until goal isn't reached
@@ -539,9 +859,204 @@ void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword fla
 	}
 }
 
+bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ieWord expiry)
+{
+	item->ItemResRef = resref;
+	if (!core->ResolveRandomItem(item))
+		return false;
+	if (a == -1) {
+		//use the default charge counts of the item
+		const Item* origitem = core->gamedata->GetItem(item->ItemResRef);
+		if (origitem) {
+			for (int i = 0; i < 3; i++) {
+				const ITMExtHeader* e = origitem->GetExtHeader(i);
+				item->Usages[i] = e ? e->Charges : 0;
+			}
+			core->gamedata->FreeItem(origitem, item->ItemResRef, false);
+		}
+	} else {
+		item->Usages[0] = (ieWord) a;
+		item->Usages[1] = (ieWord) b;
+		item->Usages[2] = (ieWord) c;
+	}
+	item->Flags = 0;
+	item->Expired = expiry;
+	core->SanitizeItem(item);
+	return true;
+}
 
+//It is possible to attack CONTAINERS/DOORS as well!!!
+void AttackCore(Scriptable* Sender, Scriptable* target, int flags)
+{
+	Actor* attacker = Scriptable::As<Actor>(Sender);
+	assert(attacker);
+	assert(target);
 
+	// if held or disabled, etc, then cannot start or continue attacking
+	if (attacker->Immobile()) {
+		attacker->Timers.roundStart = 0;
+		Sender->ReleaseCurrentAction();
+		return;
+	}
 
+	// mislead and projected images can't attack
+	int puppet = attacker->GetStat(IE_PUPPETMASTERTYPE);
+	if (puppet && puppet < 3) {
+		Log(LogLevel::Debug, "AttackCore", "Tried attacking with an illusionary copy: {}!", fmt::WideToChar { attacker->GetName() });
+		return;
+	}
+
+	const Actor* tar = Scriptable::As<Actor>(target);
+	if (attacker == tar) {
+		Sender->ReleaseCurrentAction();
+		Log(LogLevel::Warning, "AttackCore", "Tried attacking itself: {}!", fmt::WideToChar { tar->GetName() });
+		return;
+	}
+
+	if (tar) {
+		// release if target is invisible to sender (because of death or invisbility spell)
+		// the original didn't check for dead directly, but it did check area match (we move instead, below)
+		// only for Attack, AttackNoSound, AttackOneRound, maybe not AttackReevaluate
+		if (tar->IsInvisibleTo(Sender) ||
+		    (tar->GetSafeStat(IE_STATE_ID) & STATE_DEAD) ||
+		    (tar->GetInternalFlag() & (IF_ACTIVE | IF_VISIBLE)) != (IF_ACTIVE | IF_VISIBLE) ||
+		    tar->GetStat(IE_AVATARREMOVAL)) {
+			attacker->StopAttack();
+			Sender->ReleaseCurrentAction();
+			attacker->AddTrigger(TriggerEntry(trigger_targetunreachable, tar->GetGlobalID()));
+			Log(LogLevel::Warning, "AttackCore", "Tried attacking invisible/dead actor: {}!", fmt::WideToChar { tar->GetName() });
+			return;
+		}
+	}
+
+	bool leftOrRight = false;
+	const ITMExtHeader* header = attacker->GetWeapon(leftOrRight);
+	//will return false on any errors (eg, unusable weapon)
+	if (!header) {
+		attacker->StopAttack();
+		attacker->inventory.EquipBestWeapon(EQUIP_MELEE);
+		Sender->ReleaseCurrentAction();
+		assert(tar);
+		attacker->AddTrigger(TriggerEntry(trigger_unusable, tar->GetGlobalID()));
+		Log(LogLevel::Warning, "AttackCore", "Weapon unusable: {}!", fmt::WideToChar { attacker->GetName() });
+		return;
+	}
+
+	unsigned int weaponRange = attacker->GetWeaponRange(leftOrRight);
+	if (target->Type == ST_DOOR || target->Type == ST_CONTAINER) {
+		weaponRange += 10;
+	}
+
+	if (!(flags & AC_NO_SOUND) && !Sender->CurrentActionTicks && !core->GetGameControl()->InDialog()) {
+		// if the target changed scream and display attack message
+		if (target->GetGlobalID() != Sender->objects.LastTargetPersistent) {
+			displaymsg->DisplayConstantStringAction(HCStrings::ActionAttack, GUIColors::WHITE, Sender, target);
+			// pick from all 5 possible verbal constants
+			attacker->PlayWarCry(5);
+		}
+	}
+
+	float_t angle = AngleFromPoints(attacker->Pos, target->Pos);
+	if (attacker->GetCurrentArea() != target->GetCurrentArea() ||
+	    !WithinPersonalRange(attacker, target, weaponRange) ||
+	    !attacker->GetCurrentArea()->IsVisibleLOS(attacker->Pos, target->Pos) ||
+	    !CanSee(attacker, target, true, 0)) {
+		MoveNearerTo(attacker, target, Feet2Pixels(weaponRange, angle));
+		return;
+	} else if (target->Type == ST_DOOR || target->Type == ST_CONTAINER) {
+		// Forcing a lock does not launch the trap...
+		Highlightable* lockMount = static_cast<Highlightable*>(target);
+		if (lockMount->IsLocked()) {
+			lockMount->TryBashLock(attacker);
+		}
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	//action performed
+	attacker->FaceTarget(target);
+
+	Sender->objects.LastTarget = target->GetGlobalID();
+	Sender->objects.LastTargetPersistent = Sender->objects.LastTarget;
+	attacker->PerformAttack(core->GetGame()->GameTime);
+}
+
+void MoveNearerTo(Scriptable* Sender, const Scriptable* target, int distance, MNT flags)
+{
+	Point p;
+
+	Actor* mover = Scriptable::As<Actor>(Sender);
+	if (!mover) {
+		Log(LogLevel::Error, "GameScript", "MoveNearerTo only works with actors");
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	const Map* myarea = Sender->GetCurrentArea();
+	const Map* hisarea = target->GetCurrentArea();
+	if (hisarea && hisarea != myarea) {
+		target = myarea->GetTileMap()->GetTravelTo(hisarea->GetScriptRef());
+
+		if (!target) {
+			Log(LogLevel::Warning, "GameScript", "MoveNearerTo failed to find an exit");
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+		mover->UseExit(target->GetGlobalID());
+	} else {
+		mover->UseExit(0);
+	}
+	// we deliberately don't try GetLikelyPosition here for now,
+	// maybe a future idea if we have a better implementation
+	// (the old code used it - by passing true not 0 below - when target was a movable)
+	GetPositionFromScriptable(target, p, false);
+
+	// account for PersonalDistance (which caller uses, but pathfinder doesn't)
+	if (!(flags & MNT::FinalDistance) && distance) {
+		distance += mover->CircleSize2Radius() * 3; // lower DistanceFactor
+		if (target->Type == ST_ACTOR) {
+			distance += static_cast<const Actor*>(target)->CircleSize2Radius() * 3;
+		}
+	}
+
+	MoveNearerTo(Sender, p, distance, flags);
+}
+
+//It is not always good to release the current action if target is unreachable
+//we should also raise the trigger TargetUnreachable (if this is an Attack, at least)
+//i hacked only this low level function, didn't need the higher ones so far
+MNT MoveNearerTo(Scriptable* Sender, const Point& p, int distance, MNT flags)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Log(LogLevel::Error, "GameScript", "MoveNearerTo only works with actors");
+		Sender->ReleaseCurrentAction();
+		return MNT::None;
+	}
+
+	// chasing is not unbreakable
+	// would prevent smart ai from dropping a target that's running away
+	//Sender->CurrentActionInterruptible = false;
+
+	if (!actor->InMove() || actor->Destination != p) {
+		ieDword flags2 = core->GetGameControl()->ShouldRun(actor) ? IF_RUNNING : 0;
+		flags2 |= IF_NORETICLE;
+		actor->WalkTo(p, flags2, distance);
+	}
+
+	if (!actor->InMove()) {
+		//didn't release
+		if (bool(flags & MNT::NoRelease)) {
+			return flags;
+		}
+		// we can't walk any nearer to destination, give up
+		LogDebugPathfinder("MoveNearerTo", "{}: ACTION ABANDON, not moving after WalkTo, releasing actionID={} "
+						   "(at {}, dest={}, dist={}, wanted={}, state={})",
+				   Sender->GetScriptName(), Sender->GetCurrentAction() ? int(Sender->GetCurrentAction()->actionID) : -1,
+				   actor->Pos, p, Distance(p, actor), distance, int(actor->GetMovementState()));
+		Sender->ReleaseCurrentAction();
+	}
+	return MNT::None;
+}
 
 // checks the odd HasAdditionalRect / ADDITIONAL_RECT matching
 // also returns true if the trigger is supposed to succeed
@@ -807,7 +1322,57 @@ Point GetEntryPoint(const ResRef& areaname, const ResRef& entryname)
 	return p;
 }
 
+/* returns a spell's casting distance, it depends on the caster (level), and targeting mode too
+ the used header is calculated from the caster level */
+unsigned int GetSpellDistance(const ResRef& spellRes, Scriptable* Sender, const Point& target)
+{
+	unsigned int dist;
 
+	const Spell* spl = core->gamedata->GetSpell(spellRes);
+	if (!spl) {
+		Log(LogLevel::Error, "GameScript", "Spell couldn't be found: {}.", spellRes);
+		return 0;
+	}
+	dist = spl->GetCastingDistance(Sender);
+	core->gamedata->FreeSpell(spl, spellRes, false);
+
+	// make possible special return values (like 0x7fffffff means the spell doesn't need distance)
+	// this is used with special targeting mode (3)
+	if (dist > 0xff000000) {
+		return 0x7fffffff;
+	}
+
+	if (!target.IsZero()) {
+		Point pos = Sender->Pos;
+		if (Sender->Type == ST_DOOR) pos = Scriptable::As<const Highlightable>(Sender)->TrapLaunch;
+		float_t angle = AngleFromPoints(pos, target);
+		return Feet2Pixels(dist, angle);
+	}
+
+	// none of the callers not passing a target care about this
+	return 0;
+}
+
+/* returns an item's casting distance, it depends on the used header, and targeting mode too
+ the used header is explicitly given */
+unsigned int GetItemDistance(const ResRef& itemres, int header, float_t angle)
+{
+	const Item* itm = core->gamedata->GetItem(itemres);
+	if (!itm) {
+		Log(LogLevel::Error, "GameScript", "Item couldn't be found: {}.", itemres);
+		return 0;
+	}
+	unsigned int dist = itm->GetCastingDistance(header);
+	core->gamedata->FreeItem(itm, itemres, false);
+
+	// make possible special return values (like 0x7fffffff means the item doesn't need distance)
+	// this is used with special targeting mode (3)
+	if (dist > 0xff000000) {
+		return 0x7fffffff;
+	}
+
+	return Feet2Pixels(dist, angle);
+}
 
 //read the wish 2da
 void SetupWishCore(Scriptable* Sender, TableMgr::index_t column, int picks)

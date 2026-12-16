@@ -2,22 +2,28 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Port of GemRB core/GameScript/Objects.cpp: the object selectors (Myself, Player1,
-// LastAttackerOf, NearestEnemyOf...).
+// Port of GemRB core/GameScript/Objects.cpp, made by tools/port_script_unit.py; the
+// definitions that need classes not ported yet are in deferred/Objects.cpp.txt.
+#include "GSUtils.h"
 
-#include "GameScript.h"
-#include "Matching.h"
-#include "ScriptEngine.h"
 #include "ScriptUnported.h"
-#include "Targets.h"
 
 #include "../Actor.h"
-#include "../DialogHandler.h"
+#include "../Container.h"
+#include "../Door.h"
+#include "../InfoPoint.h"
 #include "../Game.h"
-#include "../GameControl.h"
+#include "../GameData.h"
+#include "../Geometry.h"
 #include "../Interface.h"
 #include "../Map.h"
+#include "../SClassID.h"
+#include "../Tables.h"
+#include "../TileMap.h"
 #include "../ie_stats.h"
+#include "../DialogHandler.h"
+#include "../GameControl.h"
+
 
 namespace ie {
 
@@ -104,7 +110,7 @@ Targets* GameScript::Protagonist(const Scriptable* Sender, Targets* parameters, 
 {
 	parameters->Clear();
 	//this sucks but IWD2 is like that...
-	const bool charnameisgabber = core->features.charNameIsGabber;
+	static bool charnameisgabber = core->HasFeature(GFFlags::CHARNAMEISGABBER);
 	if (!charnameisgabber) {
 		parameters->AddTarget(core->GetGame()->GetPC(0, false), 0, ga_flags);
 		return parameters;
@@ -118,7 +124,7 @@ Targets* GameScript::Protagonist(const Scriptable* Sender, Targets* parameters, 
 		return parameters;
 	}
 
-	if (core->features.rules3ed) { // limit to iwd2 for now, unclear if iwd is the same
+	if (core->HasFeature(GFFlags::RULES_3ED)) { // limit to iwd2 for now, unclear if iwd is the same
 		// grab the selected pc with the lowest party ID; if needed fully emulate PartySlotN
 		const Game* game = core->GetGame();
 		int minPID = 100;
@@ -220,7 +226,7 @@ Targets* GameScript::LastSeenBy(const Scriptable* Sender, Targets* parameters, i
 		}
 	} else {
 		// try with regions for iwd2
-		const Scriptable* ip = parameters->GetTarget(0, ST_PROXIMITY); // an InfoPoint
+		const InfoPoint* ip = static_cast<InfoPoint*>(parameters->GetTarget(0, ST_PROXIMITY));
 		parameters->Clear();
 		if (ip) {
 			Actor* target = ip->GetCurrentArea()->GetActorByGlobalID(ip->objects.LastSeen);
@@ -1181,15 +1187,14 @@ Targets* GameScript::Familiar(const Scriptable* Sender, Targets* parameters, int
 // in EEs returns the pc matching game->FamiliarOwner (set in fx_familiar_marker) if the familiar list is non-empty
 Targets* GameScript::FamiliarSummoner(const Scriptable* Sender, Targets* parameters, int ga_flags)
 {
-	// the FamiliarMarker effect arrives with effects (stage 10)
-	ReportUnported("FamiliarSummoner");
+	static EffectRef fx_familiar_marker_ref = { "FamiliarMarker", -1 };
 	const Map* cm = Sender->GetCurrentArea();
 	parameters->Clear();
 	int i = cm->GetActorCount(true);
 	while (i--) {
 		Actor* ac = cm->GetActor(i, true);
 		if (ac->GetCurrentArea() != cm) continue;
-		if (false) { // ac->fxqueue.HasEffect(fx_familiar_marker_ref)
+		if (ac->fxqueue.HasEffect(fx_familiar_marker_ref)) {
 			parameters->AddTarget(ac, Distance(Sender, ac), ga_flags);
 		}
 	}
@@ -1319,7 +1324,7 @@ inline bool idclass(const Actor* actor, int parameter, bool iwd2)
 
 int GameScript::ID_Class(const Actor* actor, int parameter)
 {
-	if (core->features.rules3ed) {
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
 		//iwd2 has different values, see also the note for AVClass
 		return idclass(actor, parameter, true);
 	}

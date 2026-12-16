@@ -38,6 +38,7 @@ var toggle_doors: PackedStringArray = []
 var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (fog test)
 var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through GemRB
 var next_click_tick := 60
+var scripted := false
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
@@ -69,6 +70,7 @@ func _ready() -> void:
 		if a.begins_with("areatype="): force_type = a.substr(9)
 		if a.begins_with("toggle="): toggle_doors.append(a.substr(7))
 		if a.begins_with("click="):
+			scripted = true
 			for xy in a.substr(6).split(";"):
 				var v := xy.split(",")
 				clicks.append(Vector2(float(v[0]), float(v[1])))
@@ -167,9 +169,12 @@ func _scripted_clicks() -> void:
 	if clicks.is_empty() or area.get_game_ticks() < next_click_tick: return
 	var at: Vector2 = clicks.pop_front()
 	next_click_tick = area.get_game_ticks() + 1000000 # until this click is done
-	var move := InputEventMouseMotion.new()
-	move.position = get_viewport().get_canvas_transform() * at
-	area.gemrb_mouse(move)
+	# a real mouse sends a stream of motion events; GemRB's window lets the first one after a
+	# click end the click's tracking (Window::DispatchMouseMotion), so send the approach too
+	for step in [Vector2(-8, -8), Vector2.ZERO]:
+		var move := InputEventMouseMotion.new()
+		move.position = get_viewport().get_canvas_transform() * (at + step)
+		area.gemrb_mouse(move)
 	# GemRB picks the cursor while drawing (GameControl::WillDraw); a click acts on it
 	for i in 3: await get_tree().process_frame
 	var cursor := area.get_gemrb_cursor()
@@ -260,6 +265,7 @@ func gemrb_click(at: Vector2) -> void:
 		area.gemrb_mouse(b)
 
 func _unhandled_input(e: InputEvent) -> void:
+	if scripted and e is InputEventMouse: return # a scripted run ignores the real mouse
 	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
 		cam.position -= e.relative / cam.zoom.x
 	elif e is InputEventMouseMotion:
