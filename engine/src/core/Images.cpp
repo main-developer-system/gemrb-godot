@@ -15,7 +15,7 @@ std::vector<uint8_t> Image::ToRGBA() const
 	const Palette* pal = palette.get();
 	for (size_t i = 0; i < pixels.size(); ++i) {
 		uint8_t idx = pixels[i];
-		Color c = pal ? pal->colors[idx] : Color { idx, idx, idx, 255 };
+		Color c = pal ? (*pal)[idx] : Color { idx, idx, idx, 255 };
 		if (hasColorKey && idx == colorKey) c.a = 0;
 		out[i * 4 + 0] = c.r;
 		out[i * 4 + 1] = c.g;
@@ -65,7 +65,8 @@ std::unique_ptr<DataStream> DecompressCV1(DataStream& str)
 
 static void ReadBGRAPalette(DataStream& s, Palette& pal, bool zeroAlphaIsOpaque)
 {
-	for (auto& c : pal.colors) {
+	Palette::Colors colors {};
+	for (auto& c : colors) {
 		uint8_t bgra[4] = {};
 		s.Read(bgra, 4);
 		c.b = bgra[0];
@@ -73,6 +74,7 @@ static void ReadBGRAPalette(DataStream& s, Palette& pal, bool zeroAlphaIsOpaque)
 		c.r = bgra[2];
 		c.a = zeroAlphaIsOpaque ? (bgra[3] ? bgra[3] : 255) : 255;
 	}
+	pal.CopyColors(colors);
 }
 
 // ---------------------------------------------------------------- BAM
@@ -227,7 +229,7 @@ Image MosFile::GetImage() const
 			for (int row = 0; row < bh; ++row) {
 				uint8_t* dst = &img.pixels[((size_t(y) * 64 + row) * w + size_t(x) * 64) * 4];
 				for (int col = 0; col < bw; ++col) {
-					const Color& c = pal.colors[*bp++];
+					const Color& c = pal[*bp++];
 					*dst++ = c.r;
 					*dst++ = c.g;
 					*dst++ = c.b;
@@ -296,14 +298,14 @@ Image TisFile::GetTile(uint32_t index) const
 			c = ColorGreen;
 			ck = i;
 		}
-		pal->colors[i] = c;
+		pal->SetColor(i, c);
 	}
 	std::memcpy(img.pixels.data(), p + 1024, 4096);
 	uint8_t key = uint8_t(ck < 0 ? 0 : ck);
 	img.colorKey = key;
-	img.hasColorKey = pal->colors[key] == ColorGreen;
+	img.hasColorKey = (*pal)[key] == ColorGreen;
 	for (auto& v : img.pixels) {
-		if (ckTest(pal->colors[v])) v = key;
+		if (ckTest((*pal)[v])) v = key;
 	}
 	return img;
 }
@@ -349,7 +351,7 @@ bool BmpFile::Open(DataStream& s)
 		for (unsigned i = 0; i < n; ++i) {
 			uint8_t q[4] = {};
 			s.Read(q, 4);
-			pal->colors[i] = { q[2], q[1], q[0], uint8_t(q[3] ? q[3] : 0xff) };
+			pal->SetColor(i, { q[2], q[1], q[0], uint8_t(q[3] ? q[3] : 0xff) });
 		}
 	}
 	uint32_t masks[4] = { 0xFFu, 0xFFu << 8, 0xFFu << 16, 0xFFu << 24 };
@@ -405,7 +407,7 @@ bool BmpFile::Open(DataStream& s)
 		}
 		img.palette = pal;
 		img.colorKey = 0;
-		img.hasColorKey = pal->colors[0] == ColorGreen;
+		img.hasColorKey = (*pal)[0] == ColorGreen;
 		bitCount = 8;
 	} else {
 		Log(LogLevel::Error, "BMPImporter", "16-bit bitmaps are not supported.");

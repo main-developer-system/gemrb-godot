@@ -166,12 +166,12 @@ void GameSprite::Draw(const ie::Sprite& frame, const std::shared_ptr<const ie::P
 	Ref<ImageTexture> tex = FrameTexture(frame);
 	if (tex.is_null()) return;
 	const std::shared_ptr<const ie::Palette>& pal = palette ? palette : frame.GetPalette();
-	if (pal && (pal.get() != palSrc || pal->version != palVersion)) {
+	if (pal && (pal.get() != palSrc || pal->GetVersion() != palVersion)) {
 		PackedByteArray bytes;
 		bytes.resize(256 * 4);
 		uint8_t* w = bytes.ptrw();
 		for (int i = 0; i < 256; ++i) {
-			const ie::Color& c = pal->colors[i];
+			const ie::Color& c = (*pal)[i];
 			w[i * 4] = c.r;
 			w[i * 4 + 1] = c.g;
 			w[i * 4 + 2] = c.b;
@@ -181,7 +181,7 @@ void GameSprite::Draw(const ie::Sprite& frame, const std::shared_ptr<const ie::P
 		}
 		palTex->update(Image::create_from_data(256, 1, false, Image::FORMAT_RGBA8, bytes));
 		palSrc = pal.get();
-		palVersion = pal->version;
+		palVersion = pal->GetVersion();
 	}
 	if (key != frame.factory->ColorKey()) {
 		key = frame.factory->ColorKey();

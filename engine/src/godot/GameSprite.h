@@ -53,7 +53,7 @@ private:
 	Ref<ShaderMaterial> material;
 	Ref<ImageTexture> palTex;
 	const ie::Palette* palSrc = nullptr;
-	uint32_t palVersion = ~0u;
+	ie::MurmurHash palVersion;
 	int key = -1;
 	const StencilTexture* stencil = nullptr;
 	uint32_t stencilVersion = ~0u;

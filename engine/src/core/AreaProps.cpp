@@ -61,7 +61,7 @@ namespace {
 			}
 			auto pal = std::make_shared<Palette>();
 			for (int i = 0; i < 256; ++i) {
-				pal->colors[i] = Color(uint8_t(i), uint8_t(i), uint8_t(i), 255);
+				pal->SetColor(i, Color(uint8_t(i), uint8_t(i), uint8_t(i), 255));
 			}
 			grey.palette = pal;
 			return grey;
@@ -149,7 +149,8 @@ std::optional<TileProps> MakeAreaTileProps(GameData& gd, const ResRef& wedref, c
 		}
 	}
 
-	auto lightPalette = std::make_shared<std::array<Color, 256>>(lightmap->palette->colors);
+	auto lightPalette = std::make_shared<std::array<Color, 256>>();
+	std::copy(lightmap->palette->cbegin(), lightmap->palette->cend(), lightPalette->begin());
 	return TileProps(propsize, std::move(props), std::move(lightPalette));
 }
 

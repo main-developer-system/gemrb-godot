@@ -9,6 +9,7 @@
 
 #include "DataStream.h"
 #include "RGBAColor.h"
+#include "Palette.h"
 
 #include <algorithm>
 #include <array>
@@ -23,44 +24,7 @@ namespace ie {
 // GemRB core/Palette. GemRB compares palettes by a hash of their colors; we compare
 // the colors. `version` grows on every change so GPU copies know when to re-upload.
 // GemRB Palette.h
-struct RGBModifier {
-	Color rgb;
-	int speed = 0;
-	int phase = 0;
-	enum Type {
-		NONE,
-		ADD,
-		TINT,
-		BRIGHTEN
-	} type = NONE;
-	bool locked = false;
-};
-
-struct Palette {
-	using Colors = std::array<Color, 256>;
-	Colors colors {};
-	uint32_t version = 0;
-	bool named = false; // GemRB Palette: true if the palette comes from a bmp and cached
-	bool IsNamed() const { return named; }
-
-	bool operator==(const Palette& o) const noexcept { return colors == o.colors; }
-	bool operator!=(const Palette& o) const noexcept { return !(*this == o); }
-	Colors::const_iterator cbegin() const noexcept { return colors.cbegin(); }
-	Colors::const_iterator cend() const noexcept { return colors.cend(); }
-	const Color& operator[](size_t pos) const { return colors[pos]; }
-	const Color* ColorData() const { return colors.data(); }
-	const Color& GetColorAt(size_t pos) const { return colors[pos]; }
-	template<class It>
-	void CopyColors(size_t offset, It begin, It end) { std::copy(begin, end, colors.begin() + offset); ++version; }
-	void CopyColors(const Colors& c) { colors = c; ++version; }
-	void SetColor(size_t i, const Color& c) { colors[i] = c; ++version; }
-	void TranslucentShadowColor(bool enable)
-	{
-		Color s = colors[1];
-		s.a = enable ? 128 : 255;
-		if (!(s == colors[1])) SetColor(1, s);
-	}
-};
+// RGBModifier and Palette: GemRB Palette.h, ported whole
 
 // A decoded image. Either paletted (indices + palette) or RGBA8.
 struct Image {

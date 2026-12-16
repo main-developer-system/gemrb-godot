@@ -66,7 +66,7 @@ bool GameData::LoadPalette(const std::string& resref, std::vector<ColorPal<SIZE>
 		for (int x = 0; x < w; ++x) {
 			Color c;
 			if (img.paletted) {
-				c = img.palette->colors[img.pixels[size_t(y) * img.width + x]];
+				c = (*img.palette)[img.pixels[size_t(y) * img.width + x]];
 			} else {
 				const uint8_t* p = &img.pixels[(size_t(y) * img.width + x) * 4];
 				c = Color { p[0], p[1], p[2], p[3] };
@@ -168,8 +168,9 @@ std::shared_ptr<Palette> GameData::GetPalette(const ResRef& ref)
 		if (bmp.Open(*s)) {
 			Image img = bmp.GetImage();
 			if (img.paletted && img.palette) {
-				auto named = std::make_shared<Palette>(*img.palette);
-				named->named = true;
+				// GemRB GameData::GetPalette: MakeHolder<Palette>(true), a named palette
+				auto named = std::make_shared<Palette>(true);
+				named->CopyColors(0, img.palette->cbegin(), img.palette->cend());
 				pal = named;
 			}
 		}

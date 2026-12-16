@@ -357,7 +357,7 @@ int IEArea::AtlasIndex(const ie::Sprite& tile)
 	}
 	// GemRB's bad tile (a WED naming tiles past the TIS) is blank: black, index 0
 	for (int i = 0; i < 256; ++i) {
-		ie::Color c = ok ? im.palette->colors[size_t(i)] : ie::Color(0, 0, 0, 255);
+		ie::Color c = ok ? (*im.palette)[size_t(i)] : ie::Color(0, 0, 0, 255);
 		const bool keyed = ok && im.hasColorKey && i == im.colorKey;
 		palPx.push_back(c.r);
 		palPx.push_back(c.g);
