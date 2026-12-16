@@ -147,6 +147,8 @@ public:
 	std::shared_ptr<IdsTable> LoadSymbol(const ResRef& name);
 	// GemRB GetFactoryResourceAs<AnimationFactory>(ref, IE_BAM_CLASS_ID): cached.
 	std::shared_ptr<const AnimationFactory> GetFactory(const ResRef& ref, bool silent = false);
+	// GemRB GameData::GetBAMSprite: one frame of a BAM (cycle -1: by frame index alone)
+	Holder<Sprite2D> GetBAMSprite(const ResRef& resRef, int cycle, int frame, bool silent = false);
 	// GemRB GameData::GetFactoryResourceAs / AddFactoryResource. Only BAMs are factory
 	// resources in the ported core (GemRB also caches BMP image factories, a drawing matter).
 	template<typename T>

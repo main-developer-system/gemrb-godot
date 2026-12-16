@@ -296,6 +296,21 @@ bool GameControl::ShouldRun(const Actor* actor) const
 	return CanRun(actor) && AlwaysRun;
 }
 
+// Draws arrow markers along the edge of the game window
+void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
+{
+	const WindowManager* wm = core->GetWindowManager();
+	auto lock = wm->DrawHUD();
+
+	const Region& bounds = Viewport();
+	if (bounds.PointInside(p)) return;
+
+	orient_t dir = GetOrient(bounds.Center(), p);
+	Holder<Sprite2D> arrow = core->GetScrollCursorSprite(dir, 0);
+
+	const Point& dp = bounds.Intercept(p) - bounds.origin;
+	VideoDriver->BlitGameSprite(arrow, dp, BlitFlags::COLOR_MOD | BlitFlags::BLENDED, color);
+}
 
 void GameControl::DrawTargetReticle(uint16_t size, const Color& color, const Point& p, int radialOffset) const
 {
@@ -386,6 +401,64 @@ void GameControl::DrawTargetReticle(const Movable* target, const Point& p, int o
 	DrawTargetReticle(size, color, p, offset);
 }
 
+void GameControl::WillDraw(const Region& /*drawFrame*/, const Region& /*clip*/)
+{
+	auto scale = GetScalePercent();
+	if (scale != 100) {
+		auto screenSize = VideoDriver->GetScreenSize();
+		screenSize.w = (screenSize.w * scale) / 100;
+		screenSize.h = (screenSize.h * scale) / 100;
+		Region r(Point {}, screenSize);
+		VideoDriver->SetScreenClip(&r, false);
+	}
+
+	UpdateCursor();
+
+	bool update_scripts = !(DialogueFlags & DF_FREEZE_SCRIPTS);
+
+	// handle keeping the actor in the spotlight, but only when unpaused
+	if (screenFlags.Test(ScreenFlags::AlwaysCenter) && update_scripts) {
+		const Actor* star = core->GetFirstSelectedActor();
+		if (star) {
+			vpVector = star->Pos - viewport.origin - Point(frame.w / 2, frame.h / 2);
+		}
+	}
+
+	// Prevent key scrolling from continuing when another window opens
+	if (scrollKeysActive && !IsReceivingEvents()) {
+		scrollKeysDown = scrollKeysActive = 0;
+		vpVector.reset();
+	}
+
+	if (!vpVector.IsZero() && MoveViewportTo(viewport.origin + vpVector, false)) {
+		if ((Flags() & IgnoreEvents) == 0 && !scrollKeysActive && core->GetMouseScrollSpeed() && !screenFlags.Test(ScreenFlags::AlwaysCenter)) {
+			orient_t orient = GetOrient(Point(), vpVector);
+			// set these cursors on game window so they are universal
+			window->SetCursor(core->GetScrollCursorSprite(orient, numScrollCursor));
+
+			numScrollCursor = (numScrollCursor + 1) % 15;
+		}
+	} else if (!window->IsDisabled()) {
+		window->SetCursor(nullptr);
+	}
+
+	const Map* area = CurrentArea();
+	if (!area) return;
+
+	int flags = GA_NO_DEAD | GA_NO_UNSCHEDULED | GA_SELECT | GA_NO_ENEMY | GA_NO_NEUTRAL;
+	auto ab = area->GetActorsInRect(SelectionRect(), flags);
+
+	for (Actor* act : highlighted) {
+		act->SetOver(false);
+	}
+
+	highlighted.clear();
+	for (Actor* actor : ab) {
+		if (actor->GetStat(IE_EA) > EA_CONTROLLABLE) continue;
+		actor->SetOver(true);
+		highlighted.push_back(actor);
+	}
+}
 
 // FIXME: some of this should happen during mouse events
 void GameControl::OutlineInfoPoints() const

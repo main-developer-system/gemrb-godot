@@ -54,6 +54,8 @@ using String = std::u16string;
 
 // GemRB Strings/StringConversion.h: UTF-8 to and from the engine's UTF-16 String
 String StringFromUtf8(std::string_view s);
+// GemRB StringFromASCII: ASCII is a subset of UTF-8
+inline String StringFromASCII(std::string_view s) { return StringFromUtf8(s); }
 std::string MBStringFromString(const String& s);
 // fmt::format with a String format chosen at run time (std::format has no char16_t):
 // formats in UTF-8 and converts back

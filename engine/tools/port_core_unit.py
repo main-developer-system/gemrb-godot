@@ -24,7 +24,7 @@ if not os.path.exists(src):  # the video base class the map's drawing calls
 dst = os.path.join(root, 'src', 'core', name + '.cpp')
 subprocess.run([sys.executable, '-I', os.path.join(here, 'port.py'), src, dst], check=True)
 c = open(dst).read()
-for a, b in (('#include "Audio/Playback.h"', '#include "Audio.h"'), ('#include "Plugins/', '#include "'),
+for a, b in (('#include "GUI/TextSystem/', '#include "'), ('#include "Audio/Playback.h"', '#include "Audio.h"'), ('#include "Plugins/', '#include "'),
              ('#include "Audio/', '#include "'), ('#include "Video/', '#include "'), ('#include "GUI/', '#include "'),
              ('#include "Streams/', '#include "'), ('#include "Logging/Logging.h"', '#include "Log.h"'),
              ('#include "Strings/', '#include "'), ('#include "System/', '#include "'), ('#include "Scriptable/', '#include "'), ('#include "GameScript/', '#include "script/'),

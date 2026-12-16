@@ -310,3 +310,19 @@ bool GameData::ReadResRefTable(const ResRef& tableName, std::vector<ResRef>& dat
 }
 
 } // namespace ie
+
+namespace ie {
+
+Holder<Sprite2D> GameData::GetBAMSprite(const ResRef& resRef, int cycle, int frame, bool silent)
+{
+	Holder<Sprite2D> tspr;
+	auto af = GetFactory(resRef, silent);
+	if (!af) return nullptr;
+	if (cycle == -1)
+		tspr = af->GetFrameWithoutCycle((unsigned short) frame);
+	else
+		tspr = af->GetFrame((unsigned short) frame, (unsigned char) cycle);
+	return tspr;
+}
+
+}

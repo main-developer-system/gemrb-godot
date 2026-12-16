@@ -33,16 +33,6 @@
 
 namespace ie {
 
-void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
-{
-	ReportUnported("GameControl::DrawArrowMarker");
-}
-
-void GameControl::WillDraw(const Region& , const Region& )
-{
-	ReportUnported("GameControl::WillDraw");
-}
-
 void GameControl::DrawSelf(const Region& screen, const Region& )
 {
 	ReportUnported("GameControl::DrawSelf");

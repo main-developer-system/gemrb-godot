@@ -6,6 +6,7 @@
 #include "Container.h"
 #include "Door.h"
 #include "Game.h"
+#include "script/GameScript.h"
 #include "GameControl.h"
 #include "GameData.h"
 #include "CHUImporter.h"
@@ -232,7 +233,9 @@ bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 			UtilityFunctions::print("[mouse] ", button->is_pressed() ? "down " : "up ", p, " selected ", int(ie::core->GetGame()->selected.size()),
 				" cursor ", gc ? gc->GetLastCursor() : -1, " gamewin visible ", gw->IsVisible(), " disabled ", gw->IsDisabled(),
 				" gc in window ", gc && gc->GetWindow() == gw, " gc frame ", gc ? gc->Frame().w : -1, "x", gc ? gc->Frame().h : -1,
-				" mousedown ", ie::EventMgr::MouseDown());
+				" mousedown ", ie::EventMgr::MouseDown(), " hit ", gc ? gc->HitTest(gc->ConvertPointFromScreen(ie::Point(int(p.x), int(p.y)))) : false,
+				" subview is gc ", gw->SubviewAt(gw->ConvertPointFromScreen(ie::Point(int(p.x), int(p.y))), false, true) == gc,
+				" gc flags ", int64_t(gc ? gc->Flags() : 0), " area ", ie::core->GetGame()->GetCurrentArea() != nullptr);
 		}
 		return true;
 	}
@@ -512,7 +515,17 @@ void IEArea::_process(double)
 		Tick();
 		lastGameUpdate = now;
 	}
+	if (std::getenv("GEMRB_MOUSE_DEBUG")) {
+		static int last = -1;
+		const int n = int(ie::core->GetGame()->selected.size());
+		if (n != last) UtilityFunctions::print("[selection] ", n, " at tick ", int64_t(ie::core->GetGame()->GameTime));
+		last = n;
+	}
 	SyncGameView();
+	// GemRB's frame: WindowManager::DrawWindows walks the windows (GameControl::WillDraw picks
+	// the cursor for the spot under the mouse, which a click then acts on). The pixels it would
+	// draw come from IEArea for the map; the rest waits for the GUI stage (GodotVideo).
+	if (ie::core->winmgr) ie::core->winmgr->DrawWindows();
 	SyncActors();
 	SyncTileStates();
 	UpdateTileTint();
@@ -604,7 +617,21 @@ void IEArea::join_party(Node* node)
 {
 	auto* view = Object::cast_to<IEActor>(node);
 	if (!view || !view->GetActor()) return;
-	ie::core->GetGame()->JoinParty(view->GetActor(), JP_JOIN | JP_SELECT); // joins selected, as a new PC
+	// as the JoinParty() script action does: the creature turns PC (EA_PC, its party
+	// scripts and dialogs), then Game::JoinParty adds and selects it. A creature that is not
+	// EA_PC loses its selection on the next tick (Actor::UpdateActorState)
+	ie::GameScript::JoinParty(view->GetActor(), ie::GenerateAction("JoinParty()"));
+	if (!view->GetActor()->InParty) {
+		ie::core->GetGame()->JoinParty(view->GetActor(), JP_JOIN); // the action needs the current area
+	}
+	// the action joins unselected; the viewer selects the whole party, as a new game starts
+	ie::core->GetGame()->SelectActor(view->GetActor(), true, SELECT_NORMAL);
+	if (std::getenv("GEMRB_MOUSE_DEBUG")) {
+		const ie::Actor* a = view->GetActor();
+		UtilityFunctions::print("[join] in party ", int(a->InParty), " selected ", a->IsSelected(), " valid ",
+			a->ValidTarget(GA_SELECT | GA_NO_DEAD), " immobile ", a->Immobile(), " unselectable ", int(a->UnselectableTimer),
+			" state ", int64_t(a->Modified[IE_STATE_ID]), " game selected ", int(ie::core->GetGame()->selected.size()));
+	}
 	if (map) map->UpdateFog();
 	UpdateFogMesh();
 }

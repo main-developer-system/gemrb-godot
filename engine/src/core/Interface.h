@@ -10,6 +10,7 @@
 #include "StringMgr.h"
 #include "Tables.h"
 #include "Audio.h"
+#include "Orientation.h"
 #include "DataStream.h"
 #include "GameTime.h"
 #include "GlobalTimer.h"
@@ -42,6 +43,7 @@ class Effect;
 class GameControl;
 class WindowManager;
 class Tooltip;
+class Font;
 class ScriptEngine;
 class MusicMgr;
 class Container;
@@ -345,6 +347,20 @@ public:
 	// GemRB Interface::LoadSprites: the cursors (MainCursorsImage's cycles) and the PST
 	// ground circle bitmaps; the Godot side draws them
 	ResRef MainCursorsImage;
+	ResRef ScrollCursorBam;
+	ResRef TextFontResRef, ButtonFontResRef;
+	// GemRB Interface fonts: LoadFonts fills this from fonts.2da in the text stage; until then
+	// every lookup finds nothing, as GemRB's GetFont does for an unknown font
+	std::map<ResRef, Holder<Font>> fonts;
+	Holder<Font> GetFont(const ResRef& ref) const
+	{
+		auto i = fonts.find(ref);
+		return i != fonts.end() ? i->second : nullptr;
+	}
+	Holder<Font> GetTextFont() const { return GetFont(TextFontResRef); }
+	Holder<Font> GetButtonFont() const { return GetFont(ButtonFontResRef); }
+	// GemRB Interface::GetScrollCursorSprite: the edge-scroll arrow for a direction
+	Holder<Sprite2D> GetScrollCursorSprite(orient_t orient, int spriteNum) const;
 	ResRef GroundCircleBam[MAX_CIRCLE_SIZE];
 	int GroundCircleScale[MAX_CIRCLE_SIZE] {};
 	std::vector<Holder<Sprite2D>> Cursors;

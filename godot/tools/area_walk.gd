@@ -166,9 +166,12 @@ func _update_label() -> void:
 func _scripted_clicks() -> void:
 	if clicks.is_empty() or area.get_game_ticks() < next_click_tick: return
 	var at: Vector2 = clicks.pop_front()
+	next_click_tick = area.get_game_ticks() + 1000000 # until this click is done
 	var move := InputEventMouseMotion.new()
 	move.position = get_viewport().get_canvas_transform() * at
 	area.gemrb_mouse(move)
+	# GemRB picks the cursor while drawing (GameControl::WillDraw); a click acts on it
+	for i in 3: await get_tree().process_frame
 	var cursor := area.get_gemrb_cursor()
 	var door := area.get_door_at(Vector2i(at))
 	var door_was := area.is_door_open(door) if door != "" else false
@@ -249,9 +252,6 @@ func _actor_at(p: Vector2) -> IEActor:
 # a left click at an area point, as the mouse would make it: move there, press, release
 func gemrb_click(at: Vector2) -> void:
 	var screen := get_viewport().get_canvas_transform() * at
-	var move := InputEventMouseMotion.new()
-	move.position = screen
-	area.gemrb_mouse(move)
 	for down in [true, false]:
 		var b := InputEventMouseButton.new()
 		b.button_index = MOUSE_BUTTON_LEFT

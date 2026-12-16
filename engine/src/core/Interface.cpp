@@ -74,6 +74,9 @@ void Interface::Init(GameData& gd)
 	InitAbilityTables();
 	// Interface::LoadGemRBINI: the cursor and ground circle images
 	MainCursorsImage = ResRef(gd.GemRBIni().GetString("resources", "MainCursorsImage"));
+	ScrollCursorBam = ResRef(gd.GemRBIni().GetString("resources", "ScrollCursorBAM"));
+	TextFontResRef = ResRef(gd.GemRBIni().GetString("resources", "TextFont"));
+	ButtonFontResRef = ResRef(gd.GemRBIni().GetString("resources", "ButtonFont"));
 	for (int size = 0; size < MAX_CIRCLE_SIZE; size++) {
 		const std::string sv = gd.GemRBIni().GetString("resources", std::format("GroundCircleBAM{}", size + 1));
 		if (sv.empty()) continue;
@@ -277,6 +280,15 @@ static void ThrowException(const std::string& msg)
 	throw CIE(msg);
 }
 
+Holder<Sprite2D> Interface::GetScrollCursorSprite(orient_t orient, int spriteNum) const
+{
+	// map orientation to sprite frame
+	orient = ReduceToHalf(orient); // there are only 8 valid directions instead of 16
+	uint8_t frame = 6 - (orient / 2);
+	frame = Clamp<uint8_t>(frame, 0, 7);
+	return gamedata->GetBAMSprite(ScrollCursorBam, frame, spriteNum, true);
+}
+
 bool Interface::HasCurrentArea() const
 {
 	if (!game) return false;
@@ -321,6 +333,8 @@ void Interface::LoadSprites()
 	if (CursorCount < IE_CURSOR_WAY) {
 		ThrowException(std::format("Failed to load enough cursors ({} < {}).", CursorCount, IE_CURSOR_WAY));
 	}
+	WindowManager::CursorMouseUp = Cursors[0];
+	WindowManager::CursorMouseDown = Cursors[1];
 
 	// Load ground circle bitmaps (PST only)
 	Log(LogLevel::Message, "Core", "Loading Ground circle bitmaps...");
