@@ -4,6 +4,8 @@
 
 #include "DialogHandler.h"
 
+#include "Dialog.h"
+#include "DialogMgr.h"
 #include "DisplayMessage.h"
 #include "Game.h"
 #include "GameData.h"
@@ -28,7 +30,100 @@ DialogHandler::DialogHandler(void)
 	}
 }
 
+void DialogHandler::UpdateJournalForTransition(const Holder<DialogTransition> tr) const
+{
+	if (!tr || !(tr->Flags & IE_DLG_TR_JOURNAL)) return;
 
+	int Section = 0;
+	if (tr->Flags & IE_DLG_UNSOLVED) {
+		Section |= 1; // quests
+	}
+	if (tr->Flags & IE_DLG_SOLVED) {
+		Section |= 2; // completed
+	}
+
+	core->GetGame()->AddJournalEntry(tr->journalStrRef, sectionMap[Section], ieByte(tr->Flags >> 16));
+}
+
+//Try to start dialogue between two actors (one of them could be inanimate)
+bool DialogHandler::InitDialog(Scriptable* spk, Scriptable* tgt, const ResRef& dialogRef, ieDword si)
+{
+	dlg = nullptr;
+
+	if (dialogRef.IsEmpty() || IsStar(dialogRef)) {
+		return false;
+	}
+
+	PluginHolder<DialogMgr> dm = GetImporter<DialogMgr>(IE_DLG_CLASS_ID);
+	dm->Open(core->gamedata->GetResourceStream(dialogRef, IE_DLG_CLASS_ID));
+	dlg = dm->GetDialog();
+
+	if (!dlg) {
+		Log(LogLevel::Error, "DialogHandler", "Cannot start dialog ({}): {} with {}", dialogRef, fmt::WideToChar { spk->GetName() }, fmt::WideToChar { tgt->GetName() });
+		return false;
+	}
+
+	dlg->resRef = dialogRef; //this isn't handled by GetDialog???
+
+	//target is here because it could be changed when a dialog runs onto
+	//and external link, we need to find the new target (whose dialog was
+	//linked to)
+	Actor* oldTarget = GetLocalActorByGlobalID(targetID);
+	SetSpeaker(spk);
+	SetTarget(tgt);
+	if (!originalTargetID) originalTargetID = targetID;
+	if (tgt->Type == ST_ACTOR) {
+		Actor* tar = (Actor*) tgt;
+		// TODO: verify
+		spk->objects.LastTalker = targetID;
+		tar->objects.LastTalker = speakerID;
+		tar->SetCircleSize();
+	}
+	if (oldTarget) oldTarget->SetCircleSize();
+
+	GameControl* gc = core->GetGameControl();
+
+	if (!gc)
+		return false;
+
+	// iwd2 ignores conditions when following external references and
+	// also just goes directly for the referenced state
+	// look at 41cmolb1 and 41cmolb2 for an example
+	// Actually bg2 is the same, misca vs imoenj (freeing minsc)
+	if (initialState == -1) {
+		initialState = dlg->FindFirstState(tgt);
+	} else {
+		if (originalTargetID == targetID) {
+			initialState = dlg->FindFirstState(tgt);
+			if (initialState < 0) {
+				initialState = si;
+			}
+		} else {
+			initialState = si;
+		}
+	}
+	if (initialState < 0) {
+		Log(LogLevel::Debug, "DialogHandler", "Could not find a proper state");
+		return false;
+	}
+
+	core->ToggleViewsEnabled(false, "NOT_DLG");
+	prevViewPortLoc = gc->Viewport().origin;
+	gc->MoveViewportTo(tgt->Pos, true, DIALOG_MOVE_SPEED);
+
+	//there are 3 bits, if they are all unset, the dialog freezes scripts
+	// NOTE: besides marking pause/not pause, they determine what happens if
+	// hostile actions are taken against the speaker from a EA < GOODCUTOFF creature:
+	//Bit 0: Enemy()
+	//Bit 1: EscapeArea()
+	//Bit 2: nothing (but since the action was hostile, it behaves similar to bit 0)
+	unsigned int flags = DF_IN_DIALOG;
+	if (!(dlg->Flags & 7)) {
+		flags |= DF_FREEZE_SCRIPTS;
+	}
+	gc->SetDialogueFlags(flags, BitOp::OR);
+	return true;
+}
 
 
 // TODO: work out if this should go somewhere more central (such
@@ -91,6 +186,14 @@ void DialogHandler::DialogChooseInitial(Scriptable* target, Actor* tgta) const
 // GUIEnhancements bit, see GE_DIM_SPOKEN_CHOICES in GUIDefines.py
 static constexpr int GE_DIM_SPOKEN_CHOICES = 128;
 
+const std::unordered_set<ieStrRef>* DialogHandler::SpokenChoices() const
+{
+	if (!(core->GetDictionary().Get("GUIEnhancements", 0) & GE_DIM_SPOKEN_CHOICES)) {
+		return nullptr;
+	}
+	const auto it = spokenChoices.find(dlg->resRef);
+	return it == spokenChoices.end() ? nullptr : &it->second;
+}
 
 
 Actor* DialogHandler::GetLocalActorByGlobalID(ieDword ID) const

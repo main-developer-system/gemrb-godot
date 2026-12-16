@@ -10,6 +10,7 @@
 #include "RNG.h"
 
 #include "GameControl.h"
+#include "WindowManager.h"
 
 namespace ie {
 
@@ -146,7 +147,49 @@ end:
 	return true;
 }
 
+// there is no window manager when the engine runs as a library (UseAsLibrary)
+static void SetFadeAlpha(uint8_t alpha)
+{
+	WindowManager* wm = core->GetWindowManager();
+	if (wm) {
+		wm->FadeColor.a = alpha;
+	}
+}
 
+void GlobalTimer::DoFadeStep(ieDword count)
+{
+	if (fadeOutFallback > 0) {
+		--fadeOutFallback;
+		// activate fallback if no fade out was scheduled
+		if (fadeOutFallback == 0) {
+			SetFadeAlpha(0);
+			return;
+		}
+	}
+
+	if (fadeToCounter) {
+		if (fadeOutFallback > 0) ++fadeOutFallback;
+
+		if (count > fadeToCounter) {
+			fadeToCounter = 0;
+			fadeToFactor = 1;
+		} else {
+			fadeToCounter -= count;
+		}
+
+		SetFadeAlpha(255 * (double(fadeToMax - fadeToCounter) / fadeToMax / fadeToFactor));
+	}
+	//i think this 'else' is needed now because of the 'goto' cut above
+	else if (fadeFromCounter < fadeFromMax) {
+		if (count >= fadeFromMax - fadeFromCounter) {
+			fadeFromCounter = fadeFromMax;
+			fadeFromFactor = 1;
+		} else {
+			fadeFromCounter += count;
+		}
+		SetFadeAlpha(255 * (double(fadeFromMax - fadeFromCounter) / fadeFromMax / fadeFromFactor));
+	}
+}
 
 void GlobalTimer::SetFadeToColor(tick_t Count, unsigned short factor)
 {

@@ -400,7 +400,7 @@ tick_t Actor::ReactToDeath(const ieVariable& deadname) const
 	return handle->GetLengthMs();
 }
 
-// ---- deferred: no member named 'GetAudioDrv' in 'ie::Interface'
+// ---- deferred: unknown type name 'StringBlock'
 void Actor::PlayExistenceSounds()
 {
 	//only non-joinable chars can have existence sounds
@@ -1615,25 +1615,6 @@ String Actor::GetSoundFolder(int full, const ResRef& overrideSet) const
 	}
 
 	return soundset;
-}
-
-// ---- deferred: use of undeclared identifier 'GetSpellDistance'
-bool Actor::InvalidSpellTarget(int spellnum, Actor* caster, int range) const
-{
-	ResRef spellRes;
-	ResolveSpellName(spellRes, spellnum);
-
-	//cheap substitute of the original hardcoded feature, returns true if already affected by the exact spell
-	//no (spell)state checks based on every effect in the spell
-	//FIXME: create a more compatible version if needed
-	if (fxqueue.HasSource(spellRes)) return true;
-	//return true if caster cannot cast
-	if (!caster->CanCast(spellRes, false)) return true;
-
-	if (!range) return false;
-
-	int srange = GetSpellDistance(spellRes, caster, Pos);
-	return srange < range;
 }
 
 // ---- deferred: no matching function for call to 'format'

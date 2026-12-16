@@ -40,6 +40,7 @@ var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through G
 var next_click_tick := 60
 var scripted := false
 var last_click_frame := 0
+var shooting := false
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
@@ -232,8 +233,15 @@ func _process(delta: float) -> void:
 			area.paused = true # freeze the walk so the picture is one consistent tick
 			frames = 0
 		if (demo and area.paused and frames == 20) or (not demo and clicks.is_empty() and frames > 30 and (area.get_game_ticks() > next_click_tick or Engine.get_process_frames() - last_click_frame > 600)):
+			if shooting: return
+			shooting = true
 			_update_label()
 			overlay.queue_redraw()
+			# macOS stops drawing a window that is fully covered, so no frame may come: quit
+			# anyway after a while and say so, instead of hanging
+			get_tree().create_timer(15.0).timeout.connect(func():
+				print("no frame drawn in 15 s (window covered or minimized?): screenshot skipped")
+				get_tree().quit(3))
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(shot)
 			print("saved ", shot, " fog build ms ", area.get_fog_build_ms())

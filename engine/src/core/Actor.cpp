@@ -9679,6 +9679,23 @@ bool Actor::InvalidSpellTarget() const
 	return false;
 }
 
+bool Actor::InvalidSpellTarget(int spellnum, Actor* caster, int range) const
+{
+	ResRef spellRes;
+	ResolveSpellName(spellRes, spellnum);
+
+	//cheap substitute of the original hardcoded feature, returns true if already affected by the exact spell
+	//no (spell)state checks based on every effect in the spell
+	//FIXME: create a more compatible version if needed
+	if (fxqueue.HasSource(spellRes)) return true;
+	//return true if caster cannot cast
+	if (!caster->CanCast(spellRes, false)) return true;
+
+	if (!range) return false;
+
+	int srange = GetSpellDistance(spellRes, caster, Pos);
+	return srange < range;
+}
 
 int Actor::GetClassMask() const
 {

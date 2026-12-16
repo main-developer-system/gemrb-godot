@@ -2,6 +2,7 @@
 // Builds every avatar animation in every stance and orientation through the
 // CharAnimations port and checks that each part resolves to a real BAM cycle.
 #include "../src/core/CharAnimations.h"
+#include "../src/core/GameData.h"
 #include "../src/core/Log.h"
 
 #include <chrono>

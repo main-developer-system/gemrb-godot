@@ -27,11 +27,6 @@ void Scriptable::DisplaySpellCastMessage(ieDword tgt, const Spell* spl) const
 	ReportUnported("Scriptable::DisplaySpellCastMessage");
 }
 
-void Scriptable::CastSpellEnd(int level, bool keepStance)
-{
-	ReportUnported("Scriptable::CastSpellEnd");
-}
-
 void Scriptable::SpellcraftCheck(const Actor* caster, const ResRef& spellRef)
 {
 	ReportUnported("Scriptable::SpellcraftCheck");

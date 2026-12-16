@@ -26,22 +26,6 @@ int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) con
 	return {};
 }
 
-bool Inventory::DropItemAtLocation(const ResRef& resRef, unsigned int flags, Map* map, const Point& loc)
-{
-	ReportUnported("Inventory::DropItemAtLocation");
-	return {};
-}
-
-void Inventory::AddSlotItemRes(const ResRef& ItemResRef, int SlotID, int Charge0, int Charge1, int Charge2, ieWord expiry)
-{
-	ReportUnported("Inventory::AddSlotItemRes");
-}
-
-void Inventory::SetSlotItemRes(const ResRef& ItemResRef, size_t SlotID, int Charge0, int Charge1, int Charge2)
-{
-	ReportUnported("Inventory::SetSlotItemRes");
-}
-
 void Inventory::EnforceUsability()
 {
 	ReportUnported("Inventory::EnforceUsability");

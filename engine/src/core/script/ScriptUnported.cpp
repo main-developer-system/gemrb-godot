@@ -30,14 +30,6 @@ int GameScript::CalendarDayLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::Contains(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Contains");
-	return 0;
-}
-
 int GameScript::CurrentAmmo(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -46,35 +38,11 @@ int GameScript::CurrentAmmo(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::HasItem(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HasItem");
-	return 0;
-}
-
-int GameScript::HasItemCategory(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HasItemCategory");
-	return 0;
-}
-
 int GameScript::HasItemType(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("HasItemType");
-	return 0;
-}
-
-int GameScript::HasItemTypeSlot(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HasItemTypeSlot");
 	return 0;
 }
 
@@ -93,30 +61,6 @@ int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::ItemIsIdentified(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ItemIsIdentified");
-	return 0;
-}
-
-int GameScript::PartyHasItem(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyHasItem");
-	return 0;
-}
-
-int GameScript::PartyHasItemIdentified(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PartyHasItemIdentified");
-	return 0;
-}
-
 int GameScript::PCInStore(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -125,25 +69,11 @@ int GameScript::PCInStore(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::StoreHasItem(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StoreHasItem");
-	return 0;
-}
-
 void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Activate");
-}
-
-void GameScript::AddStoreItem(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	(void) parameters;
-	ReportUnported("AddStoreItem");
 }
 
 void GameScript::AddXP2DA(Scriptable* Sender, Holder<Action> parameters)
@@ -314,27 +244,6 @@ void GameScript::ForceSpellPointRange(Scriptable* Sender, Holder<Action> paramet
 	ReportUnported("ForceSpellPointRange");
 }
 
-void GameScript::GetItem(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GetItem");
-}
-
-void GameScript::GiveItem(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GiveItem");
-}
-
-void GameScript::GivePartyAllEquipment(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("GivePartyAllEquipment");
-}
-
 void GameScript::IncrementKillStat(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -361,13 +270,6 @@ void GameScript::MoveBetweenAreasEffect(Scriptable* Sender, Holder<Action> param
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("MoveBetweenAreasEffect");
-}
-
-void GameScript::MoveInventory(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoveInventory");
 }
 
 void GameScript::MoveToCampaign(Scriptable* /*Sender*/, Holder<Action> parameters)
@@ -425,13 +327,6 @@ void GameScript::PlaySound(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("PlaySound");
 }
 
-void GameScript::Plunder(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Plunder");
-}
-
 void GameScript::QuitGame(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -458,12 +353,6 @@ void GameScript::ReallyForceSpellPoint(Scriptable* Sender, Holder<Action> parame
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ReallyForceSpellPoint");
-}
-
-void GameScript::RemoveStoreItem(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	(void) parameters;
-	ReportUnported("RemoveStoreItem");
 }
 
 void GameScript::SaveGame(Scriptable* Sender, Holder<Action> parameters)
@@ -626,62 +515,6 @@ void GameScript::StartStore(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("StartStore");
-}
-
-void GameScript::TakeCreatureItems(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakeCreatureItems");
-}
-
-void GameScript::TakeItemList(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakeItemList");
-}
-
-void GameScript::TakeItemListParty(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakeItemListParty");
-}
-
-void GameScript::TakeItemListPartyNum(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakeItemListPartyNum");
-}
-
-void GameScript::TakePartyItem(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakePartyItem");
-}
-
-void GameScript::TakePartyItemAll(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakePartyItemAll");
-}
-
-void GameScript::TakePartyItemNum(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakePartyItemNum");
-}
-
-void GameScript::TakePartyItemRange(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("TakePartyItemRange");
 }
 
 void GameScript::VerbalConstant(Scriptable* Sender, Holder<Action> parameters)

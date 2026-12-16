@@ -1,0 +1,295 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "Interface.h"
+#include "GameData.h"
+#include "STOImporter.h"
+
+#include "DialogMgr.h"
+#include "GameData.h"
+#include "Interface.h"
+#include "Inventory.h"
+#include "Plugin.h"
+#include "SClassID.h"
+
+#include "Log.h"
+
+using namespace ie;
+
+STOImporter::~STOImporter(void)
+{
+	delete str;
+}
+
+bool STOImporter::Open(DataStream* stream)
+{
+	if (stream == NULL) {
+		return false;
+	}
+	delete str;
+	str = stream;
+	char Signature[8];
+	str->Read(Signature, 8);
+	if (strncmp(Signature, "STORV1.0", 8) == 0) {
+		version = STOVersion::V1_0;
+	} else if (strncmp(Signature, "STORV1.1", 8) == 0) {
+		version = STOVersion::V1_1;
+	} else if (strncmp(Signature, "STORV9.0", 8) == 0) {
+		version = STOVersion::V9_0;
+	} else if (strncmp(Signature, "STORV0.0", 8) == 0) {
+		//GemRB's internal version with all known fields supported
+		version = STOVersion::V0_0;
+	} else {
+		Log(LogLevel::Warning, "STOImporter", "This file is not a valid STO file! Actual signature: {}", Signature);
+		return false;
+	}
+
+	return true;
+}
+
+Store* STOImporter::GetStore(Store* s)
+{
+	if (!s)
+		return NULL;
+
+	// saving in original version requires the original version
+	// otherwise it is set to 0 at construction time
+	if (core->config.SaveAsOriginal) {
+		s->version = version;
+	}
+
+	ieDword shopType;
+	str->ReadDword(shopType);
+	s->Type = static_cast<StoreType>(shopType);
+	str->ReadStrRef(s->StoreName);
+	str->ReadEnum<StoreActionFlags>(s->Flags);
+	str->ReadDword(s->SellMarkup);
+	str->ReadDword(s->BuyMarkup);
+	str->ReadDword(s->DepreciationRate);
+	str->ReadWord(s->StealFailureChance);
+	str->ReadWord(s->Capacity); //will be overwritten for V9.0
+	str->Read(s->unknown, 8);
+	str->ReadDword(s->PurchasedCategoriesOffset);
+	str->ReadDword(s->PurchasedCategoriesCount);
+	str->ReadDword(s->ItemsOffset);
+	str->ReadDword(shopType);
+	str->ReadDword(s->Lore);
+	str->ReadDword(s->IDPrice);
+	str->ReadResRef(s->RumoursTavern);
+	str->ReadDword(s->DrinksOffset);
+	str->ReadDword(s->DrinksCount);
+	str->ReadResRef(s->RumoursTemple);
+	str->ReadDword(s->AvailableRooms);
+	for (unsigned int& roomPrice : s->RoomPrices) {
+		str->ReadDword(roomPrice);
+	}
+	str->ReadDword(s->CuresOffset);
+	str->ReadDword(s->CuresCount);
+	str->Read(s->unknown2, 36);
+
+	if (version == STOVersion::V9_0) { // iwd stores
+		ieDword tmp;
+
+		str->ReadDword(tmp);
+		s->Capacity = (ieWord) tmp;
+		str->Read(s->unknown3, 80);
+	} else {
+		memset(s->unknown3, 0, 80);
+	}
+
+	s->purchased_categories.resize(s->PurchasedCategoriesCount);
+	s->items.resize(shopType);
+	s->drinks.resize(s->DrinksCount);
+	s->cures.resize(s->CuresCount);
+
+	str->Seek(s->PurchasedCategoriesOffset, GEM_STREAM_START);
+	GetPurchasedCategories(s);
+
+	str->Seek(s->ItemsOffset, GEM_STREAM_START);
+	std::vector<STOItem*> toDelete;
+	for (auto& item : s->items) {
+		item = new STOItem;
+		GetItem(item, s);
+		const Item* itm = core->gamedata->GetItem(item->ItemResRef, true);
+		// some iwd2 stores like 60sheemi contain crap
+		if (itm && signed(itm->ItemNameIdentified) == -1) {
+			core->gamedata->FreeItem(itm, item->ItemResRef, false);
+			toDelete.push_back(item);
+			continue;
+		}
+		if (itm) {
+			core->gamedata->FreeItem(itm, item->ItemResRef, false);
+		}
+		//it is important to handle this field as signed
+		if (item->InfiniteSupply > 0) {
+			std::string TriggerCode = core->GetMBString((ieStrRef) item->InfiniteSupply);
+			// there can be multiple triggers, so we use a Condition to handle them
+			// all and avoid the need for custom parsing
+			PluginHolder<DialogMgr> dm = GetImporter<DialogMgr>(IE_DLG_CLASS_ID);
+			item->triggers = dm->GetCondition(TriggerCode.c_str());
+
+			//if there are no triggers, GetRealStockSize is simpler
+			//also it is compatible only with pst/gemrb saved stores
+			s->HasTriggers = true;
+		}
+	}
+	for (const auto& item : toDelete) {
+		s->RemoveItem(item);
+	}
+
+	str->Seek(s->DrinksOffset, GEM_STREAM_START);
+	for (auto& drink : s->drinks) {
+		drink = new STODrink;
+		GetDrink(drink);
+	}
+
+	str->Seek(s->CuresOffset, GEM_STREAM_START);
+	for (auto& cure : s->cures) {
+		cure = new STOCure;
+		GetCure(cure);
+	}
+
+	return s;
+}
+
+void STOImporter::GetItem(STOItem* it, const Store* s)
+{
+	auto tmpCREItem = std::make_unique<CREItem>();
+	core->ReadItem(str, tmpCREItem.get());
+
+	//fix item properties if necessary
+	s->IdentifyItem(tmpCREItem.get());
+	s->RechargeItem(tmpCREItem.get());
+	it->CopyCREItem(tmpCREItem.get());
+
+	str->ReadDword(it->AmountInStock);
+	//if there was no item on stock, how this could be 0
+	//we hack-fix this here so it won't cause trouble
+	if (!it->AmountInStock) {
+		it->AmountInStock = 1;
+	}
+	// make sure the inventory knows that it needs to update flags+weight
+	it->Weight = -1;
+
+	str->ReadScalar<ieDwordSigned>(it->InfiniteSupply);
+	ieDwordSigned tmp;
+
+	switch (version) {
+		case STOVersion::V1_1: // pst
+			if (it->InfiniteSupply) {
+				it->InfiniteSupply = -1;
+			}
+			str->ReadScalar<ieDwordSigned>(tmp);
+			if (tmp > 0) {
+				it->InfiniteSupply = tmp;
+			}
+			str->Read(it->unknown2, 56);
+			break;
+		case STOVersion::V0_0: // gemrb version stores trigger ref in infinitesupply
+			memset(it->unknown2, 0, 56);
+			break;
+		default:
+			if (it->InfiniteSupply) {
+				it->InfiniteSupply = -1;
+			}
+			memset(it->unknown2, 0, 56);
+	}
+}
+
+void STOImporter::GetDrink(STODrink* dr)
+{
+	str->ReadResRef(dr->RumourResRef);
+	str->ReadStrRef(dr->DrinkName);
+	str->ReadDword(dr->Price);
+	str->ReadDword(dr->Strength);
+}
+
+void STOImporter::GetCure(STOCure* cu)
+{
+	str->ReadResRef(cu->CureResRef);
+	str->ReadDword(cu->Price);
+}
+
+void STOImporter::GetPurchasedCategories(Store* s)
+{
+	for (unsigned int i = 0; i < s->PurchasedCategoriesCount; i++) {
+		str->ReadDword(s->purchased_categories[i]);
+	}
+}
+
+//call this before any write, it updates offsets!
+void STOImporter::CalculateStoredFileSize(Store* s) const
+{
+	int headersize;
+
+	//header
+	switch (s->version) {
+		case STOVersion::V9_0:
+			//capacity on a dword and 80 bytes of crap
+			headersize = 156 + 84;
+			//itemsize = 28;
+			break;
+		case STOVersion::V1_1:
+			headersize = 156;
+			//trigger ref on a dword and 56 bytes of crap
+			//itemsize = 28 + 60;
+			break;
+		default:
+			headersize = 156;
+			//itemsize = 28;
+			break;
+	}
+
+	//drinks
+	s->DrinksOffset = headersize;
+	headersize += s->DrinksCount * 20; //8+4+4+4
+
+	//cures
+	s->CuresOffset = headersize;
+	headersize += s->CuresCount * 12; //8+4
+
+	//purchased items
+	s->PurchasedCategoriesOffset = headersize;
+	headersize += s->PurchasedCategoriesCount * sizeof(ieDword);
+
+	//items
+	s->ItemsOffset = headersize;
+}
+
+
+
+
+
+
+//saves the store into a datastream, be it memory or file
+bool STOImporter::PutStore(DataStream* stream, Store* store)
+{
+	if (!stream || !store) {
+		return false;
+	}
+
+	CalculateStoredFileSize(store);
+	PutHeader(stream, store);
+	PutDrinks(stream, store);
+	PutCures(stream, store);
+	PutPurchasedCategories(stream, store);
+	PutItems(stream, store);
+
+	return true;
+}
+
+
+#include "SClassID.h"
+
+namespace ie {
+
+// PluginMgr: the STO class id makes a STOImporter
+template<>
+PluginHolder<StoreMgr> MakePluginHolder<StoreMgr>(int classID)
+{
+	if (classID != IE_STO_CLASS_ID) return nullptr;
+	return std::make_shared<STOImporter>();
+}
+
+}

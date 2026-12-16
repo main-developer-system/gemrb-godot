@@ -68,14 +68,4 @@ bool Game::RestParty(RestChecks checks, int dream, int hp)
 	return {};
 }
 
-void Game::MovePCs(const ResRef& targetArea, const Point& targetPoint, int orientation) const
-{
-	ReportUnported("Game::MovePCs");
-}
-
-void Game::MoveFamiliars(const ResRef& targetArea, const Point& targetPoint, int orientation) const
-{
-	ReportUnported("Game::MoveFamiliars");
-}
-
 } // namespace ie

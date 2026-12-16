@@ -17,7 +17,7 @@ void Container::Draw(bool highlight, const Region& vp, Color tint, BlitFlags fla
 	}
 }
 
-// ---- deferred: no member named 'GetBAMSprite' in 'ie::GameData'
+// ---- deferred: no viable overloaded '='
 void Container::RefreshGroundIcons()
 {
 	int i = std::min(inventory.GetSlotCount(), MAX_GROUND_ICON_DRAWN);

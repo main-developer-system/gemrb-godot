@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GameData.h"
+#include "script/ScriptUnported.h"
+#include "StoreMgr.h"
+#include "Store.h"
 
 #include "ActorMgr.h"
 #include "Spell.h"
@@ -253,7 +256,62 @@ const Spell* GameData::GetSpell(const ResRef& resname, bool silent)
 	return slot.get();
 }
 
-GameData::~GameData() = default;
+GameData::~GameData()
+{
+	while (!stores.empty()) {
+		Store* store = stores.begin()->second;
+		stores.erase(stores.begin());
+		delete store;
+	}
+}
+
+Store* GameData::GetStore(const ResRef& resRef)
+{
+	StoreMap::iterator it = stores.find(resRef);
+	if (it != stores.end()) {
+		return it->second;
+	}
+
+	DataStream* str = GetResourceStream(resRef, IE_STO_CLASS_ID);
+	PluginHolder<StoreMgr> sm = MakePluginHolder<StoreMgr>(IE_STO_CLASS_ID);
+	if (sm == nullptr) {
+		delete str;
+		return nullptr;
+	}
+	if (!sm->Open(str)) {
+		return nullptr;
+	}
+
+	Store* store = sm->GetStore(new Store());
+	if (store == nullptr) {
+		return nullptr;
+	}
+
+	store->Name = resRef;
+	stores[store->Name] = store;
+	return store;
+}
+
+// GemRB writes the store to the cache and frees it, and GetStore reads it back from there.
+// Writing comes with the saving stage; until then the store stays in memory, so what was
+// bought or taken is kept the same way for the rest of the run.
+void GameData::SaveStore(Store* store)
+{
+	if (!store)
+		return;
+	StoreMap::iterator it = stores.find(store->Name);
+	if (it == stores.end()) {
+		error("GameData", "Saving a store that wasn't cached.");
+	}
+	ReportUnported("GameData::SaveStore (writing, saving stage)");
+}
+
+void GameData::SaveAllStores()
+{
+	for (const auto& entry : stores) {
+		SaveStore(entry.second);
+	}
+}
 
 Item* GameData::GetItem(const ResRef& resname, bool silent)
 {

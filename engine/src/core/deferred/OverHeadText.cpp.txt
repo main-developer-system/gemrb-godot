@@ -1,4 +1,4 @@
-// ---- deferred: use of undeclared identifier 'displaymsg'
+// ---- deferred: incomplete type 'ie::Font' named in nested name specifier
 // *******************************************************************
 // OverHeadMsg methods
 bool OverHeadMsg::Draw(int heightOffset, const Point& fallbackPos, int ownerType)

@@ -987,6 +987,82 @@ void Scriptable::CastSpellPointEnd(int level, bool keepStance)
 	ResetCastingState(caster);
 }
 
+void Scriptable::CastSpellEnd(int level, bool keepStance)
+{
+	const Spell* spl = core->gamedata->GetSpell(SpellResRef); // this was checked before we got here
+	if (!spl) {
+		return;
+	}
+	int nSpellType = spl->SpellType;
+	core->gamedata->FreeSpell(spl, SpellResRef, false);
+
+	Actor* caster = Scriptable::As<Actor>(this);
+	if (caster && !keepStance) {
+		caster->SetStance(IE_ANI_CONJURE);
+	}
+	if (level == 0) {
+		if (caster) {
+			level = caster->GetCasterLevel(nSpellType);
+		} else {
+			//default caster level is 1
+			level = 1;
+		}
+	}
+
+	if (SpellHeader == -1) {
+		objects.LastSpellTarget = 0;
+		return;
+	}
+	if (!objects.LastSpellTarget) {
+		SpellHeader = -1;
+		return;
+	}
+	if (!SpellResRef[0]) {
+		return;
+	}
+	if (!area) {
+		Log(LogLevel::Error, "Scriptable", "CastSpellEnd: lost area, skipping {}!", SpellResRef);
+		ResetCastingState(caster);
+		return;
+	}
+
+	if (caster && caster->PCStats && !keepStance) {
+		caster->PCStats->RegisterFavourite(SpellResRef, Favourite::Spell);
+	}
+
+	if (!keepStance) {
+		core->GetAudioPlayback().Play(spl->CompletionSound, AudioPreset::Spatial, SFXChannel::Missile, Pos);
+	}
+
+	//if the projectile doesn't need to follow the target, then use the target position
+	CreateProjectile(SpellResRef, objects.LastSpellTarget, level, GetSpellDistance(SpellResRef, this) == 0x7fffffff);
+
+	// the original engine saves lasttrigger only in case of SpellCast, so we have to differentiate
+	ieDword oldLastTrigger = objects.LastTrigger;
+	// NOTE: unused in iwd2, so the fact that it has no stored spelltype is of no consequence
+	ieDword spellID = ResolveSpellNumber(SpellResRef);
+	switch (nSpellType) {
+		case 1:
+			SendTriggerToAll(TriggerEntry(trigger_spellcast, GetGlobalID(), spellID));
+			break;
+		case 2:
+			SendTriggerToAll(TriggerEntry(trigger_spellcastpriest, GetGlobalID(), spellID));
+			break;
+		default:
+			SendTriggerToAll(TriggerEntry(trigger_spellcastinnate, GetGlobalID(), spellID));
+			break;
+	}
+
+	Scriptable* target = area->GetScriptableByGlobalID(objects.LastSpellTarget);
+	if (target) {
+		target->AddTrigger(TriggerEntry(trigger_spellcastonme, GetGlobalID(), spellID));
+		target->objects.LastSpellOnMe = spellID;
+	}
+	// restore LastTrigger as bg2 otygrate.bcs relies on it; mangles trigger_spellcast for the caster
+	objects.LastTrigger = oldLastTrigger;
+
+	ResetCastingState(caster);
+}
 
 // check for input sanity and good casting conditions
 int Scriptable::CanCast(const ResRef& SpellRef, bool verbose)

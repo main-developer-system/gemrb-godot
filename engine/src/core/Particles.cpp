@@ -120,6 +120,88 @@ bool Particles::AddNew(const Point& point)
 	return true;
 }
 
+void Particles::Draw(Point p)
+{
+	const Game* game = core->GetGame();
+
+	if (owner) {
+		p -= pos.origin;
+	}
+	ieWord i = size;
+	while (i--) {
+		if (points[i].state == -1) {
+			continue;
+		}
+		int state;
+
+		switch (path) {
+			case SP_PATH_FLIT:
+			case SP_PATH_RAIN:
+				state = points[i].state >> 4;
+				break;
+			default:
+				state = points[i].state;
+				break;
+		}
+
+		int length; //used only for raindrops
+		if (state >= MAX_SPARK_PHASE) {
+			constexpr int maxDropLength = 10;
+			length = maxDropLength - std::abs(state - MAX_SPARK_PHASE - maxDropLength);
+			state = 0;
+		} else {
+			state = MAX_SPARK_PHASE - state - 1;
+			length = 0;
+		}
+		Color clr = color;
+		if (!clr.Packed()) {
+			clr = sparkcolors[colorIdx][state];
+		}
+		switch (type) {
+			case SP_TYPE_BITMAP:
+				/*
+			if (bitmap[state]) {
+				Holder<Sprite2D> frame = bitmap[state]->GetFrame(points[i].state&255);
+				video->BlitGameSprite(frame,
+					points[i].pos.x+screen.x,
+					points[i].pos.y+screen.y, 0, clr,
+					NULL, NULL, &screen);
+			}
+			*/
+				if (fragments) {
+					//IE_ANI_CAST stance has a simple looping animation
+					const auto* anims = fragments->GetAnimation(IE_ANI_CAST, ClampToOrientation(i));
+					if (!anims) {
+						break;
+					}
+
+					const auto anim = anims->at(0);
+					Holder<Sprite2D> nextFrame = anim->GetFrame(anim->GetCurrentFrameIndex());
+
+					BlitFlags flags = BlitFlags::NONE;
+					if (game) game->ApplyGlobalTint(clr, flags);
+
+					VideoDriver->BlitGameSpriteWithPalette(nextFrame, fragments->GetPartPalette(0),
+									       points[i].pos - p, flags, clr);
+				}
+				break;
+			case SP_TYPE_CIRCLE:
+				VideoDriver->DrawCircle(points[i].pos - p, 2, clr);
+				break;
+			// this is more like a raindrop
+			case SP_TYPE_LINE:
+				if (length) {
+					int y = length > 3 ? i & 1 : 0;
+					VideoDriver->DrawLine(points[i].pos - p, points[i].pos - p + Point(y, length), clr);
+				}
+				break;
+			case SP_TYPE_POINT:
+			default:
+				VideoDriver->DrawPoint(points[i].pos - p, clr);
+				break;
+		}
+	}
+}
 
 void Particles::AddParticles(int count)
 {

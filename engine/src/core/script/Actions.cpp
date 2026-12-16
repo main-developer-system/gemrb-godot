@@ -31,6 +31,7 @@
 #include "../MusicMgr.h"
 #include "../Projectile.h"
 #include "../RNG.h"
+#include "../SaveGameIterator.h"
 #include "../ScriptEngine.h"
 #include "../ScriptedAnimation.h"
 #include "../StringMgr.h"
@@ -3706,11 +3707,73 @@ void GameScript::RegainRangerHood(Scriptable* Sender, Holder<Action> /*parameter
 	act->ApplyKit(false, Actor::GetClassID(ISRANGER));
 }
 
+// transferring item from Sender to target, target must be an actor
+//if target can't get it, it will be dropped at its feet
+//a container or an actor can take an item from someone
+void GameScript::GetItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return;
+	}
+	MoveItemCore(tar, Sender, parameters->string0Parameter, 0, 0);
+}
 
+//getting one single item
+void GameScript::TakePartyItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Game* game = core->GetGame();
+	int i = game->GetPartySize(false);
+	while (i--) {
+		Actor* pc = game->GetPC(i, false);
+		MIC res = MoveItemCore(pc, Sender, parameters->string0Parameter, IE_INV_ITEM_UNDROPPABLE, IE_INV_ITEM_UNSTEALABLE);
+		if (res != MIC::NoItem) return;
+	}
+}
 
+//getting x single item
+void GameScript::TakePartyItemNum(Scriptable* Sender, Holder<Action> parameters)
+{
+	int count = parameters->int0Parameter;
+	const Game* game = core->GetGame();
+	int i = game->GetPartySize(false);
+	while (i-- && count) {
+		Actor* pc = game->GetPC(i, false);
+		MIC res = MoveItemCore(pc, Sender, parameters->string0Parameter, IE_INV_ITEM_UNDROPPABLE, IE_INV_ITEM_UNSTEALABLE, 1);
+		if (res == MIC::GotItem) {
+			i++;
+			count--;
+		}
+	}
+}
 
+void GameScript::TakePartyItemRange(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Game* game = core->GetGame();
+	int i = game->GetPartySize(false);
+	while (i--) {
+		Actor* ac = game->GetPC(i, false);
+		if (Distance(Sender, ac) < MAX_OPERATING_DISTANCE) {
+			while (MoveItemCore(ac, Sender, parameters->string0Parameter, IE_INV_ITEM_UNDROPPABLE, IE_INV_ITEM_UNSTEALABLE) == MIC::GotItem) {}
+		}
+	}
+}
 
+void GameScript::TakePartyItemAll(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Game* game = core->GetGame();
+	int i = game->GetPartySize(false);
+	while (i--) {
+		while (MoveItemCore(game->GetPC(i, false), Sender, parameters->string0Parameter, IE_INV_ITEM_UNDROPPABLE, IE_INV_ITEM_UNSTEALABLE) == MIC::GotItem) {}
+	}
+}
 
+//an actor can 'give' an item to a container or another actor
+void GameScript::GiveItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	MoveItemCore(Sender, tar, parameters->string0Parameter, 0, 0);
+}
 
 //this action creates an item in a container or a creature
 //if there is an object it works as GiveItemCreate
@@ -3863,6 +3926,37 @@ void GameScript::TakeItemReplace(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::TakeCreatureItems(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* victim = Scriptable::As<Actor>(tar);
+	Actor* taker = Scriptable::As<Actor>(Sender);
+	if (!victim || !taker) return;
+
+	// slot types are special, see takeitm.ids
+	// 2 EQUIPPED has to be handled separately
+	std::vector<ieDword> takeItm = { SLOT_ALL, SLOT_INVENTORY, 0, SLOT_WEAPON, SLOT_ITEM };
+	if (parameters->int0Parameter == 2) {
+		int eqs = victim->inventory.GetEquippedSlot();
+		const CREItem* slot = victim->inventory.GetSlotItem(eqs);
+		if (!slot) return;
+		MoveItemCore(victim, taker, slot->ItemResRef, 0, 0);
+		return;
+	}
+
+	int maxCount = static_cast<int>(core->SlotTypes);
+	for (int i = 0; i < maxCount; i++) {
+		ieDword id = core->QuerySlot(i);
+		ieDword sType = core->QuerySlotType(id);
+		if (!(sType & takeItm[parameters->int0Parameter])) {
+			continue;
+		}
+
+		const CREItem* slot = victim->inventory.GetSlotItem(id);
+		if (!slot) continue;
+		MoveItemCore(victim, taker, slot->ItemResRef, 0, 0);
+	}
+}
 
 //same as equipitem, but with additional slots parameter, and object to perform action
 // XEquipItem("00Troll1",Myself,SLOT_RING_LEFT,TRUE)
@@ -4052,12 +4146,140 @@ void GameScript::DropInventoryEX(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::GivePartyAllEquipment(Scriptable* Sender, Holder<Action> /*parameters*/)
+{
+	const Actor* scr = Scriptable::As<Actor>(Sender);
+	if (!scr) {
+		return;
+	}
+	const Game* game = core->GetGame();
+	// pick the first actor first
+	for (int i = 0; i < game->GetPartySize(false); i++) {
+		Actor* tar = game->GetPC(i, false);
+		//don't try to give self, it would be an infinite loop
+		if (tar == scr)
+			continue;
+		while (MoveItemCore(Sender, tar, "", 0, 0) != MIC::NoItem) {}
+	}
+}
+
+//This is unsure, Plunder could be just handling ground piles and not dead actors
+void GameScript::Plunder(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (Sender->Type != ST_ACTOR) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Scriptable* tar = GetStoredActorFromObject(Sender, std::move(parameters));
+	if (!tar) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//you must be joking
+	if (tar == Sender) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// can plunder only dead actors
+	const Actor* scr = Scriptable::As<Actor>(tar);
+	if (scr && !(scr->BaseStats[IE_STATE_ID] & STATE_DEAD)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	if (PersonalDistance(Sender, tar) > MAX_OPERATING_DISTANCE) {
+		MoveNearerTo(Sender, tar->Pos, MAX_OPERATING_DISTANCE, MNT::None);
+		return;
+	}
+	//move all movable item from the target to the Sender
+	//the rest will be dropped at the feet of Sender
+	while (MoveItemCore(tar, Sender, "", 0, 0) != MIC::NoItem) {}
+	Sender->ReleaseCurrentAction();
+}
+
+void GameScript::MoveInventory(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* src = GetScriptableFromObject(Sender, parameters);
+	if (!src || src->Type != ST_ACTOR) {
+		return;
+	}
+	Scriptable* tar = GetScriptableFromObject2(Sender, std::move(parameters));
+	if (!tar) {
+		return;
+	}
+	//don't try to move to self, it would create infinite loop
+	if (src == tar)
+		return;
+	//move all movable item from the target to the Sender
+	//the rest will be dropped at the feet of Sender
+	while (MoveItemCore(src, tar, "", 0, 0) != MIC::NoItem) {}
+}
 
 
+// gemrb extension
+void GameScript::TakeItemList(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar || tar->Type != ST_ACTOR) {
+		return;
+	}
+	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
+	if (!tab) {
+		return;
+	}
 
+	TableMgr::index_t rows = tab->GetRowCount();
+	for (TableMgr::index_t i = 0; i < rows; ++i) {
+		MoveItemCore(tar, Sender, tab->QueryField(i, 0), 0, IE_INV_ITEM_UNSTEALABLE);
+	}
+}
 
+void GameScript::TakeItemListParty(Scriptable* Sender, Holder<Action> parameters)
+{
+	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
+	if (!tab) {
+		return;
+	}
+	const Game* game = core->GetGame();
+	TableMgr::index_t rows = tab->GetRowCount();
+	for (TableMgr::index_t i = 0; i < rows; ++i) {
+		int j = game->GetPartySize(false);
+		while (j--) {
+			Actor* tar = game->GetPC(j, false);
+			MoveItemCore(tar, Sender, tab->QueryField(i, 0), 0, IE_INV_ITEM_UNSTEALABLE);
+		}
+	}
+}
 
-
+void GameScript::TakeItemListPartyNum(Scriptable* Sender, Holder<Action> parameters)
+{
+	auto tab = core->gamedata->LoadTable(parameters->resref0Parameter);
+	if (!tab) {
+		return;
+	}
+	const Game* game = core->GetGame();
+	TableMgr::index_t rows = tab->GetRowCount();
+	int count = parameters->int0Parameter;
+	for (TableMgr::index_t i = 0; i < rows; ++i) {
+		int j = game->GetPartySize(false);
+		while (j--) {
+			Actor* tar = game->GetPC(j, false);
+			MIC res = MoveItemCore(tar, Sender, tab->QueryField(i, 0), 0, IE_INV_ITEM_UNSTEALABLE);
+			if (res == MIC::GotItem) {
+				j++;
+				count--;
+			}
+			if (!count) break;
+		}
+	}
+	if (count == 1) {
+		// grant the default table item to the Sender in regular games
+		Holder<Action> params = Action::MakeAction();
+		params->resref0Parameter = tab->QueryDefault();
+		CreateItem(Sender, std::move(params));
+	}
+}
 
 //bg2
 void GameScript::SetRestEncounterProbabilityDay(Scriptable* Sender, Holder<Action> parameters)
@@ -6730,7 +6952,35 @@ void GameScript::ForceRandomEncounter(Scriptable* Sender, Holder<Action> paramet
 	core->GetGame()->RandomEncounterArea = parameters->resref0Parameter;
 }
 
+void GameScript::RemoveStoreItem(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	::ie::RemoveStoreItem(parameters->resref0Parameter, parameters->resref1Parameter, parameters->int0Parameter);
+}
 
+void GameScript::AddStoreItem(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	Store* store = core->gamedata->GetStore(parameters->resref0Parameter);
+	if (!store) {
+		Log(LogLevel::Error, "GameScript", "AddStoreItem: store {} cannot be opened!", parameters->resref0Parameter);
+		return;
+	}
+
+	CREItem* itm = new CREItem();
+	if (!CreateItemCore(itm, parameters->resref1Parameter, 1, 0, 0)) {
+		delete itm;
+		return;
+	}
+	itm->Flags |= parameters->int1Parameter; // should we just set instead?
+
+	// we could complicate and take item->MaxStackAmount into account, but AddItem can take care of everything
+	while (parameters->int0Parameter--) {
+		store->AddItem(itm);
+	}
+	delete itm;
+	// store changed, save it
+	core->gamedata->SaveStore(store);
+	return;
+}
 
 void GameScript::DestroyGroundPiles(Scriptable* Sender, Holder<Action> /*parameters*/)
 {

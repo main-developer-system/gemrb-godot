@@ -2165,7 +2165,21 @@ bool Game::OnlyNPCsSelected() const
 	return !hasPC;
 }
 
+void Game::MovePCs(const ResRef& targetArea, const Point& targetPoint, int orientation) const
+{
+	for (const auto& pc : PCs) {
+		MoveBetweenAreasCore(pc, targetArea, targetPoint, orientation, true);
+	}
+}
 
+void Game::MoveFamiliars(const ResRef& targetArea, const Point& targetPoint, int orientation) const
+{
+	for (const auto& npc : NPCs) {
+		if (npc->GetBase(IE_EA) == EA_FAMILIAR && npc->GetCurrentArea()) {
+			MoveBetweenAreasCore(npc, targetArea, targetPoint, orientation, true);
+		}
+	}
+}
 
 bool Game::IsTargeted(ieDword gid) const
 {

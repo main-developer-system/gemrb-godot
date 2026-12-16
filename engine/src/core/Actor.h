@@ -19,6 +19,7 @@
 #include "Projectile.h"
 #include "ScriptedAnimation.h"
 #include "Spellbook.h"
+#include "Tables.h" // TableMgr (GemRB gets it through Game.h)
 
 #include "Audio.h"
 #include "Movable.h"

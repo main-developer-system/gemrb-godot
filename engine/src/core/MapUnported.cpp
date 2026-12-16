@@ -45,12 +45,6 @@ void Map::DrawMap(const Region& viewport, FogRenderer& fogRenderer, uint32_t dFl
 	ReportUnported("Map::DrawMap");
 }
 
-Actor* Map::GetItemByDialog(const ResRef& resref) const
-{
-	ReportUnported("Map::GetItemByDialog");
-	return {};
-}
-
 Actor* Map::GetActorByResource(const ResRef& resref) const
 {
 	ReportUnported("Map::GetActorByResource");

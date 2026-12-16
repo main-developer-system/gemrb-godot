@@ -49,10 +49,10 @@ enum class MNT {
 int GetReaction(const Actor* target, const Scriptable* Sender);
 ieWordSigned GetHappiness(const Scriptable* Sender, int reputation);
 int GetHPPercent(const Scriptable* Sender);
-// deferred: unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName);
-// deferred: bool StoreHasItemCore(const ResRef& storename, const ResRef& itemname);
-// deferred: bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword count = 0);
-// deferred: bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword flags, ieDword itemFlags = 0, int negate = 0);
+unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName);
+bool StoreHasItemCore(const ResRef& storename, const ResRef& itemname);
+bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword count = 0);
+bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword flags, ieDword itemFlags = 0, int negate = 0);
 void ClickCore(Scriptable* Sender, const MouseEvent& me, int speed);
 void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool onlyone);
 void CreateVisualEffectCore(Actor* target, const ResRef& effect, int iterations);
@@ -62,7 +62,7 @@ void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool trap
 void ChangeAnimationCore(Actor* src, const ResRef& replacement, bool effect);
 void PolymorphCopyCore(const Actor* src, Actor* tar);
 void CreateCreatureCore(Scriptable* Sender, Holder<Action> parameters, int flags);
-// deferred: MIC MoveItemCore(Scriptable* Sender, Scriptable* target, const ResRef& resref, int flags, int setflag, int count = 0);
+MIC MoveItemCore(Scriptable* Sender, Scriptable* target, const ResRef& resref, int flags, int setflag, int count = 0);
 void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword flags, bool untilsee);
 bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ieWord expiry = 0);
 void AttackCore(Scriptable* Sender, Scriptable* target, int flags);

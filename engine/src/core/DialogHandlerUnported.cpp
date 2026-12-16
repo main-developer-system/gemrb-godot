@@ -3,6 +3,8 @@
 // GemRB's DialogHandler.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "DialogHandler.h"
+#include "Dialog.h"
+#include "DialogMgr.h"
 #include "DisplayMessage.h"
 #include "Game.h"
 #include "GameData.h"
@@ -17,17 +19,6 @@
 
 namespace ie {
 
-void DialogHandler::UpdateJournalForTransition(const Holder<DialogTransition> tr) const
-{
-	ReportUnported("DialogHandler::UpdateJournalForTransition");
-}
-
-bool DialogHandler::InitDialog(Scriptable* spk, Scriptable* tgt, const ResRef& dialogRef, ieDword si)
-{
-	ReportUnported("DialogHandler::InitDialog");
-	return {};
-}
-
 void DialogHandler::EndDialog(bool try_to_break)
 {
 	ReportUnported("DialogHandler::EndDialog");
@@ -36,12 +27,6 @@ void DialogHandler::EndDialog(bool try_to_break)
 int DialogHandler::DialogChooseTransition(unsigned int choose, Scriptable*& target, Actor*& tgta, Actor* speaker)
 {
 	ReportUnported("DialogHandler::DialogChooseTransition");
-	return {};
-}
-
-const std::unordered_set<ieStrRef>* DialogHandler::SpokenChoices() const
-{
-	ReportUnported("DialogHandler::SpokenChoices");
 	return {};
 }
 

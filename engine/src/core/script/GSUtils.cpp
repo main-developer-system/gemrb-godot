@@ -180,8 +180,63 @@ bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot)
 	return false;
 }
 
+unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName)
+{
+	const Store* store = core->gamedata->GetStore(storeName);
+	if (!store) {
+		Log(LogLevel::Error, "GameScript", "Store cannot be opened!");
+		return 0;
+	}
 
+	unsigned int count = store->CountItems(itemName);
+	return count;
+}
 
+bool StoreHasItemCore(const ResRef& storename, const ResRef& itemname)
+{
+	const Store* store = core->gamedata->GetStore(storename);
+	if (!store) {
+		Log(LogLevel::Error, "GameScript", "Store cannot be opened!");
+		return false;
+	}
+
+	bool ret = false;
+	//don't use triggers (pst style), it would be possible to create infinite loops
+	if (store->FindItem(itemname, false) != (unsigned int) -1) {
+		ret = true;
+	}
+	// Don't call core->gamedata->SaveStore, we don't change it, and it remains cached.
+	return ret;
+}
+
+static bool StoreGetItemCore(CREItem& item, const ResRef& storename, const ResRef& itemname, unsigned int count)
+{
+	Store* store = core->gamedata->GetStore(storename);
+	if (!store) {
+		Log(LogLevel::Error, "GameScript", "Store cannot be opened!");
+		return false;
+	}
+
+	//RemoveItem doesn't use trigger, and hopefully this will always run on bags (with no triggers)
+	unsigned int idx = store->FindItem(itemname, false);
+	if (idx == (unsigned int) -1) return false;
+
+	STOItem* si = store->GetItem(idx, false);
+	item.CopySTOItem(si);
+	if (item.MaxStackAmount) {
+		item.Usages[0] = count;
+	}
+	if (si->InfiniteSupply != -1) {
+		if (si->AmountInStock > count) {
+			si->AmountInStock -= count;
+		} else {
+			store->RemoveItem(si);
+		}
+		//store changed, save it
+		core->gamedata->SaveStore(store);
+	}
+	return true;
+}
 
 void ClickCore(Scriptable* Sender, const MouseEvent& me, int speed)
 {
@@ -293,8 +348,70 @@ void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool only
 	}
 }
 
+//check if an inventory (container or actor) has item (could be recursive ?)
+bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword flags, ieDword itemFlags, int negate)
+{
+	if (inventory->HasItem(itemname, flags, itemFlags, negate)) {
+		return true;
+	}
+	int i = inventory->GetSlotCount();
+	while (i--) {
+		//maybe we could speed this up if we mark bag items with a flags bit
+		const CREItem* itemslot = inventory->GetSlotItem(i);
+		if (!itemslot)
+			continue;
+		const Item* item = core->gamedata->GetItem(itemslot->ItemResRef);
+		if (!item)
+			continue;
+		bool ret = false;
+		if (core->CheckItemType(item, SLOT_BAG)) {
+			//the store is the same as the item's name
+			ret = StoreHasItemCore(itemslot->ItemResRef, itemname);
+		}
+		core->gamedata->FreeItem(item, itemslot->ItemResRef);
+		if (ret) {
+			return true;
+		}
+	}
+	return false;
+}
 
+bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword count)
+{
+	Store* store = core->gamedata->GetStore(storeName);
+	if (!store) {
+		Log(LogLevel::Error, "GameScript", "Store cannot be opened!");
+		return false;
+	}
+	store->RemoveItemByName(itemName, count);
+	// store changed, save it
+	core->gamedata->SaveStore(store);
+	return true;
+}
 
+//finds and takes an item from a container in the given inventory
+static bool GetItemContainer(CREItem& itemslot2, const Inventory* inventory, const ResRef& itemname, int count)
+{
+	int i = inventory->GetSlotCount();
+	while (i--) {
+		//maybe we could speed this up if we mark bag items with a flags bit
+		const CREItem* itemslot = inventory->GetSlotItem(i);
+		if (!itemslot)
+			continue;
+		const Item* item = core->gamedata->GetItem(itemslot->ItemResRef);
+		if (!item)
+			continue;
+		bool ret = core->CheckItemType(item, SLOT_BAG);
+		core->gamedata->FreeItem(item, itemslot->ItemResRef);
+		if (!ret)
+			continue;
+		//the store is the same as the item's name
+		if (StoreGetItemCore(itemslot2, itemslot->ItemResRef, itemname, count)) {
+			return true;
+		}
+	}
+	return false;
+}
 
 
 
@@ -380,6 +497,94 @@ int SeeCore(Scriptable* Sender, const Trigger* parameters, int extraFlags)
 	return 0;
 }
 
+// transferring item from Sender to target
+//if target has no inventory, the item will be destructed
+//if target can't get it, it will be dropped at its feet
+MIC MoveItemCore(Scriptable* Sender, Scriptable* target, const ResRef& resref, int flags, int setflag, int count)
+{
+	Inventory* myinv;
+	Map* map;
+	// track whether we are dealing with our party and need to display feedback
+	bool lostitem = false;
+	bool gotitem = false;
+
+	if (!target) {
+		return MIC::Invalid;
+	}
+	map = Sender->GetCurrentArea();
+	Actor* tmp = nullptr;
+	switch (Sender->Type) {
+		case ST_ACTOR:
+			tmp = Scriptable::As<Actor>(Sender);
+			myinv = &tmp->inventory;
+			if (tmp->InParty) lostitem = true;
+			break;
+		case ST_CONTAINER:
+			myinv = &((Container*) Sender)->inventory;
+			break;
+		default:
+			return MIC::Invalid;
+	}
+	CREItem* item;
+	myinv->RemoveItem(resref, flags, &item, count);
+
+	//there was no item in the inventory itself, try with containers in the inventory
+	if (!item) {
+		item = new CREItem();
+
+		if (count <= 0) count = 1;
+		if (!GetItemContainer(*item, myinv, resref, count)) {
+			delete item;
+			item = nullptr;
+		}
+	}
+
+	if (!item) {
+		// nothing was removed
+		return MIC::NoItem;
+	}
+
+	item->Flags |= setflag;
+	Actor* targetActor = Scriptable::As<Actor>(target);
+	switch (target->Type) {
+		case ST_ACTOR:
+			if (targetActor->GetBase(IE_EA) == EA_FAMILIAR) {
+				targetActor = core->GetGame()->FindPC(1);
+			}
+			myinv = &targetActor->inventory;
+			if (targetActor->InParty) gotitem = true;
+			break;
+		case ST_CONTAINER:
+			myinv = &((Container*) target)->inventory;
+			break;
+		default:
+			myinv = nullptr;
+			break;
+	}
+	if (lostitem && !gotitem) {
+		displaymsg->DisplayMsgCentered(HCStrings::LostItem, FT_ANY, GUIColors::XPCHANGE);
+	}
+
+	if (!myinv) {
+		delete item;
+		return MIC::GotItem; // actually it was lost, not gained
+	}
+	if (myinv->AddSlotItem(item, SLOT_ONLYINVENTORY) != ASI_SUCCESS) {
+		// drop it at my feet
+		map->AddItemToLocation(target->Pos, item);
+		if (gotitem) {
+			if (targetActor && targetActor->InParty) {
+				targetActor->VerbalConstant(Verbal::InventoryFull);
+			}
+			displaymsg->DisplayMsgCentered(HCStrings::InventoryFullItemDrop, FT_ANY, GUIColors::XPCHANGE);
+		}
+		return MIC::Full;
+	}
+	if (gotitem && !lostitem) {
+		displaymsg->DisplayMsgCentered(HCStrings::GotItem, FT_ANY, GUIColors::XPCHANGE);
+	}
+	return MIC::GotItem;
+}
 
 void PolymorphCopyCore(const Actor* src, Actor* tar)
 {

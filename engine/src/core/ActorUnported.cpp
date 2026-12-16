@@ -136,12 +136,6 @@ String Actor::GetSoundFolder(int full, const ResRef& overrideSet) const
 	return {};
 }
 
-bool Actor::InvalidSpellTarget(int spellnum, Actor* caster, int range) const
-{
-	ReportUnported("Actor::InvalidSpellTarget");
-	return {};
-}
-
 void Actor::DisplayHeadHPRatio(bool showName)
 {
 	ReportUnported("Actor::DisplayHeadHPRatio");

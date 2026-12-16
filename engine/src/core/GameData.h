@@ -9,6 +9,7 @@
 #include "StringMap.h"
 #include "Animation.h"
 #include "DisplayMessage.h" // GemRB GameData.h includes it, so its users see displaymsg
+#include "Item.h" // likewise (GemRB GameData.h)
 #include "IniFile.h"
 #include "ImageMgr.h"
 #include "ResourceManager.h"
@@ -129,6 +130,15 @@ public:
 	using index_t = Table2DA::index_t;
 	GameData(const ResourceManager& rm, const std::string& gemrbDataPath, const std::string& gameType);
 	~GameData(); // in the .cpp, where Item is complete
+
+	// GemRB GameData: stores are read once (STOImporter) and kept until saved
+	Store* GetStore(const ResRef& resRef);
+	/** saves a store to the cache and frees it */
+	void SaveStore(Store* store);
+	/** saves all stores in the cache */
+	void SaveAllStores();
+	using StoreMap = ResRefMap<Store*>;
+	StoreMap stores;
 
 	const ResourceManager& RM() const { return rm; }
 	const std::string& GameType() const { return gameType; }

@@ -986,9 +986,90 @@ int GameScript::TotalItemCntExcludeLT(Scriptable* Sender, const Trigger* paramet
 	return cnt < parameters->int0Parameter;
 }
 
+//the int0 parameter is an addition, normally it is 0
+int GameScript::Contains(Scriptable* Sender, const Trigger* parameters)
+{
+	//actually this should be a container
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Container* cnt = Scriptable::As<Container>(tar);
+	if (!cnt) {
+		return 0;
+	}
 
+	if (HasItemCore(&cnt->inventory, parameters->resref0Parameter, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
 
+// gemrb extension
+int GameScript::StoreHasItem(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	return StoreHasItemCore(parameters->resref0Parameter, parameters->resref1Parameter);
+}
 
+//the int0 parameter is an addition, normally it is 0
+// also as a variant: HasItemType(object, flags, ignoreDestructible)
+// returns true if there's any matching item
+// HasItemType can't look into bags due to flags type, while HasItem does
+int GameScript::HasItem(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+
+	if (parameters->resref0Parameter.IsEmpty()) { // HasItemType
+		const Actor* actor = Scriptable::As<Actor>(scr);
+		if (!actor) {
+			return 0;
+		}
+		// it's using itemflag.ids like DestroyAllFragileEquipment, so the bits
+		// are IE_ITEM_* not IE_INV_ITEM_* that we need for StoreHasItemCore
+		ieDword flags = parameters->int0Parameter;
+		ieDword creFlags = parameters->int1Parameter ? static_cast<ieDword>(IE_INV_ITEM_DESTRUCTIBLE) : 0;
+		if (HasItemCore(&actor->inventory, "", creFlags, flags, 1)) {
+			return 1;
+		}
+		return 0;
+	}
+
+	const Inventory* inventory = nullptr;
+	switch (scr->Type) {
+		case ST_ACTOR:
+			inventory = &(static_cast<const Actor*>(scr))->inventory;
+			break;
+		case ST_CONTAINER:
+			inventory = &(static_cast<const Container*>(scr))->inventory;
+			break;
+		default:
+			break;
+	}
+	if (inventory && HasItemCore(inventory, parameters->resref0Parameter, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
+
+int GameScript::ItemIsIdentified(Scriptable* Sender, const Trigger* parameters)
+{
+	// hardcode the Nothing filtering exception (needed for most iwd2 dialog uses)
+	bool nothing = parameters->objectParameter->objectFilters[0] == 255;
+	if (nothing) {
+		// reset the filter to 19 LastTalkedToBy
+		parameters->objectParameter->objectFilters[0] = 19;
+	}
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	if (HasItemCore(&actor->inventory, parameters->resref0Parameter, IE_INV_ITEM_IDENTIFIED)) {
+		return 1;
+	}
+	return 0;
+}
 
 /** if the string is zero, then it will return true if there is any item in the slot (BG2)*/
 /** if the string is non-zero, it will return true, if the given item was in the slot (IWD2)*/
@@ -1007,6 +1088,35 @@ int GameScript::HasItemSlot(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+// gemrb extension
+//HasItemTypeSlot(Object, SLOT, ItemType)
+//returns true if the item in SLOT is of ItemType
+int GameScript::HasItemTypeSlot(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+	const Inventory* inv = &actor->inventory;
+	if (parameters->int0Parameter >= inv->GetSlotCount()) {
+		return 0;
+	}
+	const CREItem* slot = inv->GetSlotItem(parameters->int0Parameter);
+	if (!slot) {
+		return 0;
+	}
+	const Item* itm = core->gamedata->GetItem(slot->ItemResRef);
+	if (!itm) {
+		return 0;
+	}
+	int itemtype = itm->ItemType;
+	core->gamedata->FreeItem(itm, slot->ItemResRef);
+	if (itemtype == parameters->int1Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::HasItemEquipped(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1071,7 +1181,37 @@ int GameScript::Acquired(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+/** this trigger accepts a numeric parameter, this number is the same as inventory flags
+ like: 1 - identified, 2 - unstealable, 4 - stolen, 8 - undroppable, etc. */
+/** this is a GemRB extension */
+int GameScript::PartyHasItem(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
 
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		if (!actor) continue;
+		if (HasItemCore(&actor->inventory, parameters->resref0Parameter, parameters->int0Parameter)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int GameScript::PartyHasItemIdentified(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		if (HasItemCore(&actor->inventory, parameters->resref0Parameter, IE_INV_ITEM_IDENTIFIED)) {
+			return 1;
+		}
+	}
+	return 0;
+}
 
 int GameScript::InventoryFull(Scriptable* Sender, const Trigger* parameters)
 {
@@ -4476,6 +4616,36 @@ int GameScript::LT(Scriptable* /*Sender*/, const Trigger* parameters)
  */
 
 
+// does the object have an item of the specified type (itemcat.ids)? Is it equipped as well?
+int GameScript::HasItemCategory(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) return 0;
+	if (!actor->inventory.HasItemType(parameters->int0Parameter)) return 0;
+
+	int i = actor->inventory.GetSlotCount();
+	while (i--) {
+		const CREItem* itemSlot = actor->inventory.GetSlotItem(i);
+		if (!itemSlot) continue;
+
+		// different equipped status?
+		if (int(itemSlot->Flags & IE_INV_ITEM_EQUIPPED) != parameters->int1Parameter) continue;
+
+		const Item* item = core->gamedata->GetItem(itemSlot->ItemResRef);
+		if (!item) continue;
+
+		// different category?
+		if (item->ItemType != parameters->int0Parameter) {
+			core->gamedata->FreeItem(item, itemSlot->ItemResRef);
+			continue;
+		}
+
+		core->gamedata->FreeItem(item, itemSlot->ItemResRef);
+		return 1;
+	}
+	return 0;
+}
 
 // TODO: ee, returns true if a breakable cutscene has been terminated by the user
 int GameScript::CutSceneBroken(Scriptable* /*Sender*/, const Trigger* /*parameters*/)

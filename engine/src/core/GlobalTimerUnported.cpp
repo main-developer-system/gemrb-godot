@@ -8,6 +8,7 @@
 #include "Map.h"
 #include "RNG.h"
 #include "GameControl.h"
+#include "WindowManager.h"
 
 #include "script/ScriptUnported.h"
 
@@ -16,11 +17,6 @@ namespace ie {
 void GlobalTimer::DoStep(int count)
 {
 	ReportUnported("GlobalTimer::DoStep");
-}
-
-void GlobalTimer::DoFadeStep(ieDword count)
-{
-	ReportUnported("GlobalTimer::DoFadeStep");
 }
 
 } // namespace ie

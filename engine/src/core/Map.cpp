@@ -1799,6 +1799,50 @@ Scriptable* Map::GetScriptableByDialog(const ResRef& resref) const
 	return nullptr;
 }
 
+// NOTE: this function is not as general as it sounds
+// currently only looks at the party, since it is enough for the only known user
+// relies on an override item we create, with the resref matching the dialog one!
+// currently only handles dmhead, since no other users have been found yet (to avoid checking whole inventory)
+Actor* Map::GetItemByDialog(const ResRef& resref) const
+{
+	const Game* game = core->GetGame();
+	// choose the owner of the dialog via passed dialog ref
+	if (resref != ResRef("dmhead")) {
+		Log(LogLevel::Warning, "Map", "Encountered new candidate item for GetItemByDialog? {}", resref);
+		return nullptr;
+	}
+	ResRef itemref = "mertwyn";
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* pc = game->GetPC(i, true);
+		int slot = pc->inventory.FindItem(itemref, 0);
+		if (slot == -1) continue;
+		const CREItem* citem = pc->inventory.GetSlotItem(slot);
+		if (!citem) continue;
+		const Item* item = core->gamedata->GetItem(citem->ItemResRef);
+		if (!item) continue;
+		if (item->Dialog != resref) {
+			core->gamedata->FreeItem(item, citem->ItemResRef, false);
+			continue;
+		}
+		core->gamedata->FreeItem(item, citem->ItemResRef, false);
+
+		// finally, spawn (dmhead.cre) from our override as a substitute talker
+		// the cre file is set up to be invisible, invincible and immune to several things
+		Actor* surrogate = core->gamedata->GetCreature(resref);
+		if (!surrogate) {
+			error("Map", "GetItemByDialog found the right item, but creature is missing: {}!", resref);
+			// error is fatal
+		}
+		Map* map = pc->GetCurrentArea();
+		map->AddActor(surrogate, true);
+		surrogate->SetPosition(pc->Pos, false);
+
+		return surrogate;
+	}
+	return nullptr;
+}
 
 
 Actor* Map::GetActorByScriptName(const ieVariable& name) const

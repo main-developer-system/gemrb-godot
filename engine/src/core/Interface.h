@@ -26,6 +26,7 @@
 #include <vector>
 #include "GFFlags.h"
 #include "Game.h"
+#include "GameData.h" // as in GemRB Interface.h
 #include "Region.h"
 
 #include <bitset>

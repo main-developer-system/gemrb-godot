@@ -6,7 +6,8 @@
 
 
 #include "Animation.h"
-#include "GameData.h"
+#include "EnumIndex.h"
+#include "Images.h" // Palette
 #include "Orientation.h"
 #include "ie_types.h"
 
@@ -14,6 +15,8 @@
 #include <memory>
 
 namespace ie {
+
+class GameData;
 
 #define AV_PREFIX1     0
 #define AV_PREFIX2     1

@@ -1,4 +1,4 @@
-// ---- deferred: member access into incomplete type 'GameData'
+// ---- deferred: no member named 'Error' in 'ie::DataStream'; did you mean 'error'?
 bool KeyMap::InitializeKeyMap(const path_t& inifile, const ResRef& tablefile)
 {
 	AutoTable kmtable = core->gamedata->LoadTable(tablefile);

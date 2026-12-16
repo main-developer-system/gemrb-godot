@@ -46,6 +46,51 @@ void Movable::SetStanceDirect(unsigned int arg)
 	StanceID = static_cast<unsigned char>(arg);
 }
 
+void Movable::SetStance(unsigned int arg)
+{
+	// don't modify stance from dead back to anything if the actor is dead
+	if ((StanceID == IE_ANI_TWITCH || StanceID == IE_ANI_DIE) && (arg != IE_ANI_TWITCH)) {
+		if (GetInternalFlag() & IF_REALLYDIED) {
+			Log(LogLevel::Warning, "Movable", "Stance overridden by death");
+			return;
+		}
+	}
+
+	if (arg >= MAX_ANIMS) {
+		SetStanceDirect(IE_ANI_AWAKE);
+		Log(LogLevel::Error, "Movable", "Tried to set invalid stance id({})", arg);
+		return;
+	}
+
+	Actor* caster = Scriptable::As<Actor>(this);
+	if (StanceID == IE_ANI_CONJURE && StanceID != arg) {
+		if (caster && caster->castingSound) {
+			caster->castingSound->Stop();
+			caster->castingSound.reset();
+		}
+	}
+
+	SetStanceDirect(arg);
+
+	if (StanceID == IE_ANI_ATTACK) {
+		// Set stance to a random attack animation
+		int random = RAND(0, 99);
+		if (random < AttackMovements[0]) {
+			SetStanceDirect(IE_ANI_ATTACK_BACKSLASH);
+		} else if (random < AttackMovements[0] + AttackMovements[1]) {
+			SetStanceDirect(IE_ANI_ATTACK_SLASH);
+		} else {
+			SetStanceDirect(IE_ANI_ATTACK_JAB);
+		}
+	}
+
+	// this doesn't get hit on movement, since movement overrides the stance manually
+	// but it is needed for the twang/clank when an actor stops moving
+	// a lot of other stances would get skipped later, since we check we're out of combat
+	if (caster) {
+		caster->PlayArmorSound();
+	}
+}
 
 void Movable::SetOrientation(orient_t value, bool slow)
 {

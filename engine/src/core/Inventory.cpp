@@ -803,6 +803,57 @@ bool Inventory::DropItemAtLocation(unsigned int slot, unsigned int flags, Map* m
 	return true;
 }
 
+bool Inventory::DropItemAtLocation(const ResRef& resRef, unsigned int flags, Map* map, const Point& loc)
+{
+	bool dropped = false;
+
+	if (!map) {
+		return false;
+	}
+
+	//this loop is going from start
+	for (size_t i = 0; i < Slots.size(); i++) {
+		//these slots will never 'drop' the item
+		if ((i == (unsigned int) SLOT_FIST) || (i == (unsigned int) SLOT_MAGIC)) {
+			continue;
+		}
+		CREItem* item = Slots[i];
+		if (!item) {
+			continue;
+		}
+		//if you want to drop undroppable items, simply set IE_INV_UNDROPPABLE
+		//by default, it won't drop them
+		if (((flags ^ IE_INV_ITEM_UNDROPPABLE) & item->Flags) != flags) {
+			continue;
+		}
+		if (!resRef.IsEmpty() && item->ItemResRef != resRef) {
+			continue;
+		}
+		// mark it as unequipped, so it doesn't cause problems in stores
+		item->Flags &= ~IE_INV_ITEM_EQUIPPED;
+		map->AddItemToLocation(loc, item);
+		dropped = true;
+		KillSlot(i);
+		//if it isn't all items then we stop here
+		if (!resRef.IsEmpty())
+			break;
+	}
+
+	//dropping gold too
+	if (resRef.IsEmpty()) {
+		if (!Owner->GetBase(IE_GOLD)) {
+			return dropped;
+		}
+		CREItem* gold = new CREItem();
+		if (CreateItemCore(gold, core->GoldResRef, static_cast<int>(Owner->BaseStats[IE_GOLD]), 0, 0)) {
+			map->AddItemToLocation(loc, gold);
+		} else {
+			delete gold;
+		}
+		Owner->BaseStats[IE_GOLD] = 0;
+	}
+	return dropped;
+}
 
 CREItem* Inventory::GetSlotItem(ieDword slot) const
 {
@@ -1548,7 +1599,41 @@ int Inventory::FindCandidateSlot(int slottype, size_t first_slot, const ResRef& 
 	return -1;
 }
 
+void Inventory::AddSlotItemRes(const ResRef& ItemResRef, int SlotID, int Charge0, int Charge1, int Charge2, ieWord expiry)
+{
+	CREItem* TmpItem = new CREItem();
+	if (CreateItemCore(TmpItem, ItemResRef, Charge0, Charge1, Charge2, expiry)) {
+		int ret = AddSlotItem(TmpItem, SlotID);
+		if (ret != ASI_SUCCESS) {
+			// put the remainder on the ground
+			Map* area = core->GetGame()->GetCurrentArea();
+			if (area) {
+				// create or reuse the existing pile
+				area->AddItemToLocation(Owner->Pos, TmpItem);
+			} else {
+				Log(LogLevel::Error, "Inventory", "AddSlotItemRes: argh, no area and the inventory is full, bailing out!");
+				delete TmpItem;
+			}
+		}
+	} else {
+		delete TmpItem;
+	}
+}
 
+void Inventory::SetSlotItemRes(const ResRef& ItemResRef, size_t SlotID, int Charge0, int Charge1, int Charge2)
+{
+	if (!ItemResRef.IsEmpty()) {
+		CREItem* TmpItem = new CREItem();
+		if (CreateItemCore(TmpItem, ItemResRef, Charge0, Charge1, Charge2)) {
+			SetSlotItem(TmpItem, (unsigned int) SlotID);
+		} else {
+			delete TmpItem;
+		}
+	} else {
+		//if the item isn't creatable, we still destroy the old item
+		KillSlot(SlotID);
+	}
+}
 
 ieWord Inventory::GetShieldItemType() const
 {

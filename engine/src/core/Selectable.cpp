@@ -4,6 +4,7 @@
 
 #include "Selectable.h"
 
+#include "GUIAnimation.h"
 #include "Video.h"
 
 namespace ie {
@@ -28,6 +29,35 @@ int Selectable::CircleSize2Radius() const
 	return CircleSize2Radius(this->circleSize);
 }
 
+void Selectable::DrawCircle(const Point& p) const
+{
+	if (circleSize <= 0) {
+		return;
+	}
+
+	Color mix;
+	const Color* col = &selectedColor;
+	Holder<Sprite2D> sprite = circleBitmap[0];
+
+	if (Selected && !Over) {
+		sprite = circleBitmap[1];
+	} else if (Over) {
+		mix = GlobalColorCycle.Blend(overColor, selectedColor);
+		col = &mix;
+	} else if (IsPC()) {
+		// only dim base EA colors
+		if (*col == ColorGreen || *col == ColorBlue || *col == ColorRed) col = &overColor;
+	}
+
+	if (sprite) {
+		VideoDriver->BlitSprite(sprite, Pos - p);
+	} else {
+		auto baseSize = CircleSize2Radius() * sizeFactor;
+		const Size s(baseSize * 8, baseSize * 6);
+		const Region r(Pos - p - s.Center(), s);
+		VideoDriver->DrawEllipse(r, *col);
+	}
+}
 
 // Check if P is over our ground circle
 // we can be anywhere in our searchmap footprint, so check from the center
