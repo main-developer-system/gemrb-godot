@@ -8,6 +8,7 @@
 
 #include "StringMap.h"
 #include "Animation.h"
+#include "DisplayMessage.h" // GemRB GameData.h includes it, so its users see displaymsg
 #include "IniFile.h"
 #include "ImageMgr.h"
 #include "ResourceManager.h"

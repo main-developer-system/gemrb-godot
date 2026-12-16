@@ -106,6 +106,8 @@ func _load() -> void:
 	area.set_hour(hour)
 	print(areas[index], " ", area.get_are_info())
 	for d in area.get_doors(): print("  door ", d)
+	for d in area.get_containers(): print("  container ", d)
+	for d in area.get_regions(): print("  region ", d)
 	var sz := area.get_area_size()
 	cam.position = sz / 2
 	cam.zoom = Vector2.ONE
@@ -187,6 +189,7 @@ func _scripted_clicks() -> void:
 	print("click ", at, " tick ", area.get_game_ticks(), " cursor ", cursor, " door '", door, "' open ", door_was, " selected ", names)
 	next_click_tick = area.get_game_ticks() + 90
 	if door != "": _report_door_later(door, door_was)
+	else: _report_party_later(at)
 
 func _report_door_later(door: String, was: bool) -> void:
 	var until := area.get_game_ticks() + 85
@@ -194,6 +197,15 @@ func _report_door_later(door: String, was: bool) -> void:
 	var where := []
 	for a in party: where.append(a.get_map_position())
 	print("  door '", door, "' was open ", was, ", now open ", area.is_door_open(door), "; party at ", where)
+
+func _report_party_later(at: Vector2) -> void:
+	var until := area.get_game_ticks() + 85
+	while area.get_game_ticks() < until: await get_tree().process_frame
+	var where := []
+	for a in party: where.append(a.get_map_position())
+	print("  after click ", at, ": party at ", where, " area ", area.get_are_name(), " open container '", area.get_open_container(), "'")
+	for r in area.get_regions():
+		if r["text_showing"]: print("  region '", r["script_name"], "' shows: ", r["text"])
 
 func _process(delta: float) -> void:
 	_scripted_clicks()

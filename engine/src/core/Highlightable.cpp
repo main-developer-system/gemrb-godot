@@ -79,8 +79,111 @@ bool Highlightable::TriggerTrap(int /*skill*/, ieDword ID)
 }
 
 
+bool Highlightable::TryBashLock(Actor* actor, ieWord lockDifficulty, HCStrings failStr)
+{
+	// Get the strength bonus against lock difficulty
+	int bonus;
+	unsigned int roll;
+	ieWord adjLockDiff = lockDifficulty;
 
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
+		bonus = actor->GetAbilityBonus(IE_STR);
+		roll = RAND(1, 20) + bonus;
+		adjLockDiff = lockDifficulty / 6 + 9;
+	} else {
+		int str = actor->GetStat(IE_STR);
+		int strEx = actor->GetStat(IE_STREXTRA);
+		bonus = core->GetStrengthBonus(2, str, strEx); // BEND_BARS_LIFT_GATES
+		roll = actor->LuckyRoll(1, 10, bonus, 0);
+	}
 
+	actor->FaceTarget(this);
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
+		// ~Bash door check. Roll %d + %d Str mod > %d door DC.~
+		// there is no separate string for non-doors
+		displaymsg->DisplayRollStringName(ieStrRef::ROLL1, GUIColors::LIGHTGREY, actor, roll, bonus, adjLockDiff);
+	}
+
+	if (roll < adjLockDiff || lockDifficulty == 100) {
+		displaymsg->DisplayMsgAtLocation(failStr, FT_ANY, actor, actor, GUIColors::XPCHANGE);
+		return false;
+	}
+
+	// This is ok, bashdoor also sends the unlocked trigger
+	AddTrigger(TriggerEntry(trigger_unlocked, actor->GetGlobalID()));
+	ImmediateEvent();
+	core->GetGameControl()->ResetTargetMode();
+	return true;
+}
+
+bool Highlightable::TryPickLock(Actor* actor, ieWord lockDifficulty, ieStrRef customFailStr, HCStrings failStr)
+{
+	if (lockDifficulty == 100) {
+		if (int(customFailStr) && customFailStr != ieStrRef::INVALID) {
+			displaymsg->DisplayStringName(customFailStr, GUIColors::XPCHANGE, actor, STRING_FLAGS::SOUND | STRING_FLAGS::SPEECH);
+		} else {
+			displaymsg->DisplayMsgAtLocation(failStr, FT_ANY, actor, actor, GUIColors::XPCHANGE);
+		}
+		return false;
+	}
+
+	int stat = actor->GetStat(IE_LOCKPICKING);
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
+		int skill = actor->GetSkill(IE_LOCKPICKING);
+		if (skill == 0) { // a trained skill, make sure we fail
+			stat = 0;
+		} else {
+			stat *= 7; // convert to percent (magic 7 is from RE)
+			int dexmod = actor->GetAbilityBonus(IE_DEX);
+			displaymsg->DisplayRollStringName(ieStrRef::ROLL11, GUIColors::LIGHTGREY, actor, stat - dexmod, lockDifficulty, dexmod);
+		}
+	}
+	if (stat < (int) lockDifficulty) {
+		displaymsg->DisplayMsgAtLocation(HCStrings::LockpickFailed, FT_ANY, actor, actor, GUIColors::XPCHANGE);
+		AddTrigger(TriggerEntry(trigger_picklockfailed, actor->GetGlobalID()));
+		core->GetAudioPlayback().PlayDefaultSound(DS_PICKFAIL, SFXChannel::Hits);
+		return false;
+	}
+
+	core->GetGameControl()->ResetTargetMode();
+	displaymsg->DisplayMsgAtLocation(HCStrings::LockpickDone, FT_ANY, actor, actor);
+	core->GetAudioPlayback().PlayDefaultSound(DS_PICKLOCK, SFXChannel::Hits);
+	AddTrigger(TriggerEntry(trigger_unlocked, actor->GetGlobalID()));
+	ImmediateEvent();
+
+	int xp = core->gamedata->GetXPBonus(XP_LOCKPICK, actor->GetXPLevel(1));
+	const Game* game = core->GetGame();
+	game->ShareXP(xp, SX_DIVIDE);
+	return true;
+}
+
+// detect this trap, using a skill, skill could be set to 256 for 'sure'
+// skill is the all around modified trap detection skill
+// a trapdetectiondifficulty of 100 means impossible detection short of a spell
+void Highlightable::DetectTrap(int skill, ieDword actorID)
+{
+	if (!CanDetectTrap()) return;
+	if (TrapDetected) return;
+	if (!Scripts[0]) return;
+	if (skill >= 100 && skill != 256) skill = 100;
+
+	int check = 0;
+	Actor* detective = core->GetGame()->GetActorByGlobalID(actorID);
+	assert(detective);
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
+		// ~Search (detect traps) check. Search skill %d vs. trap's difficulty %d (searcher's %d INT bonus).~
+		int bonus = detective->GetAbilityBonus(IE_INT);
+		displaymsg->DisplayRollStringName(ieStrRef::ROLL13, GUIColors::LIGHTGREY, detective, skill - bonus, TrapDetectionDiff / 5, bonus);
+		check = skill * 7;
+	} else {
+		check = skill / 2 + core->Roll(1, skill / 2, 0);
+	}
+	if (check > TrapDetectionDiff) {
+		SetTrapDetected(1); // probably could be set to the player #?
+		AddTrigger(TriggerEntry(trigger_detected, actorID));
+		displaymsg->DisplayMsgAtLocation(HCStrings::TrapFound, FT_ANY, detective, detective, GUIColors::WHITE);
+	}
+}
 
 bool Highlightable::PossibleToSeeTrap() const
 {
@@ -112,5 +215,53 @@ void Highlightable::SetTrapDetected(int detected)
 	}
 }
 
+void Highlightable::TryDisarm(Actor* actor)
+{
+	if (!Trapped || !TrapDetected) return;
+
+	int skill = actor->GetStat(IE_TRAPS);
+	int roll = 0;
+	int bonus = 0;
+	int trapDC = TrapRemovalDiff;
+
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
+		skill = actor->GetSkill(IE_TRAPS);
+		roll = core->Roll(1, 20, 0);
+		bonus = actor->GetAbilityBonus(IE_INT);
+		trapDC = TrapRemovalDiff / 7 + 10; // oddity from the original
+		if (skill == 0) { // a trained skill
+			trapDC = 100;
+		}
+	} else {
+		roll = core->Roll(1, skill / 2, 0);
+		skill /= 2;
+	}
+
+	int check = skill + roll + bonus;
+	if (check > trapDC) {
+		AddTrigger(TriggerEntry(trigger_disarmed, actor->GetGlobalID()));
+		// trap removed
+		Trapped = 0;
+		if (core->HasFeature(GFFlags::RULES_3ED)) {
+			// ~Successful Disarm Device - d20 roll %d + Disarm Device skill %d + INT mod %d >= Trap DC %d~
+			displaymsg->DisplayRollStringName(ieStrRef::ROLL6, GUIColors::LIGHTGREY, actor, roll, skill - bonus, bonus, trapDC);
+		}
+		displaymsg->DisplayMsgAtLocation(HCStrings::DisarmDone, FT_ANY, actor, actor);
+		int xp = core->gamedata->GetXPBonus(XP_DISARM, actor->GetXPLevel(1));
+		const Game* game = core->GetGame();
+		game->ShareXP(xp, SX_DIVIDE);
+		core->GetGameControl()->ResetTargetMode();
+		core->GetAudioPlayback().PlayDefaultSound(DS_DISARMED, SFXChannel::Hits);
+	} else {
+		AddTrigger(TriggerEntry(trigger_disarmfailed, actor->GetGlobalID()));
+		if (core->HasFeature(GFFlags::RULES_3ED)) {
+			// ~Failed Disarm Device - d20 roll %d + Disarm Device skill %d + INT mod %d >= Trap DC %d~
+			displaymsg->DisplayRollStringName(ieStrRef::ROLL6, GUIColors::LIGHTGREY, actor, roll, skill - bonus, bonus, trapDC);
+		}
+		displaymsg->DisplayMsgAtLocation(HCStrings::DisarmFail, FT_ANY, actor, actor);
+		TriggerTrap(skill, actor->GetGlobalID());
+	}
+	ImmediateEvent();
+}
 
 }

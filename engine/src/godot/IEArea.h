@@ -60,6 +60,9 @@ public:
 	bool is_door_open(const String& name) const;
 	String get_door_at(const Vector2i& pos) const; // Door::HitTest; "" if none
 	Array get_doors() const; // {name, open, pos, secret, locked} per door
+	Array get_containers() const; // {script_name, pos, click, items, flags, trapped, pile}
+	String get_open_container() const; // the container an actor opened, or ""
+	Array get_regions() const; // {script_name, type, pos, click, destination, trapped, flags}
 	// debug outlines of doors, containers and regions (GemRB DEBUG_SHOW_DOORS etc.)
 	void set_show_objects(bool show);
 	bool get_show_objects() const { return showObjects; }

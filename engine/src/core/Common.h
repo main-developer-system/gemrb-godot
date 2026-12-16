@@ -223,6 +223,19 @@ void TrimString(STR& string)
 	string.erase(0, first);
 }
 
+// GemRB Strings/String.h Count: how often delim occurs in str
+template<typename STR>
+size_t Count(const STR& str, typename STR::value_type delim = ',')
+{
+	size_t count = 0;
+	for (auto cur = str.begin(); cur != str.end(); ++cur) {
+		if (*cur == delim) {
+			count++;
+		}
+	}
+	return count;
+}
+
 template<size_t N>
 class FixedString {
 public:

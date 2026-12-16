@@ -12,11 +12,6 @@
 
 namespace ie {
 
-void OverHeadText::SetText(String newText, bool display, bool append, const Color& newColor)
-{
-	ReportUnported("OverHeadText::SetText");
-}
-
 bool OverHeadMsg::Draw(int heightOffset, const Point& fallbackPos, int ownerType)
 {
 	ReportUnported("OverHeadMsg::Draw");

@@ -839,6 +839,74 @@ Array IEArea::get_doors() const
 	return out;
 }
 
+// a point inside a polygon to click on: the box's centre if inside, else the first inside
+// point of a coarse scan of the box
+static Vector2i inside_point(const ie::Gem_Polygon* poly, const ie::Point& fallback)
+{
+	if (!poly) return Vector2i(fallback.x, fallback.y);
+	const ie::Region& b = poly->BBox;
+	const ie::Point c(b.x + b.w / 2, b.y + b.h / 2);
+	if (poly->PointIn(c)) return Vector2i(c.x, c.y);
+	for (int y = b.y + 2; y < b.y + b.h; y += 4) {
+		for (int x = b.x + 2; x < b.x + b.w; x += 4) {
+			if (poly->PointIn(ie::Point(x, y))) return Vector2i(x, y);
+		}
+	}
+	return Vector2i(fallback.x, fallback.y);
+}
+
+Array IEArea::get_containers() const
+{
+	Array out;
+	if (!map) return out;
+	const ie::TileMap* tm = map->GetTileMap();
+	for (size_t i = 0; i < tm->GetContainerCount(); ++i) {
+		const ie::Container* ct = tm->GetContainer(i);
+		Dictionary e;
+		e["script_name"] = String(ct->GetScriptName().c_str());
+		e["pos"] = Vector2i(ct->Pos.x, ct->Pos.y);
+		e["click"] = inside_point(ct->outline.get(), ct->Pos);
+		e["items"] = int64_t(ct->inventory.GetSlotCount());
+		e["flags"] = int64_t(ct->Flags);
+		e["trapped"] = ct->Trapped != 0;
+		e["pile"] = ct->containerType == IE_CONTAINER_PILE;
+		out.push_back(e);
+	}
+	return out;
+}
+
+// Interface's CurrentContainer once an actor has reached and opened it (UseContainer);
+// GemRB's GUI opens its container window from this (Interface::HandleGUIBehaviour)
+String IEArea::get_open_container() const
+{
+	ie::Container* ct = ie::core ? ie::core->GetCurrentContainer() : nullptr;
+	if (!ct || !ie::core->UseContainer) return String();
+	return String(ct->GetScriptName().c_str());
+}
+
+Array IEArea::get_regions() const
+{
+	Array out;
+	if (!map) return out;
+	const ie::TileMap* tm = map->GetTileMap();
+	for (size_t i = 0; i < tm->GetInfoPointCount(); ++i) {
+		const ie::InfoPoint* ip = tm->GetInfoPoint(i);
+		Dictionary e;
+		e["script_name"] = String(ip->GetScriptName().c_str());
+		e["type"] = ip->Type == ie::ST_TRAVEL ? "travel" : ip->Type == ie::ST_TRIGGER ? "info" : "trap";
+		e["pos"] = Vector2i(ip->Pos.x, ip->Pos.y);
+		e["click"] = inside_point(ip->outline.get(), ip->Pos);
+		e["destination"] = String(ip->Destination.c_str());
+		e["trapped"] = ip->Trapped != 0;
+		e["flags"] = int64_t(ip->Flags);
+		// the floating text GemRB shows over an info region when clicked
+		e["text_showing"] = ip->overHead.IsDisplaying();
+		e["text"] = String(ie::MBStringFromString(ip->overHead.GetText()).c_str());
+		out.push_back(e);
+	}
+	return out;
+}
+
 // ---- fog of war ----
 
 // FogRenderer's geometry from the Map's bitmaps, rebuilt only when a bitmap changed
@@ -1105,6 +1173,9 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("is_door_open", "name"), &IEArea::is_door_open);
 	ClassDB::bind_method(D_METHOD("get_door_at", "pos"), &IEArea::get_door_at);
 	ClassDB::bind_method(D_METHOD("get_doors"), &IEArea::get_doors);
+	ClassDB::bind_method(D_METHOD("get_containers"), &IEArea::get_containers);
+	ClassDB::bind_method(D_METHOD("get_regions"), &IEArea::get_regions);
+	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);
 	ClassDB::bind_method(D_METHOD("get_show_fog"), &IEArea::get_show_fog);
 	ClassDB::bind_method(D_METHOD("explore_all", "explored"), &IEArea::explore_all);

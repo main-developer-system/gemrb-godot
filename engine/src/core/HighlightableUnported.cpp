@@ -20,26 +20,4 @@ bool Highlightable::TryUnlock(Actor* actor, bool removeKey) const
 	return {};
 }
 
-bool Highlightable::TryBashLock(Actor* actor, ieWord lockDifficulty, HCStrings failStr)
-{
-	ReportUnported("Highlightable::TryBashLock");
-	return {};
-}
-
-bool Highlightable::TryPickLock(Actor* actor, ieWord lockDifficulty, ieStrRef customFailStr, HCStrings failStr)
-{
-	ReportUnported("Highlightable::TryPickLock");
-	return {};
-}
-
-void Highlightable::DetectTrap(int skill, ieDword actorID)
-{
-	ReportUnported("Highlightable::DetectTrap");
-}
-
-void Highlightable::TryDisarm(Actor* actor)
-{
-	ReportUnported("Highlightable::TryDisarm");
-}
-
 } // namespace ie
