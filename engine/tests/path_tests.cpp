@@ -2,9 +2,11 @@
 // Builds the search maps of every area in the game data and checks FindPath on random
 // walkable pairs: a path is found exactly when the two tiles are connected, every leg of
 // it is walkable in a straight line, and it ends where it was asked to.
+#include "GameControl.h"
 #include "../src/core/Interface.h"
 #include "../src/core/PathFinderScheduler.h"
 #include "../src/core/Actor.h"
+#include "../src/core/ie_stats.h"
 #include "../src/core/Map.h"
 #include "../src/core/AreaProps.h"
 #include "../src/core/Common.h"
@@ -12,7 +14,8 @@
 #include "../src/core/Log.h"
 #include "../src/core/PathFinder.h"
 #include "../src/core/ResourceManager.h"
-#include "../src/core/WedFile.h"
+#include "../src/core/SClassID.h"
+#include "../src/core/TileMapMgr.h"
 
 #include <chrono>
 #include <chrono>
@@ -35,6 +38,10 @@ int main(int argc, char** argv)
 	if (!rm.Init(cfg)) return 1;
 	GameData gd(rm, cfg.gemrbDataPath, cfg.gameType);
 	core->Init(gd); // the features and the path scheduler
+	// the game view, as the game screen makes it: its viewport drives which actors run scripts
+	GameControl gameView(Region(0, 0, core->config.Width, core->config.Height));
+	core->SetGameControl(&gameView);
+	core->SetPause(PauseState::Off, PF_QUIET); // the game view starts paused, as in GemRB
 	if (std::getenv("PATH_DEBUG")) {
 		SetLogLevel(LogLevel::Debug);
 		SetDebugMode(DebugMode::PATHFINDER);
@@ -49,11 +56,14 @@ int main(int argc, char** argv)
 	double totalMs = 0, worstMs = 0;
 	for (const auto& [k, loc] : rm.Key()->Resources()) {
 		if (k.type != RES_WED) continue;
-		WedFile w;
-		if (!w.Open(rm.Get(k.ref, k.type))) continue;
-		const Size mapPixels(w.Overlays()[0].width * 64, w.Overlays()[0].height * 64);
-		auto props = MakeTileProps(gd, k.ref, mapPixels, true);
-		if (!props) { ++missing; continue; }
+		// the map size as GemRB's AREImporter gets it: the WED's tile map
+		auto tmm = GetImporter<TileMapMgr>(IE_WED_CLASS_ID, gd.GetResourceStream(k.ref, RES_WED));
+		if (!tmm) continue;
+		TileMap* tm = tmm->GetTileMap(nullptr);
+		if (!tm) continue;
+		const Size mapPixels = tm->GetMapSize();
+		auto props = MakeAreaTileProps(gd, k.ref, mapPixels, true);
+		if (!props) { ++missing; delete tm; continue; }
 		++areas;
 		const Size sz = props->GetSize();
 
@@ -81,7 +91,7 @@ int main(int argc, char** argv)
 			}
 			++ncomp;
 		}
-		if (walkable.empty()) { std::printf("%-8s no walkable tiles\n", k.ref.Str().c_str()); continue; }
+		if (walkable.empty()) { std::printf("%-8s no walkable tiles\n", k.ref.c_str()); continue; }
 
 		TraversabilityCache::Data_t empty(size_t(sz.Area()) + 1, 0);
 		ActorPathContext ctx;
@@ -111,17 +121,24 @@ int main(int argc, char** argv)
 			}
 			if (connected && SearchmapPoint(path.GetLastStep().point) != b) { ++badEnds; ++areaBad; }
 		}
-		std::printf("%-8s %3dx%-3d walkable %6zu regions %3d%s\n", k.ref.Str().c_str(), sz.w, sz.h, walkable.size(), ncomp,
+		std::printf("%-8s %3dx%-3d walkable %6zu regions %3d%s\n", k.ref.c_str(), sz.w, sz.h, walkable.size(), ncomp,
 			    areaBad ? "  PROBLEMS" : "");
 		bad += areaBad != 0;
 
 		// ---- movement: walk actors to random reachable spots, one at a time with a
 		// second actor standing still in the area to be bumped or walked around
-		Map nav(*props);
-		Actor walker, bystander;
+		// the game owns its maps (Game::~Game deletes them) and ticks them in UpdateScripts
+		Map& nav = *new Map(tm, *props, nullptr); // the map owns the tile map
+		nav.SetScriptName(ieVariable(k.ref.c_str()));
+		core->GetGame()->AddMap(&nav);
+		// creatures as GemRB makes them (an Actor always comes from a CRE); the map does not
+		// own them, so they go at the end of the area
+		std::unique_ptr<Actor> walkerCre(gd.GetCreature(ResRef("ddguard1"))), bystanderCre(gd.GetCreature(ResRef("ddguard1")));
+		Actor& walker = *walkerCre;
+		Actor& bystander = *bystanderCre;
 		walker.SetScriptName("walker");
 		bystander.SetScriptName("bystander");
-		for (Movable* m : { &walker, &bystander }) {
+		for (Actor* m : { &walker, &bystander }) {
 			m->Modified[IE_MOVEMENTRATE] = 9; // BG2 default
 			m->Modified[IE_EA] = 2; // PC: can bump, bumpable
 			m->InParty = true;
@@ -131,8 +148,13 @@ int main(int argc, char** argv)
 		auto pickMain = [&]() {
 			for (;;) { auto p = walkable[pickW(rng)]; if (comp[p.y * sz.w + p.x] == mainComp) return p; }
 		};
-		nav.AddActor(&walker, pickMain().ToNavmapCenter());
-		nav.AddActor(&bystander, pickMain().ToNavmapCenter());
+		for (Actor* m : { &walker, &bystander }) {
+			m->SetPos(pickMain().ToNavmapCenter());
+			nav.AddActor(m, true);
+		}
+		// the walker is a party member: GemRB ticks only areas that hold the party (Map::UpdateScripts)
+		core->GetGame()->JoinParty(&walker, JP_JOIN);
+		walkerCre.release(); // the game owns its party members and former members (Game::~Game deletes them)
 		int walks = 0, arrived = 0, stuck = 0, wallHits = 0;
 		long ticks = 0;
 		for (int i = 0; i < 30; ++i) {
@@ -141,13 +163,18 @@ int main(int argc, char** argv)
 			++walks;
 			int t = 0;
 			while ((walker.InMove() || walker.GetRandomBackoff()) && t < 4000) {
-				core->GetGame()->UpdateScripts(); // its Sync() hands new requests to the workers
+				// one game tick as GemRB's GlobalTimer::Update runs it (minus the real-time gate):
+				// fog first (it activates what the party sees), then effects, projectiles, time,
+				// and the scripts, whose Sync() hands new path requests to the workers
+				nav.UpdateFog();
+				nav.UpdateEffects();
+				nav.UpdateProjectiles();
+				core->GetGame()->AdvanceTime(1);
+				core->GetGame()->UpdateScripts();
 				// A game tick lasts about 66 ms, far longer than a worker needs for a path; this
 				// loop runs ticks back to back, so after the sync wait for an in-flight request the
 				// way frame time would, or the scheduler would expire it after 60 empty ticks
-				while (walker.GetMovementState() == MovementState::FindPathScheduled &&
-				       PathFinderScheduler::IsRequestLive(walker.pathRequestId) &&
-				       !PathFinderScheduler::IsPathCalculated(walker.pathRequestId)) {
+				for (int spin = 0; spin < 4000 && walker.GetMovementState() == MovementState::FindPathScheduled; ++spin) {
 					std::this_thread::sleep_for(std::chrono::microseconds(50));
 					PathFinderScheduler::DrainCompletedPathsEarly();
 				}
@@ -160,6 +187,8 @@ int main(int argc, char** argv)
 		}
 		std::printf("         walks %d, arrived %d, stopped short %d, stuck %d, ticks in a wall %d, %.1f s of game time\n",
 			    walks, arrived, walks - arrived - stuck, stuck, wallHits, ticks / 15.0);
+		core->GetGame()->LeaveParty(&walker, false);
+		for (Actor* m : { &walker, &bystander }) nav.RemoveActor(m);
 		if (stuck || wallHits) ++bad;
 	}
 	std::printf("areas %d (missing maps %d), paths %ld found, %ld correctly unreachable\n", areas, missing, found, unreachable);

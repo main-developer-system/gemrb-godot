@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Common.h"
+#include "Geometry.h"
 
 #include <cmath>
 #include <cstring>

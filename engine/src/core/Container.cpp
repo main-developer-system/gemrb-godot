@@ -7,12 +7,15 @@
 #include "ie_stats.h"
 #include "strrefs.h"
 
+#include "DisplayMessage.h"
 #include "GameData.h"
 #include "Interface.h"
 #include "Item.h"
+#include "Sprite2D.h"
 #include "TileMap.h"
 
 #include "script/GameScript.h"
+#include "Log.h"
 #include "Actor.h"
 
 namespace ie {
@@ -100,6 +103,13 @@ void Container::TryPickLock(Actor* actor)
 	SetContainerLocked(false);
 }
 
+void Container::TryBashLock(Actor* actor)
+{
+	if (!Highlightable::TryBashLock(actor, LockDifficulty, HCStrings::ContBashFail)) return;
+
+	displaymsg->DisplayMsgAtLocation(HCStrings::ContBashDone, FT_ANY, actor, actor);
+	SetContainerLocked(false);
+}
 
 std::string Container::dump() const
 {

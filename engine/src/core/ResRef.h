@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <format>
 #include <string>
@@ -49,7 +50,22 @@ public:
 	// script's case, and GemRB compares resrefs without case
 	// GemRB FixedSizeString's raw buffer access, for the text parser
 	char* begin() { return chars; }
+	const char* begin() const { return chars; }
+	char* end() { return chars + length(); }
+	const char* end() const { return chars + length(); }
+	std::reverse_iterator<char*> rbegin() { return std::reverse_iterator<char*>(end()); }
+	std::reverse_iterator<const char*> rbegin() const { return std::reverse_iterator<const char*>(end()); }
+	std::reverse_iterator<char*> rend() { return std::reverse_iterator<char*>(begin()); }
+	std::reverse_iterator<const char*> rend() const { return std::reverse_iterator<const char*>(begin()); }
 	const char* bufend() const { return chars + 8; }
+	// CString.h FixedSizeString::IsASCII
+	bool IsASCII() const noexcept
+	{
+		for (int i = 0; i < 8 && chars[i]; ++i) {
+			if (chars[i] < 0) return false;
+		}
+		return true;
+	}
 	char& operator[](size_t i) { return chars[i]; }
 	const char& operator[](size_t i) const { return chars[i]; }
 	uint64_t Key() const
@@ -66,6 +82,16 @@ public:
 	bool BeginsWith(std::string_view sv) const noexcept { return sv.size() <= 8 && strncasecmp(chars, sv.data(), sv.size()) == 0; }
 	std::string Str() const { std::string s(chars, strnlen(chars, 8)); for (char& ch : s) if (ch >= 'A' && ch <= 'Z') ch = char(ch + 32); return s; }
 	bool operator==(const ResRef& o) const { return Key() == o.Key(); }
+	// GemRB FixedSizeString::operator< (strnicmp): case-insensitive order for maps
+	bool operator<(const ResRef& o) const
+	{
+		for (size_t i = 0; i < 8; ++i) {
+			int a = std::tolower((unsigned char) chars[i]), b = std::tolower((unsigned char) o.chars[i]);
+			if (a != b) return a < b;
+			if (!a) break;
+		}
+		return false;
+	}
 	bool operator!=(const ResRef& o) const { return Key() != o.Key(); }
 
 private:
@@ -106,6 +132,9 @@ struct ResKeyHash {
 		return std::hash<uint64_t>()(k.ref.Key() * 31u + k.type);
 	}
 };
+
+// CString.h IsStar for resrefs: disabled table entries start with '*'
+inline bool IsStar(const ResRef& s) { return s[0] == '*'; }
 
 } // namespace ie
 

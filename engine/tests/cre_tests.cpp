@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Parses every CRE through the CREImporter port and builds its animation.
+// Loads every CRE through GemRB's creature importer (GameData::GetCreature) and checks
+// its animation builds.
+#include "../src/core/Interface.h"
+#include "../src/core/Actor.h"
+#include "../src/core/ie_stats.h"
 #include "../src/core/CharAnimations.h"
-#include "../src/core/CreFile.h"
+#include "../src/core/GameData.h"
 #include "../src/core/Log.h"
-#include "../src/core/TlkFile.h"
+#include "../src/core/ResourceManager.h"
+#include "../src/core/script/ScriptEngine.h"
 
 #include <cstdio>
 #include <map>
+#include <memory>
 
 using namespace ie;
 
@@ -19,29 +25,31 @@ int main(int argc, char** argv)
 	cfg.gemrbDataPath = argv[2];
 	ResourceManager rm;
 	if (!rm.Init(cfg)) return 1;
-	GameData gd(rm, cfg.gamePath, cfg.gameType);
+	GameData gd(rm, cfg.gemrbDataPath, cfg.gameType);
+	core->config.GamePath = cfg.gamePath;
+	core->Init(gd);
+	struct StopScheduler {
+		~StopScheduler() { core->Shutdown(); }
+	} stopScheduler;
+	if (!InitializeIEScript(gd)) return 1;
 	int ok = 0, bad = 0, absent = 0, animOk = 0, animBad = 0;
 	std::map<uint32_t, int> anims;
 	for (const auto& [k, loc] : rm.Key()->Resources()) {
 		if (k.type != RES_CRE) continue;
-		auto s = rm.Get(k.ref, k.type);
-		if (!s) { ++absent; continue; }
-		CreData d;
-		CreFile f;
-		if (!f.Open(*s, gd, d)) { ++bad; std::printf("bad %s\n", k.ref.Str().c_str()); continue; }
+		if (!rm.Get(k.ref, k.type)) { ++absent; continue; }
+		std::unique_ptr<Actor> a(gd.GetCreature(k.ref));
+		if (!a) { ++bad; std::printf("bad %s\n", k.ref.c_str()); continue; }
 		++ok;
-		anims[d.BaseStats[IE_ANIMATION_ID]]++;
-		CharAnimations ca(gd, d.BaseStats[IE_ANIMATION_ID], 0);
-		uint32_t colors[7];
-		for (int i = 0; i < 7; ++i) colors[i] = d.BaseStats[IE_COLORS + i];
-		ca.SetColors(colors);
-		if (ca.GetAnimation(IE_ANI_AWAKE, S)) ++animOk; else ++animBad;
+		const ieDword animID = a->GetBase(IE_ANIMATION_ID);
+		anims[animID]++;
+		CharAnimations* ca = a->GetAnims();
+		if (ca && ca->GetAnimation(IE_ANI_AWAKE, S)) ++animOk; else ++animBad;
 		if (argc > 3 && k.ref == ResRef(argv[3])) {
-			std::printf("%s: anim 0x%04x hp %u/%u ea %u class %u race %u items %zu fx %zu spells %zu dialog %s script %s colors",
-				    k.ref.Str().c_str(), d.BaseStats[IE_ANIMATION_ID], d.BaseStats[IE_HITPOINTS], d.BaseStats[IE_MAXHITPOINTS],
-				    d.BaseStats[IE_EA], d.BaseStats[IE_CLASS], d.BaseStats[IE_RACE], d.items.size(), d.effects.size(), d.spellbook.size(),
-				    d.Dialog.Str().c_str(), d.ScriptName.c_str());
-			for (auto c : colors) std::printf(" %u", c & 0xff);
+			std::printf("%s: anim 0x%04x hp %u/%u ea %u class %u race %u items %d fx %zu dialog %s script %s colors",
+				    k.ref.c_str(), animID, a->GetBase(IE_HITPOINTS), a->GetBase(IE_MAXHITPOINTS), a->GetBase(IE_EA),
+				    a->GetBase(IE_CLASS), a->GetBase(IE_RACE), a->inventory.GetSlotCount(), size_t(a->fxqueue.GetEffectsCount()),
+				    a->GetDialog().c_str(), a->GetScriptName().c_str());
+			for (int i = 0; i < 7; ++i) std::printf(" %u", a->GetBase(IE_COLORS + i) & 0xff);
 			std::printf("\n");
 		}
 	}

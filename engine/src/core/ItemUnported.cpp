@@ -3,32 +3,19 @@
 // GemRB's Item.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "Item.h"
+#include "Interface.h"
+#include "Projectile.h"
+#include "ProjectileServer.h"
+#include "Log.h"
+#include "Actor.h"
 
 #include "script/ScriptUnported.h"
 
 namespace ie {
 
-EffectQueue Item::GetEffectBlock(Scriptable* self, const Point& pos, int usage, ieDwordSigned invslot, ieDword pro) const
-{
-	ReportUnported("Item::GetEffectBlock");
-	return {};
-}
-
-std::unique_ptr<Projectile> Item::GetProjectile(Scriptable* self, int header, const Point& target, ieDwordSigned invslot, int miss) const
-{
-	ReportUnported("Item::GetProjectile");
-	return {};
-}
-
 std::unique_ptr<Effect> Item::BuildGlowEffect(int gradient) const
 {
 	ReportUnported("Item::BuildGlowEffect");
-	return {};
-}
-
-std::vector<DMGOpcodeInfo> Item::GetDamageOpcodesDetails(const ITMExtHeader* header) const
-{
-	ReportUnported("Item::GetDamageOpcodesDetails");
 	return {};
 }
 

@@ -1,0 +1,33 @@
+int GameData::GetRacialTHAC0Bonus(
+bool GameData::HasInfravision(
+int GameData::GetSpellAbilityDie(
+int GameData::GetTrapSaveBonus(
+int GameData::GetTrapLimit(
+int GameData::GetSummoningLimit(
+int GameData::GetWeaponStyleAPRBonus(
+int GameData::GetReputationMod(
+int GameData::GetAreaAlias(
+int GameData::GetSpecialSpell(
+int GameData::CheckSpecialSpell(
+const SurgeSpell& GameData::GetSurgeSpell(
+void GameData::ReadSpellProtTable(
+static const IWDIDSEntry badEntry
+const IWDIDSEntry& GameData::GetSpellProt(
+ResRef GameData::GetFist(
+int GameData::GetMonkBonus(
+int GameData::GetWeaponStyleBonus(
+int GameData::GetWSpecialBonus(
+const std::vector<int>& GameData::GetBonusSpells(
+ieByte GameData::GetItemAnimation(
+const std::vector<ItemUseType>& GameData::GetItemUse(
+int GameData::GetMiscRule(
+int GameData::GetDifficultyMod(
+int GameData::GetXPBonus(
+int GameData::GetVBData(
+void Explore::Init() noexcept
+void Explore::AddLOS(
+std::unique_ptr<ScriptedAnimation> GameData::GetScriptedAnimation(
+std::unique_ptr<VEFObject> GameData::GetVEFObject(
+void GameData::ReadItemSounds()
+bool GameData::GetItemSound(
+int GameData::GetSwingCount(

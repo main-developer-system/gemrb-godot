@@ -10,6 +10,7 @@
 #include "Interface.h"
 #include "Map.h"
 #include "ScriptEngine.h"
+#include "TableMgr.h"
 
 #include "GameControl.h"
 #include "script/GameScript.h"
@@ -30,9 +31,61 @@ DialogHandler::DialogHandler(void)
 
 
 
+// TODO: work out if this should go somewhere more central (such
+// as GetActorByDialog), or if there's a less awful way to do this
+// (we could cache the entries, for example)
+static Actor* FindBanter(const Scriptable* target, const ResRef& dialog)
+{
+	AutoTable pdtable = core->gamedata->LoadTable("interdia");
+	if (!pdtable) return nullptr;
+
+	TableMgr::index_t col;
+	if (core->GetGame()->Expansion == GAME_TOB) {
+		col = pdtable->GetColumnIndex("25FILE");
+	} else {
+		col = pdtable->GetColumnIndex("FILE");
+	}
+	TableMgr::index_t row = pdtable->FindTableValue(col, dialog);
+	return target->GetCurrentArea()->GetActorByScriptName(pdtable->GetRowName(row));
+}
+
+static Color DialogOptionTint(ieStrRef strRef, const std::unordered_set<ieStrRef>* spoken)
+{
+	if (spoken && spoken->count(strRef)) {
+		return displaymsg->GetColor(GUIColors::TA_LB_SPOKEN);
+	}
+	return ColorWhite; // unchanged
+}
 
 
+void DialogHandler::DialogChooseInitial(Scriptable* target, Actor* tgta) const
+{
+	// increasing talkcount after top level condition was determined
+	GameControl* gc = core->GetGameControl();
+	if (tgta) {
+		if (gc->GetDialogueFlags() & DF_TALKCOUNT) {
+			gc->SetDialogueFlags(DF_TALKCOUNT, BitOp::NAND);
+			tgta->TalkCount++;
+		} else if (gc->GetDialogueFlags() & DF_INTERACT) {
+			gc->SetDialogueFlags(DF_INTERACT, BitOp::NAND);
+			tgta->InteractCount++;
+		}
+	}
 
+	// does this belong here? we must clear actions somewhere before
+	// we start executing them (otherwise queued actions interfere)
+	// executing actions directly does not work, because dialog
+	// needs to end before final actions are executed due to
+	// actions making new dialogs!
+	// should we just queue dialog actions in front instead?
+	// iwd2 didn't clear actions at all, unlike other games (confirmed bg2, bg2ee)
+	// ar6100 61izbela.bcs needs it skipped to reenable the area exit
+	// a shallow check is not enough as demonstrated by the rowing fire elementals not starting their play
+	bool payload = !core->HasFeature(GFFlags::RULES_3ED);
+	if (payload && !(target->GetInternalFlag() & IF_NOINT)) {
+		target->Stop();
+	}
+}
 
 
 // GUIEnhancements bit, see GE_DIM_SPOKEN_CHOICES in GUIDefines.py

@@ -4,6 +4,7 @@
 
 #include "GameControl.h"
 
+#include "damages.h"
 #include "ie_cursors.h"
 #include "ie_stats.h"
 
@@ -17,6 +18,7 @@
 #include "KeyMap.h"
 #include "Map.h"
 #include "PathFinder.h"
+#include "RNG.h"
 #include "ScriptEngine.h"
 #include "TileMap.h"
 
@@ -25,6 +27,7 @@
 #include "Container.h"
 #include "Door.h"
 #include "InfoPoint.h"
+#include "Video.h"
 
 #include <array>
 
@@ -33,6 +36,39 @@ namespace ie {
 constexpr uint8_t FORMATIONSIZE = 10;
 using formation_t = std::array<Point, FORMATIONSIZE>;
 
+class Formations {
+	std::vector<formation_t> formations;
+
+	Formations() noexcept
+	{
+		//TODO:
+		//There could be a custom formation which is saved in the save game
+		//alternatively, all formations could be saved in some compatible way
+		//so it doesn't cause problems with the original engine
+		AutoTable tab = core->gamedata->LoadTable("formatio");
+		if (!tab) {
+			// fallback
+			formations.emplace_back();
+			return;
+		}
+		auto formationcount = tab->GetRowCount();
+		formations.resize(formationcount);
+		for (unsigned int i = 0; i < formationcount; i++) {
+			for (uint8_t j = 0; j < FORMATIONSIZE; j++) {
+				Point p(tab->QueryFieldSigned<int>(i, j * 2), tab->QueryFieldSigned<int>(i, j * 2 + 1));
+				formations[i][j] = p;
+			}
+		}
+	}
+
+public:
+	static const formation_t& GetFormation(size_t formation) noexcept
+	{
+		static const Formations formations;
+		formation = std::min(formation, formations.formations.size() - 1);
+		return formations.formations[formation];
+	}
+};
 
 static const ResRef TestSpell = "SPWI207";
 
@@ -84,7 +120,108 @@ GameControl::~GameControl()
 	}
 }
 
+//returns a single point offset for a formation
+//formation: the formation type
+//pos: the actor's slot ID
+Point GameControl::GetFormationOffset(size_t formation, uint8_t pos) const
+{
+	pos = std::min<uint8_t>(pos, FORMATIONSIZE - 1);
+	return Formations::GetFormation(formation)[pos];
+}
 
+Point GameControl::GetFormationPoint(const Point& origin, size_t pos, float_t angle, const std::vector<Point>& exclude) const
+{
+	Point vec;
+
+	const Game* game = core->GetGame();
+	const Map* area = game->GetCurrentArea();
+	assert(area);
+
+	static constexpr int radius = 36 / 2; // 36 diameter is copied from make_formation.py
+	const auto& formationid = game->GetFormation();
+	const auto& formation = Formations::GetFormation(formationid);
+
+	Point stepVec;
+	int direction = (pos % 2 == 0) ? 1 : -1;
+
+	/* Correct for the innate orientation of the points.  */
+	angle += M_PI_2;
+
+	if (pos < FORMATIONSIZE) {
+		// calculate new coordinates by rotating formation around (0,0)
+		vec = RotatePoint(formation[pos], angle);
+		stepVec.y = radius;
+	} else {
+		// create a line formation perpendicular to the formation start point and beginning at the last point
+		// of the formation table. Alternate between +90 degrees and -90 degrees to keep it balanced
+		// the formation table is created along the x axis starting at (0,0)
+		Point p = formation[FORMATIONSIZE - 1];
+		vec = RotatePoint(p, angle);
+		stepVec.x = radius * direction;
+	}
+
+	vec.y *= 0.75f; // isometric projection
+	Point dest = vec + origin;
+	int step = 0;
+	constexpr int maxStep = 4;
+	float_t stepAngle = 0.0;
+	const Point& start = vec;
+
+	auto NextDest = [&]() {
+		// adjust the point if the actor cant get to `dest`
+		// we do this by sweeping an M_PI arc a `radius` (stepVec) away from the point
+		// and oriented according to `direction`
+		// if nothing is found, reset to `start` and increase the `stepVec` and sweep again
+		// each incremental sweep step the `stepAngle` increment shrinks because we have more area to fit
+		// if nothing is found after `maxStep` sweeps we just give up and leave it to the path finder to work out
+
+		// FIXME: we should precalculate these into a table and use step as an index
+		// there is a precission/rounding problem here with comparing against M_PI
+		// and we may not use one of the arc end points
+		stepAngle += (M_PI_4 / (step + 1)) * direction;
+		if (stepAngle > M_PI || stepAngle < -M_PI) {
+			++step;
+			stepAngle = 0.0;
+			if (stepVec.y != 0) {
+				stepVec.y += radius;
+			} else {
+				stepVec.x += radius * direction;
+			}
+		}
+
+		Point rotated = RotatePoint(stepVec, angle + stepAngle);
+		rotated.y *= 0.75f; // isometric projection
+		return origin + start + rotated;
+	};
+
+	while (step < maxStep) {
+		auto it = std::find_if(exclude.begin(), exclude.end(), [&](const Point& p) {
+			// look for points within some radius
+			return p.IsWithinRadius(radius, dest);
+		});
+
+		if (it != exclude.end()) {
+			dest = NextDest();
+			continue;
+		}
+
+		if (area->IsExplored(dest) && !(area->GetBlocked(dest) & (PathMapFlags::PASSABLE | PathMapFlags::ACTOR))) {
+			dest = NextDest();
+			continue;
+		}
+
+		break;
+	}
+
+	if (step == maxStep) {
+		// we never found a suitable point
+		// to garauntee a point that is reachable just fall back to origin
+		// let the pathfinder sort it out
+		return origin;
+	}
+
+	return dest;
+}
 
 GameControl::FormationPoints GameControl::GetFormationPoints(const Point& origin, const std::vector<Actor*>& actors,
 							     float_t angle) const
@@ -112,7 +249,44 @@ void GameControl::ClearMouseState()
 	SetCursor(nullptr);
 }
 
+// generate an action to do the actual movement
+// only PST supports RunToPoint
+void GameControl::CreateMovement(Actor* actor, const Point& p, bool append, bool tryToRun) const
+{
+	Holder<Action> action;
+	tryToRun = tryToRun || AlwaysRun;
 
+	if (append) {
+		action = GenerateAction(std::format("AddWayPoint([{}.{}])", p.x, p.y));
+		assert(action);
+	} else {
+		//try running (in PST) only if not encumbered
+		if (tryToRun && CanRun(actor)) {
+			action = GenerateAction(std::format("RunToPoint([{}.{}])", p.x, p.y));
+		}
+
+		// check again because GenerateAction can fail (non PST)
+		if (!action) {
+			action = GenerateAction(std::format("MoveToPoint([{}.{}])", p.x, p.y));
+			if (overMe && overMe->Type == ST_TRAVEL) {
+				// gemrb extension to make travel through nearly blocked regions less painful
+				action->int0Parameter = MAX_TRAVELING_DISTANCE / 10; // empirical
+			}
+		}
+	}
+
+	actor->CommandActor(std::move(action), !append);
+	actor->Destination = p; // just to force target reticle drawing if paused
+}
+
+// can we handle it (no movement impairments)?
+bool GameControl::CanRun(const Actor* actor) const
+{
+	if (!actor) return false;
+	static bool hasRun = GenerateActionDirect("RunToPoint([0.0])", actor) != nullptr;
+	if (!hasRun) return false;
+	return actor->GetEncumbranceFactor(true) == 1;
+}
 
 bool GameControl::ShouldRun(const Actor* actor) const
 {
@@ -215,6 +389,124 @@ void GameControl::OutlineContainers() const
 	}
 }
 
+void GameControl::DrawTrackingArrows()
+{
+	if (!trackerID) return;
+
+	const Game* game = core->GetGame();
+	const Map* area = game->GetCurrentArea();
+	const Actor* actor = area->GetActorByGlobalID(trackerID);
+	if (actor) {
+		std::vector<Actor*> monsters = area->GetAllActorsInRadius(actor->Pos, GA_NO_DEAD | GA_NO_LOS | GA_NO_UNSCHEDULED, distance);
+		for (const auto& monster : monsters) {
+			if (monster->IsInExtendedParty()) continue;
+			if (monster->GetStat(IE_NOTRACKING)) continue;
+			DrawArrowMarker(monster->Pos, ColorBlack);
+		}
+	} else {
+		trackerID = 0;
+	}
+}
+
+
+void GameControl::DrawTargetReticles() const
+{
+	const Point& gameMousePos = GameMousePos();
+	const Game* game = core->GetGame();
+	if (isFormationRotation) {
+		float_t angle = AngleFromPoints(gameMousePos, gameClickPoint);
+		DrawFormation(game->selected, gameClickPoint, angle);
+		return;
+	}
+
+	for (const auto& selectee : game->selected) {
+		assert(selectee);
+		if (!selectee->ShouldDrawReticle()) continue;
+
+		// any waypoints to draw?
+		const Path& path = selectee->GetPath();
+		for (size_t i = 0; i < path.Size(); i++) {
+			const PathNode& step = path.GetStep(i);
+			if (!step.waypoint) continue;
+			Point wp = step.point - viewport.origin;
+			DrawTargetReticle(selectee, wp);
+		}
+		DrawTargetReticle(selectee, selectee->Destination - viewport.origin); // always draw last step
+	}
+}
+
+
+
+
+//Select (or deselect) a new actor (or actors)
+void GameControl::SelectActor(int whom, int type)
+{
+	Game* game = core->GetGame();
+	if (whom == -1) {
+		game->SelectActor(nullptr, true, SELECT_NORMAL);
+		return;
+	}
+
+	/* doesn't fall through here */
+	Actor* actor = game->FindPC(whom);
+	if (!actor)
+		return;
+
+	if (type == 0) {
+		game->SelectActor(actor, false, SELECT_NORMAL);
+		return;
+	}
+	if (type == 1) {
+		game->SelectActor(actor, true, SELECT_NORMAL);
+		return;
+	}
+
+	bool was_selected = actor->IsSelected();
+	if (game->SelectActor(actor, true, SELECT_REPLACE)) {
+		if (was_selected || screenFlags.Test(ScreenFlags::AlwaysCenter)) {
+			screenFlags.Set(ScreenFlags::CenterOnActor);
+		}
+	}
+}
+
+void GameControl::DumpActorInfo(ActorDump dump, const Map* area) const noexcept
+{
+	const Point gameMousePos = GameMousePos();
+	const Actor* act = area->GetActorByGlobalID(lastActorID);
+	if (!act) {
+		act = area->GetActor(gameMousePos, GA_DEFAULT);
+	}
+	if (!act) {
+		// ValidTarget never returns immobile targets, making debugging a nightmare
+		// so if we don't have an actor, we make really really sure by checking manually
+		unsigned int count = area->GetActorCount(true);
+		while (count--) {
+			const Actor* actor = area->GetActor(count, true);
+			if (actor->IsOver(gameMousePos)) {
+				act = actor;
+				break;
+			}
+		}
+	}
+
+	if (act) {
+		if (dump == ActorDump::Stats) {
+			fmt::println("{}", act->dump());
+		} else if (dump == ActorDump::Anims) {
+			constexpr int width = 10;
+			const CharAnimations* anims = act->GetAnims();
+			fmt::println("{1:<{0}}: {2:#x}", width, "Anim ID", anims->GetAnimationID());
+			fmt::println("{1:<{0}}: {2}", width, "BloodColor", anims->GetBloodColor());
+			fmt::println("{1:<{0}}: {2:#x}", width, "Flags", anims->GetFlags());
+		}
+	}
+}
+
+
+//Effect for the ctrl-r cheatkey (resurrect)
+static EffectRef heal_ref = { "CurrentHPModifier", -1 };
+static EffectRef damage_ref = { "Damage", -1 };
+static EffectRef puppet_ref = { "PuppetMarker", -1 };
 
 
 
@@ -222,15 +514,148 @@ void GameControl::OutlineContainers() const
 
 
 
+void GameControl::UpdateCursor()
+{
+	const Map* area = CurrentArea();
+	if (!area) {
+		lastCursor = IE_CURSOR_BLOCKED;
+		return;
+	}
 
+	Point gameMousePos = GameMousePos();
+	int nextCursor = area->GetCursor(gameMousePos);
+	//make the invisible area really invisible
+	if (nextCursor == IE_CURSOR_INVALID) {
+		lastCursor = IE_CURSOR_BLOCKED;
+		return;
+	} else if (nextCursor == IE_CURSOR_BLOCKED) {
+		// don't leak that an enemy is invisible and treat its space as passable
+		// it's not necessarily lastActor, so we have to search again
+		const Actor* actor = area->GetActor(gameMousePos, GA_NO_DEAD | GA_NO_UNSCHEDULED | GA_NO_ALLY);
+		if (actor && actor->IsInvisibleTo(nullptr)) {
+			lastCursor = IE_CURSOR_WALK;
+			return;
+		}
+	}
 
+	Door* overDoor = Scriptable::As<Door>(overMe);
+	if (overDoor) {
+		overDoor->Highlight = false;
+	}
+	Container* overContainer = Scriptable::As<Container>(overMe);
+	if (overContainer) {
+		overContainer->Highlight = false;
+	}
 
+	overMe = overDoor = area->TMap->GetDoor(gameMousePos);
+	// ignore infopoints and containers beneath doors
+	// pst mortuary door right above the starting position is a good test
+	if (overDoor) {
+		if (overDoor->Visible()) {
+			nextCursor = overDoor->GetCursor(targetMode, lastCursor);
+		} else {
+			overMe = nullptr;
+		}
+	} else {
+		InfoPoint* overInfoPoint = area->TMap->GetInfoPoint(gameMousePos, false);
+		overMe = overInfoPoint;
+		if (overInfoPoint) {
+			nextCursor = overInfoPoint->GetCursor(targetMode);
+		}
+		// recheck in case the position was different, resulting in a new isVisible check
+		if (nextCursor == IE_CURSOR_INVALID) {
+			lastCursor = IE_CURSOR_BLOCKED;
+			return;
+		}
 
+		// don't allow summons to try travelling (alone), since it causes tons of loading
+		if (nextCursor == IE_CURSOR_TRAVEL && core->GetGame()->OnlyNPCsSelected()) {
+			lastCursor = IE_CURSOR_BLOCKED;
+			return;
+		}
 
+		// let containers override infopoints if at the same location
+		// needed in bg2 ar0809 or you can't get the loot on the altar
+		// how ar3201 and a bunch in the pst mortuary (eg. near Ei-vene) show it as a usability win as well
+		overContainer = area->TMap->GetContainer(gameMousePos);
+		if (overContainer) {
+			overMe = overContainer;
+		}
+	}
 
+	if (overContainer) {
+		nextCursor = overContainer->GetCursor(targetMode, lastCursor);
+	}
+	// recheck in case the position was different, resulting in a new isVisible check
+	// fixes bg2 long block door in ar0801 above vamp beds, crashing on mouseover (too big)
+	if (nextCursor == IE_CURSOR_INVALID) {
+		lastCursor = IE_CURSOR_BLOCKED;
+		return;
+	}
 
+	const Actor* lastActor = area->GetActorByGlobalID(lastActorID);
+	if (lastActor) {
+		// don't change the cursor for birds
+		if (lastActor->GetStat(IE_DONOTJUMP) == DNJ_BIRD) return;
 
+		ieDword type = lastActor->GetStat(IE_EA);
+		if (type >= EA_EVILCUTOFF || type == EA_GOODBUTRED) {
+			nextCursor = IE_CURSOR_ATTACK;
+		} else if (type > EA_CHARMED) {
+			if (lastActor->GetStat(IE_NOCIRCLE)) return;
+			nextCursor = IE_CURSOR_TALK;
+			//don't let the pc to talk to frozen/stoned creatures
+			ieDword state = lastActor->GetStat(IE_STATE_ID);
+			if (state & (STATE_CANTMOVE ^ STATE_SLEEP)) {
+				nextCursor |= IE_CURSOR_GRAY;
+			}
+		} else {
+			nextCursor = IE_CURSOR_NORMAL;
+		}
+	}
 
+	if (targetMode == TargetMode::Talk) {
+		nextCursor = IE_CURSOR_TALK;
+		if (!lastActor) {
+			nextCursor |= IE_CURSOR_GRAY;
+		} else {
+			//don't let the pc to talk to frozen/stoned creatures
+			ieDword state = lastActor->GetStat(IE_STATE_ID);
+			if (state & (STATE_CANTMOVE ^ STATE_SLEEP)) {
+				nextCursor |= IE_CURSOR_GRAY;
+			}
+		}
+	} else if (targetMode == TargetMode::Attack) {
+		nextCursor = IE_CURSOR_ATTACK;
+		if (!lastActor && (!overMe || overMe->Type <= ST_TRIGGER)) {
+			nextCursor |= IE_CURSOR_GRAY;
+		}
+	} else if (targetMode == TargetMode::Cast) {
+		nextCursor = IE_CURSOR_CAST;
+		// point is always valid if accessible
+		// knock ignores that
+		bool blocked = bool(area->GetBlocked(gameMousePos) & (PathMapFlags::PASSABLE | PathMapFlags::TRAVEL | PathMapFlags::ACTOR));
+		bool ignoreSM = core->gamedata->GetSpecialSpell(spellName) & SpecialSpell::AreaTarget;
+		if (!ignoreSM && (!blocked || (!(targetTypes & GA_POINT) && !lastActor))) {
+			nextCursor |= IE_CURSOR_GRAY;
+		}
+	} else if (targetMode == TargetMode::Defend) {
+		nextCursor = IE_CURSOR_DEFEND;
+		if (!lastActor) {
+			nextCursor |= IE_CURSOR_GRAY;
+		}
+	} else if (targetMode == TargetMode::Pick) {
+		if (lastActor) {
+			nextCursor = IE_CURSOR_PICK;
+		} else if (!overMe) {
+			nextCursor = IE_CURSOR_STEALTH | IE_CURSOR_GRAY;
+		}
+	}
+
+	if (nextCursor >= 0) {
+		lastCursor = nextCursor;
+	}
+}
 
 bool GameControl::IsDisabledCursor() const
 {
@@ -241,9 +666,60 @@ bool GameControl::IsDisabledCursor() const
 	return isDisabled;
 }
 
+void GameControl::DebugPaint(const Point& p, bool sample) const noexcept
+{
+	if (DebugFlags & (DEBUG_SHOW_SEARCHMAP | DEBUG_SHOW_MATERIALMAP | DEBUG_SHOW_HEIGHTMAP | DEBUG_SHOW_LIGHTMAP)) {
+		Map* map = CurrentArea();
+		SearchmapPoint tile { p };
+		TileProps::Property prop = TileProps::Property::SEARCH_MAP;
+		if (DebugFlags & DEBUG_SHOW_MATERIALMAP) {
+			prop = TileProps::Property::MATERIAL;
+		} else if (DebugFlags & DEBUG_SHOW_HEIGHTMAP) {
+			prop = TileProps::Property::ELEVATION;
+		} else if (DebugFlags & DEBUG_SHOW_LIGHTMAP) {
+			prop = TileProps::Property::LIGHTING;
+		}
+
+		if (sample) {
+			DebugPropVal = map->tileProps.QueryTileProp(tile, prop);
+		} else {
+			map->tileProps.SetTileProp(tile, prop, DebugPropVal);
+		}
+	}
+}
 
 
+bool GameControl::OnTouchDown(const TouchEvent& te, unsigned short mod)
+{
+	if (EventMgr::NumFingersDown() == 2) {
+		// container highlights
+		DebugFlags |= DEBUG_SHOW_CONTAINERS | DEBUG_SHOW_DOORS;
+	}
 
+	// TODO: check pressure to distinguish between tooltip and HP modes
+	if (View::OnTouchDown(te, mod)) {
+		if (te.numFingers == 1) {
+			screenMousePos = te.Pos();
+
+			// if an actor is being touched show HP
+			Actor* actor = GetLastActor();
+			if (actor) {
+				actor->DisplayHeadHPRatio();
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+bool GameControl::OnTouchUp(const TouchEvent& te, unsigned short mod)
+{
+	if (EventMgr::ModState(GEM_MOD_ALT) == false) {
+		DebugFlags &= ~(DEBUG_SHOW_CONTAINERS | DEBUG_SHOW_DOORS);
+	}
+
+	return View::OnTouchUp(te, mod);
+}
 
 
 Point GameControl::GameMousePos() const
@@ -259,18 +735,379 @@ Region GameControl::Viewport() const
 	return viewport;
 }
 
+//generate action code for source actor to try to attack a target
+void GameControl::TryToAttack(Actor* source, const Actor* tgt) const
+{
+	if (source->GetStat(IE_SEX) == SEX_ILLUSION) return;
+	source->CommandActor(GenerateActionDirect("NIDSpecial3()", tgt));
+}
+
+//generate action code for source actor to try to defend a target
+void GameControl::TryToDefend(Actor* source, const Actor* tgt) const
+{
+	source->SetModal(Modal::None);
+	source->CommandActor(GenerateActionDirect("NIDSpecial4()", tgt));
+}
+
+// generate action code for source actor to try to pick pockets of a target (if an actor)
+// else if door/container try to pick a lock/disable trap
+// The -1 flag is a placeholder for dynamic target IDs
+void GameControl::TryToPick(Actor* source, const Scriptable* tgt) const
+{
+	source->SetModal(Modal::None);
+	std::string cmdString;
+	cmdString.reserve(20);
+	switch (tgt->Type) {
+		case ST_ACTOR:
+			cmdString = "PickPockets([-1])";
+			break;
+		case ST_DOOR:
+		case ST_CONTAINER:
+			if (((const Highlightable*) tgt)->Trapped && ((const Highlightable*) tgt)->TrapDetected) {
+				cmdString = "RemoveTraps([-1])";
+			} else {
+				cmdString = "PickLock([-1])";
+			}
+			break;
+		default:
+			Log(LogLevel::Error, "GameControl", "Invalid pick target of type {}", tgt->Type);
+			return;
+	}
+	source->CommandActor(GenerateActionDirect(std::move(cmdString), tgt));
+}
+
+//generate action code for source actor to try to disable trap (only trap type active regions)
+void GameControl::TryToDisarm(Actor* source, const InfoPoint* tgt) const
+{
+	if (tgt->Type != ST_PROXIMITY) return;
+
+	source->SetModal(Modal::None);
+	source->CommandActor(GenerateActionDirect("RemoveTraps([-1])", tgt));
+}
+
+//generate action code for source actor to use item/cast spell on a point
+void GameControl::TryToCast(Actor* source, const Point& tgt)
+{
+	if ((targetTypes & GA_POINT) == false) {
+		return; // not allowed to target point
+	}
+
+	if (!spellCount) {
+		ResetTargetMode();
+		return; // not casting or using an own item
+	}
+	source->Stop();
+
+	spellCount--;
+	std::string tmp;
+	tmp.reserve(30);
+	if (spellOrItem >= 0) {
+		if (spellIndex < 0) {
+			tmp = "SpellPointNoDec(\"\",[0.0])";
+		} else {
+			tmp = "SpellPoint(\"\",[0.0])";
+		}
+	} else {
+		//using item on target
+		tmp = "UseItemPoint(\"\",[0,0],0)";
+	}
+	Holder<Action> action = GenerateAction(std::move(tmp));
+	action->pointParameter = tgt;
+	if (spellOrItem >= 0) {
+		if (spellIndex < 0) {
+			action->resref0Parameter = spellName;
+		} else {
+			const CREMemorizedSpell* si;
+			//spell casting at target
+			si = source->spellbook.GetMemorizedSpell(spellOrItem, spellSlot, spellIndex);
+			if (!si) {
+				ResetTargetMode();
+				return;
+			}
+			action->resref0Parameter = si->SpellResRef;
+		}
+	} else {
+		action->int0Parameter = spellSlot;
+		action->int1Parameter = spellIndex;
+		action->int2Parameter = UI_SILENT;
+		//for multi-shot items like BG wand of lightning
+		if (spellCount) {
+			action->int2Parameter |= UI_NOAURA | UI_NOCHARGE;
+		}
+	}
+	source->AddAction(std::move(action));
+	if (!spellCount) {
+		ResetTargetMode();
+	}
+}
+
+//generate action code for source actor to use item/cast spell on another actor
+void GameControl::TryToCast(Actor* source, const Actor* tgt)
+{
+	// pst has no aura pollution
+	bool aural = true;
+	if (spellCount >= 1000) {
+		spellCount -= 1000;
+		aural = false;
+	}
+
+	if (!spellCount) {
+		ResetTargetMode();
+		return; //not casting or using an own item
+	}
+	source->Stop();
+
+	// cannot target spells on invisible or sanctuaried creatures
+	// invisible actors are invisible, so this is usually impossible by itself, but improved invisibility changes that
+	if (source != tgt && tgt->Untargetable(spellName, source)) {
+		displaymsg->DisplayConstantStringName(HCStrings::NoSeeNoCast, GUIColors::RED, source);
+		ResetTargetMode();
+		return;
+	}
+
+	spellCount--;
+	std::string tmp;
+	tmp.reserve(20);
+	if (spellOrItem >= 0) {
+		if (spellIndex < 0) {
+			tmp = "NIDSpecial7()";
+		} else {
+			tmp = "NIDSpecial6()";
+		}
+	} else {
+		//using item on target
+		tmp = "NIDSpecial5()";
+	}
+	Holder<Action> action = GenerateActionDirect(std::move(tmp), tgt);
+	if (spellOrItem >= 0) {
+		if (spellIndex < 0) {
+			action->resref0Parameter = spellName;
+		} else {
+			const CREMemorizedSpell* si;
+			//spell casting at target
+			si = source->spellbook.GetMemorizedSpell(spellOrItem, spellSlot, spellIndex);
+			if (!si) {
+				ResetTargetMode();
+				return;
+			}
+			action->resref0Parameter = si->SpellResRef;
+		}
+	} else {
+		action->int0Parameter = spellSlot;
+		action->int1Parameter = spellIndex;
+		action->int2Parameter = UI_SILENT;
+		if (!aural) {
+			action->int2Parameter |= UI_NOAURA;
+		}
+		//for multi-shot items like BG wand of lightning
+		if (spellCount) {
+			action->int2Parameter |= UI_NOAURA | UI_NOCHARGE;
+		}
+	}
+	source->AddAction(std::move(action));
+	if (!spellCount) {
+		ResetTargetMode();
+	}
+}
+
+//generate action code for source actor to use talk to target actor
+void GameControl::TryToTalk(Actor* source, const Actor* tgt) const
+{
+	if (source->GetStat(IE_SEX) == SEX_ILLUSION || source->fxqueue.HasEffectWithParam(puppet_ref, 3)) {
+		return;
+	}
+	//Nidspecial1 is just an unused action existing in all games
+	//(non interactive demo)
+	//i found no fitting action which would emulate this kind of
+	// dialog initiation
+	source->SetModal(Modal::None);
+	dialoghandler->SetTarget(tgt); //this is a hack, but not so deadly
+	source->CommandActor(GenerateActionDirect("NIDSpecial1()", tgt));
+}
+
+//generate action code for actor appropriate for the target mode when the target is a container
+void GameControl::HandleContainer(Container* container, Actor* actor)
+{
+	if (actor->GetStat(IE_SEX) == SEX_ILLUSION || actor->fxqueue.HasEffectWithParam(puppet_ref, 3)) {
+		return;
+	}
+	//container is disabled, it should not react
+	if (container->Flags & CONT_DISABLED) {
+		return;
+	}
+
+	if ((targetMode == TargetMode::Cast) && spellCount) {
+		//we'll get the container back from the coordinates
+		targetTypes |= GA_POINT;
+		TryToCast(actor, container->Pos);
+		//Do not reset target_mode, TryToCast does it for us!!
+		return;
+	}
+
+	core->SetEventFlag(EF_RESETTARGET);
+
+	if (targetMode == TargetMode::Attack) {
+		std::string Tmp = std::format("BashDoor(\"{}\")", container->GetScriptName());
+		actor->CommandActor(GenerateAction(std::move(Tmp)));
+		return;
+	}
+
+	if (targetMode == TargetMode::Pick) {
+		TryToPick(actor, container);
+		return;
+	}
+
+	// familiars can not pick up items
+	if (actor->GetBase(IE_EA) == EA_FAMILIAR) {
+		displaymsg->DisplayConstantString(HCStrings::FamiliarNoHands, GUIColors::WHITE, actor);
+		return;
+	}
+
+	container->AddTrigger(TriggerEntry(trigger_clicked, actor->GetGlobalID()));
+	core->SetCurrentContainer(actor, container);
+	actor->CommandActor(GenerateAction("UseContainer()"));
+}
+
+//generate action code for actor appropriate for the target mode when the target is a door
+void GameControl::HandleDoor(Door* door, Actor* actor)
+{
+	if (actor->GetStat(IE_SEX) == SEX_ILLUSION) return;
+	if ((targetMode == TargetMode::Cast) && spellCount) {
+		//we'll get the door back from the coordinates
+		unsigned int dist;
+		const Point* p = door->GetClosestApproach(actor, dist);
+		TryToCast(actor, *p);
+		return;
+	}
+
+	core->SetEventFlag(EF_RESETTARGET);
+
+	if (targetMode == TargetMode::Attack) {
+		std::string Tmp = std::format("BashDoor(\"{}\")", door->GetScriptName());
+		actor->CommandActor(GenerateAction(std::move(Tmp)));
+		return;
+	}
+
+	if (targetMode == TargetMode::Pick) {
+		TryToPick(actor, door);
+		return;
+	}
+
+	door->AddTrigger(TriggerEntry(trigger_clicked, actor->GetGlobalID()));
+	// internal gemrb toggle door action hack - should we use UseDoor instead?
+	auto toggle = GenerateAction("NIDSpecial9()");
+	toggle->int0Parameter = door->GetGlobalID();
+	actor->CommandActor(std::move(toggle));
+}
+
+//generate action code for actor appropriate for the target mode when the target is an active region (infopoint, trap or travel)
+bool GameControl::HandleActiveRegion(InfoPoint* trap, Actor* actor, const Point& p)
+{
+	if (actor->GetStat(IE_SEX) == SEX_ILLUSION) return false;
+	if ((targetMode == TargetMode::Cast) && spellCount) {
+		//we'll get the active region from the coordinates (if needed)
+		TryToCast(actor, p);
+		//don't bother with this region further
+		return true;
+	}
+	if (targetMode == TargetMode::Pick) {
+		TryToDisarm(actor, trap);
+		return true;
+	}
+	if (actor->fxqueue.HasEffectWithParam(puppet_ref, 3)) return false;
+
+	switch (trap->Type) {
+		case ST_TRAVEL:
+			trap->AddTrigger(TriggerEntry(trigger_clicked, actor->GetGlobalID()));
+			actor->objects.LastMarked = trap->GetGlobalID();
+			//clear the go closer flag
+			trap->GetCurrentArea()->LastGoCloser = 0;
+			return false;
+		case ST_TRIGGER:
+			// pst, eg. ar1500
+			if (!trap->GetDialog().IsEmpty()) {
+				trap->AddAction("Dialogue([PC])");
+				return true;
+			}
+
+			// always display overhead text; totsc's ar0511 library relies on it
+			DisplayString(trap);
+
+			//the importer shouldn't load the script
+			//if it is unallowed anyway (though
+			//deactivated scripts could be reactivated)
+			//only the 'trapped' flag should be honoured
+			//there. Here we have to check on the
+			//reset trap and deactivated flags
+			if (trap->Scripts[0]) {
+				if (!(trap->Flags & TRAP_DEACTIVATED) && !(GetDialogueFlags() & DF_FREEZE_SCRIPTS)) {
+					trap->AddTrigger(TriggerEntry(trigger_clicked, actor->GetGlobalID()));
+					actor->objects.LastMarked = trap->GetGlobalID();
+					//directly feeding the event, even if there are actions in the queue
+					//trap->Scripts[0]->Update();
+					// FIXME
+					trap->ExecuteScript(1);
+					trap->ProcessActions();
+				}
+			}
+
+			// bleh, pst has this infopoint that needs to trigger, but covers two others that also do
+			if (trap->Flags & TRAP_SILENT) {
+				// recheck if there are other infopoints at this position
+				const Map* map = trap->GetCurrentArea();
+				InfoPoint* ip2 = map->TMap->GetInfoPoint(p, true);
+				DisplayString(ip2);
+			}
+
+			if (trap->GetUsePoint()) {
+				std::string Tmp = std::format("TriggerWalkTo(\"{}\")", trap->GetScriptName());
+				actor->CommandActor(GenerateAction(std::move(Tmp)));
+				return true;
+			}
+			return true;
+		default:;
+	}
+	return false;
+}
 
 
+void GameControl::TryDefaultTalk() const
+{
+	Actor* targetActor = GetLastActor();
+	if (targetActor) {
+		targetActor->PlaySelectionSound(true);
+	}
+}
 
+/** Mouse Button Down */
+bool GameControl::OnMouseDown(const MouseEvent& me, unsigned short Mod)
+{
+	if (Mod & GEM_MOD_CTRL) { // debug paint mode
+		return true;
+	}
 
+	Point p = ConvertPointFromScreen(me.Pos());
+	gameClickPoint = p + viewport.origin;
 
+	switch (me.button) {
+		case GEM_MB_MENU: //right click.
+			if (core->HasFeature(GFFlags::HAS_FLOAT_MENU) && !Mod) {
+				core->GetGUIScriptEngine()->RunFunction("GUICommon", "OpenFloatMenuWindow", p, false);
+			} else {
+				TryDefaultTalk();
+			}
+			break;
+		case GEM_MB_ACTION:
+			// PST uses alt + left click for formation rotation
+			// is there any harm in this being true in all games?
+			if (me.repeats != 2 && EventMgr::ModState(GEM_MOD_ALT)) {
+				InitFormation(gameClickPoint, true);
+			}
 
-
-
-
-
-
-
+			break;
+	}
+	return true;
+}
 
 // list of allowed area and exit combinations in pst that trigger worldmap travel
 static const ResRefMap<std::vector<ResRef>> pstWMapExits {
@@ -312,7 +1149,107 @@ bool GameControl::ShouldTriggerWorldMap(const Actor* pc) const
 }
 
 
+void GameControl::PerformSelectedAction(const Point& p)
+{
+	const Game* game = core->GetGame();
+	const Map* area = game->GetCurrentArea();
+	Actor* targetActor = area->GetActor(p, targetTypes & ~GA_NO_HIDDEN);
+	if (targetActor && targetActor->GetStat(IE_NOCIRCLE) == 0) {
+		PerformActionOn(targetActor);
+		return;
+	}
 
+	Actor* selectedActor = GetMainSelectedActor();
+	if (!selectedActor) {
+		return;
+	}
+
+	//add a check if you don't want some random monster handle doors and such
+	if (targetMode == TargetMode::Cast && !(core->gamedata->GetSpecialSpell(spellName) & SpecialSpell::AreaTarget)) {
+		//the player is using an item or spell on the ground
+		targetTypes |= GA_POINT;
+		TryToCast(selectedActor, p);
+	} else if (!overMe) {
+		return;
+	} else if (overMe->Type == ST_DOOR) {
+		HandleDoor(Scriptable::As<Door>(overMe), selectedActor);
+	} else if (overMe->Type == ST_CONTAINER) {
+		HandleContainer(Scriptable::As<Container>(overMe), selectedActor);
+	} else if (overMe->Type == ST_TRAVEL && targetMode == TargetMode::None) {
+		ieDword exitID = overMe->GetGlobalID();
+		if (core->HasFeature(GFFlags::TEAM_MOVEMENT)) {
+			// pst forces everyone to travel (eg. ar0201 outside_portal)
+			int i = game->GetPartySize(false);
+			while (i--) {
+				game->GetPC(i, false)->UseExit(exitID);
+			}
+		} else {
+			size_t i = game->selected.size();
+			while (i--) {
+				game->selected[i]->UseExit(exitID);
+			}
+		}
+		if (HandleActiveRegion(Scriptable::As<InfoPoint>(overMe), selectedActor, p)) {
+			core->SetEventFlag(EF_RESETTARGET);
+		}
+	} else if (overMe->Type == ST_TRAVEL || overMe->Type == ST_PROXIMITY || overMe->Type == ST_TRIGGER) {
+		if (HandleActiveRegion(Scriptable::As<InfoPoint>(overMe), selectedActor, p)) {
+			core->SetEventFlag(EF_RESETTARGET);
+		}
+	}
+}
+
+void GameControl::CommandSelectedMovement(const Point& p, bool formation, bool append, bool tryToRun) const
+{
+	const Game* game = core->GetGame();
+
+	// construct a sorted party
+	std::vector<Actor*> party;
+	// first, from the actual party
+	int max = game->GetPartySize(false);
+	for (int idx = 1; idx <= max; idx++) {
+		Actor* act = game->FindPC(idx);
+		assert(act);
+		if (act->IsSelected()) {
+			party.push_back(act);
+		}
+	}
+	// then summons etc.
+	for (Actor* selected : game->selected) {
+		if (!selected->InParty) {
+			party.push_back(selected);
+		}
+	}
+
+	if (party.empty())
+		return;
+
+	float_t angle = isFormationRotation ? AngleFromPoints(GameMousePos(), p) : formationBaseAngle;
+	bool doWorldMap = ShouldTriggerWorldMap(party[0]);
+
+	std::vector<Point> formationPoints = GetFormationPoints(p, party, angle);
+	for (size_t i = 0; i < party.size(); i++) {
+		Actor* actor = party[i];
+		// don't stop the party if we're just trying to add a waypoint
+		if (!append) {
+			actor->Stop();
+		}
+
+		if (formation && party.size() > 1) {
+			CreateMovement(actor, formationPoints[i], append, tryToRun);
+		} else {
+			CreateMovement(actor, p, append, tryToRun);
+		}
+
+		// don't trigger the travel region, so everyone can bunch up there and NIDSpecial2 can take over
+		if (doWorldMap) actor->SetInternalFlag(IF_PST_WMAPPING, BitOp::OR);
+	}
+
+	// p is a searchmap travel region or a plain travel region in pst (matching several other criteria)
+	if (party[0]->GetCurrentArea()->GetCursor(p) == IE_CURSOR_TRAVEL || doWorldMap) {
+		party[0]->AddAction("NIDSpecial2()");
+	}
+}
 
 bool GameControl::OnMouseWheelScroll(const Point& delta)
 {
@@ -351,6 +1288,20 @@ void GameControl::ScaleViewport(unsigned int lastScale)
 	viewport.Scale(scale);
 }
 
+bool GameControl::OnControllerButtonDown(const ControllerEvent& ce)
+{
+	switch (ce.button) {
+		case CONTROLLER_BUTTON_Y:
+			return !core->GetGUIScriptEngine()->RunFunction("GUIINV", "ToggleInventoryWindow", false).IsNull();
+		case CONTROLLER_BUTTON_X:
+			return !core->GetGUIScriptEngine()->RunFunction("GUIMA", "ToggleMapWindow", false).IsNull();
+		case CONTROLLER_BUTTON_BACK:
+			core->SetEventFlag(EF_ACTION | EF_RESETTARGET);
+			return true;
+		default:
+			return View::OnControllerButtonDown(ce);
+	}
+}
 
 void GameControl::ApplyKeyScrolling()
 {
@@ -398,6 +1349,104 @@ static Actor* GetTalkInitiator()
 	return source;
 }
 
+void GameControl::PerformActionOn(Actor* actor)
+{
+	const Game* game = core->GetGame();
+
+	//determining the type of the clicked actor
+	ieDword type = actor->GetStat(IE_EA);
+	if (type >= EA_EVILCUTOFF || type == EA_GOODBUTRED) {
+		type = ACT_ATTACK; //hostile
+	} else if (type > EA_CHARMED) {
+		type = ACT_TALK; //neutral
+	} else {
+		type = ACT_NONE; //party
+	}
+
+	if (targetMode == TargetMode::Attack) {
+		type = ACT_ATTACK;
+	} else if (targetMode == TargetMode::Talk) {
+		type = ACT_TALK;
+	} else if (targetMode == TargetMode::Cast) {
+		type = ACT_CAST;
+	} else if (targetMode == TargetMode::Defend) {
+		type = ACT_DEFEND;
+	} else if (targetMode == TargetMode::Pick) {
+		type = ACT_THIEVING;
+	}
+
+	if (type != ACT_NONE && !actor->ValidTarget(targetTypes)) {
+		return;
+	}
+
+	//we shouldn't zero this for two reasons in case of spell or item
+	//1. there could be multiple targets
+	//2. the target mode is important
+	if (targetMode != TargetMode::Cast || !spellCount) {
+		ResetTargetMode();
+	}
+
+	Actor* source = nullptr;
+	switch (type) {
+		case ACT_NONE: //none
+			if (!actor->ValidTarget(GA_SELECT)) {
+				return;
+			}
+
+			if (actor->InParty)
+				SelectActor(actor->InParty);
+			else if (actor->GetStat(IE_EA) <= EA_CHARMED) {
+				/*let's select charmed/summoned creatures
+				EA_CHARMED is the maximum value known atm*/
+				core->GetGame()->SelectActor(actor, true, SELECT_REPLACE);
+			}
+			break;
+		case ACT_TALK:
+			if (!actor->ValidTarget(GA_TALK)) {
+				return;
+			}
+
+			// talk (first selected talks)
+			if (!game->selected.empty()) {
+				source = GetTalkInitiator();
+				if (source) {
+					TryToTalk(source, actor);
+				}
+			}
+			break;
+		case ACT_ATTACK:
+			//all of them attacks the red circled actor
+			for (Actor* selectee : game->selected) {
+				TryToAttack(selectee, actor);
+			}
+			break;
+		case ACT_CAST: //cast on target or use item on target
+			if (game->selected.size() == 1) {
+				source = core->GetFirstSelectedActor();
+			} else {
+				source = game->GetSelectedPCSingle(true);
+			}
+			if (source) {
+				TryToCast(source, actor);
+			}
+			break;
+		case ACT_DEFEND:
+			for (Actor* selectee : game->selected) {
+				TryToDefend(selectee, actor);
+			}
+			break;
+		case ACT_THIEVING:
+			if (game->selected.size() == 1) {
+				source = core->GetFirstSelectedActor();
+			} else {
+				source = game->GetSelectedPCSingle(true);
+			}
+			if (source) {
+				TryToPick(source, actor);
+			}
+			break;
+	}
+}
 
 
 void GameControl::ResetTargetMode()
@@ -420,8 +1469,36 @@ Region GameControl::SelectionRect() const
 	return Region(pos.x, pos.y, 1, 1);
 }
 
+void GameControl::MakeSelection(bool extend)
+{
+	Game* game = core->GetGame();
+
+	if (!extend && !highlighted.empty()) {
+		game->SelectActor(nullptr, false, SELECT_NORMAL);
+	}
+
+	for (Actor* act : highlighted) {
+		act->SetOver(false);
+		game->SelectActor(act, true, SELECT_NORMAL);
+	}
+}
 
 
+//Create an overhead text over a scriptable target
+//Multiple texts are possible, as this code copies the text to a new object
+void GameControl::DisplayString(Scriptable* target) const
+{
+	if (!target || target->overHead.Empty() || target->overHead.IsDisplaying()) {
+		return;
+	}
+
+	// add as a "subtitle" to the main message window
+	auto lookup = core->GetDictionary().Get("Duplicate Floating Text", 0);
+	if (lookup) {
+		displaymsg->DisplayString(target->overHead.GetText());
+	}
+	target->overHead.Display(true, 0);
+}
 
 
 void GameControl::FlagsChanged(unsigned int /*oldflags*/)
@@ -466,6 +1543,25 @@ Actor* GameControl::GetLastActor() const
 	return actor;
 }
 
+void GameControl::SetLastActor(Actor* lastActor)
+{
+	if (lastActorID) {
+		const Map* area = CurrentArea();
+		if (!area) {
+			return;
+		}
+
+		Actor* current = area->GetActorByGlobalID(lastActorID);
+		if (current)
+			current->SetOver(false);
+		lastActorID = 0;
+	}
+
+	if (lastActor) {
+		lastActorID = lastActor->GetGlobalID();
+		lastActor->SetOver(true);
+	}
+}
 
 bool GameControl::IsOverLastActor(const Point& pos) const
 {
@@ -528,6 +1624,14 @@ void GameControl::ToggleAlwaysRun()
 	core->GetDictionary().Set("Always Run", AlwaysRun);
 }
 
+int GameControl::GetOverheadOffset() const
+{
+	const Actor* actor = GetLastActor();
+	if (actor) {
+		return actor->overHead.GetHeightOffset();
+	}
+	return 0;
+}
 
 void GameControl::SetScalePercent(unsigned int level, bool force)
 {

@@ -9,6 +9,9 @@
 
 #include "Common.h"
 #include "Images.h"
+#include "Holder.h"
+#include "ResRef.h"
+#include "Sprite2D.h"
 
 #include <memory>
 #include <mutex>
@@ -18,13 +21,14 @@ namespace ie {
 
 class AnimationFactory;
 
-enum class BlitFlags : uint32_t { NONE = 0, MIRRORX = 0x10, MIRRORY = 0x20 };
+// BlitFlags: GemRB Sprite2D.h
 
 struct Sprite {
 	const AnimationFactory* factory = nullptr; // kept alive by Animation::owner
 	uint16_t frame = 0;                         // index into the BAM frame table
 	Region Frame;                               // x/y = anchor, w/h = size
 	uint32_t renderFlags = 0;                   // BlitFlags bits
+	ResRef source; // a tile: the TIS it is from (BAM frames name theirs through factory)
 	std::shared_ptr<Sprite> copy() const { return std::make_shared<Sprite>(*this); }
 	const std::shared_ptr<const Palette>& GetPalette() const;
 };
@@ -51,6 +55,7 @@ public:
 	std::shared_ptr<const AnimationFactory> owner;
 
 	Animation(std::vector<frame_t> frames, float customFPS) noexcept;
+	Animation() noexcept = default; // GemRB Animation.h
 	frame_t CurrentFrame() const;
 	frame_t LastFrame();
 	frame_t NextFrame();
@@ -77,7 +82,19 @@ private:
 class AnimationFactory : public std::enable_shared_from_this<AnimationFactory> {
 public:
 	using index_t = uint16_t;
+	static constexpr index_t InvalidIndex = index_t(-1);
+	struct CycleEntry {
+		index_t FramesCount;
+		index_t FirstFrame;
+	};
 	AnimationFactory(std::string resRef, std::unique_ptr<DataStream> data, float fps);
+	// GemRB's constructor from ready frames (the automap note flags are made this way
+	// when FLAG1.BAM is missing). Frames are Sprite2Ds, which only GemRB's video layer
+	// fills; here the factory records its name and shape, and Godot draws the images.
+	AnimationFactory(const ResRef& resRef, std::vector<Holder<Sprite2D>> frames, std::vector<CycleEntry> cycles, std::vector<index_t> FLTable);
+	// GemRB's factories move into the cache (AddFactoryResource); the frame cache's lock
+	// stays with each object
+	AnimationFactory(AnimationFactory&& o) noexcept;
 	bool Valid() const { return ok; }
 	const std::string& ResRefName() const { return resRef; }
 
@@ -94,6 +111,9 @@ public:
 
 private:
 	std::string resRef;
+	std::vector<Holder<Sprite2D>> frames;
+	std::vector<CycleEntry> cycles;
+	std::vector<index_t> FLTable;
 	std::unique_ptr<DataStream> data;
 	BamFile bam;
 	bool ok = false;

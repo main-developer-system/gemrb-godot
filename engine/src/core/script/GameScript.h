@@ -6,6 +6,7 @@
 #pragma once
 
 #include "Holder.h"
+#include "../Actor.h"
 #include "../Debug.h"
 #include "../DataStream.h"
 #include "../Log.h"

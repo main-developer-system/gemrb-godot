@@ -10,6 +10,7 @@
 #include "Interface.h"
 #include "Map.h"
 
+#include "GameControl.h"
 #include "script/GSUtils.h"
 
 namespace ie {
@@ -22,6 +23,26 @@ bool Highlightable::IsOver(const Point& place) const
 	return outline->PointIn(place);
 }
 
+void Highlightable::DrawOutline(Point origin) const
+{
+	if (!outline) {
+		return;
+	}
+	origin = outline->BBox.origin - origin;
+
+	bool highlightOutlineOnly = core->HasFeature(GFFlags::HIGHLIGHT_OUTLINE_ONLY);
+	bool pstStateFlags = core->HasFeature(GFFlags::PST_STATE_FLAGS);
+
+	if (!highlightOutlineOnly) {
+		BlitFlags flag = BlitFlags::HALFTRANS | (pstStateFlags ? BlitFlags::MOD : BlitFlags::BLENDED);
+
+		VideoDriver->DrawPolygon(outline.get(), origin, outlineColor, true, flag);
+	}
+
+	if (highlightOutlineOnly || !pstStateFlags) {
+		VideoDriver->DrawPolygon(outline.get(), origin, outlineColor, false);
+	}
+}
 
 void Highlightable::SetCursor(unsigned char cursorIndex)
 {
@@ -80,6 +101,16 @@ bool Highlightable::VisibleTrap(int seeAll) const
 }
 
 
+void Highlightable::SetTrapDetected(int detected)
+{
+	if (detected == TrapDetected)
+		return;
+	TrapDetected = detected;
+	if (TrapDetected) {
+		core->GetAudioPlayback().PlayDefaultSound(DS_FOUNDSECRET, SFXChannel::Hits);
+		core->Autopause(AUTOPAUSE::TRAP, this);
+	}
+}
 
 
 }

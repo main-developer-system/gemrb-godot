@@ -1,0 +1,126 @@
+// ---- deferred: no member named 'DelSymbol' in 'ie::Interface'
+ProjectileServer::ProjectileServer() noexcept
+{
+	// built-in gemrb projectiles and game/mod-provided projectiles
+	unsigned int gemresource = core->LoadSymbol("gemprjtl");
+	auto gemprojlist = core->GetSymbol(gemresource);
+	unsigned int resource = core->LoadSymbol("projectl");
+	auto projlist = core->GetSymbol(resource);
+	size_t projectilecount = 0;
+	// first, we must calculate how many projectiles we have
+	if (gemprojlist) {
+		projectilecount = PrepareSymbols(gemprojlist) + 1;
+	}
+	if (projlist) {
+		size_t temp = PrepareSymbols(projlist) + 1;
+		if (temp > projectilecount)
+			projectilecount = temp;
+	}
+
+	// then, allocate space for them all
+	if (projectilecount == 0) {
+		// no valid projectiles files..
+		projectilecount = 1;
+	}
+	projectiles.resize(projectilecount);
+
+	// finally, we must read the projectile resrefs
+	if (projlist) {
+		AddSymbols(projlist);
+		core->DelSymbol(resource);
+	}
+	// gemprojlist is second because it always overrides game/mod-supplied projectiles
+	if (gemprojlist) {
+		AddSymbols(gemprojlist);
+		core->DelSymbol(gemresource);
+	}
+
+	AutoTable explist = core->gamedata->LoadTable("areapro", true);
+	if (explist) {
+		TableMgr::index_t rows = explist->GetRowCount();
+		//cannot handle 0xff and it is easier to set up the fields
+		//without areapro.2da anyway. So this isn't a restriction
+		if (rows > 254) {
+			rows = 254;
+		}
+		explosions.resize(rows);
+		while (rows) {
+			--rows;
+			for (int i = 0; i < AP_RESCNT; i++) {
+				explosions[rows].resources[i] = explist->QueryField(rows, i);
+			}
+			explosions[rows].flags = explist->QueryFieldSigned<int>(rows, AP_RESCNT);
+		}
+	}
+}
+
+// ---- deferred: unknown type name 'ProjectileMgr'; did you mean 'Projectile'?
+std::unique_ptr<Projectile> ProjectileServer::GetProjectile(size_t idx)
+{
+	if (projectiles[idx].projectile) {
+		return ReturnCopy(idx);
+	}
+	DataStream* str = core->gamedata->GetResourceStream(projectiles[idx].resname, IE_PRO_CLASS_ID);
+	PluginHolder<ProjectileMgr> sm = MakePluginHolder<ProjectileMgr>(IE_PRO_CLASS_ID);
+	if (!sm) {
+		delete str;
+		return CreateDefaultProjectile(idx);
+	}
+	if (!sm->Open(str)) {
+		return CreateDefaultProjectile(idx);
+	}
+	auto pro = std::make_unique<Projectile>();
+	pro->SetIdentifiers(projectiles[idx].resname, idx);
+
+	sm->GetProjectile(pro);
+	int Type = 0xff;
+
+	if (pro->Extension) {
+		Type = pro->Extension->ExplType;
+	}
+	if (Type < 0xff) {
+		ResRef res;
+
+		//fill the spread field according to the hardcoded explosion type
+		res = GetExplosion(Type, 0);
+		if (res) {
+			pro->Extension->Spread = res;
+		}
+
+		//if the hardcoded explosion type has a center animation
+		//override the VVC animation field with it
+		res = GetExplosion(Type, 1);
+		if (res) {
+			pro->Extension->AFlags |= PAF_VVC;
+			pro->Extension->VVCRes = res;
+		}
+
+		//fill the secondary spread field out
+		res = GetExplosion(Type, 2);
+		if (res) {
+			pro->Extension->Secondary = res;
+		}
+
+		//the explosion sound, used for the first explosion
+		//(overrides an original field)
+		res = GetExplosion(Type, 3);
+		if (res) {
+			pro->Extension->SoundRes = res;
+		}
+
+		//the area sound (used for subsequent explosions)
+		res = GetExplosion(Type, 4);
+		if (res) {
+			pro->Extension->AreaSound = res;
+		}
+
+		//fill the explosion/spread animation flags
+		if (Type < static_cast<int>(explosions.size())) {
+			pro->Extension->APFlags = explosions[Type].flags;
+		}
+	}
+
+	projectiles[idx].projectile = std::make_unique<Projectile>(*pro);
+	return pro;
+}
+

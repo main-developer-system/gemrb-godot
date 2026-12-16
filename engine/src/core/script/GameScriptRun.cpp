@@ -9,6 +9,7 @@
 
 #include "../Actor.h"
 #include "../Common.h"
+#include "../GameControl.h"
 #include "../Interface.h"
 #include "../Scriptable.h"
 #include "../ie_stats.h"
@@ -128,7 +129,7 @@ void GameScript::EvaluateAllBlocks(bool testConditions)
 		}
 
 		// save the target in case it selfdestructs and we need to manually exit the cutscene
-		core->cutSceneRunner = target;
+		core->SetCutSceneRunner(target);
 
 		// the original first queued them all similarly to DialogHandler::DialogChoose
 		if (target->Type != ST_ACTOR) {
@@ -380,7 +381,7 @@ void GameScript::ExecuteAction(Scriptable* Sender, Holder<Action> aC)
 
 	// reallow area scripts after us, if they were disabled
 	if (aC->flags & ACF_REALLOW_SCRIPTS) {
-		core->dialogueFlags &= ~DF_POSTPONE_SCRIPTS;
+		core->GetGameControl()->SetDialogueFlags(DF_POSTPONE_SCRIPTS, BitOp::NAND);
 	}
 
 	// check for ActionOverride

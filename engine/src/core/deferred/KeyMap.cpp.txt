@@ -1,4 +1,4 @@
-// ---- deferred: unknown type name 'path_t'
+// ---- deferred: member access into incomplete type 'GameData'
 bool KeyMap::InitializeKeyMap(const path_t& inifile, const ResRef& tablefile)
 {
 	AutoTable kmtable = core->gamedata->LoadTable(tablefile);
@@ -75,40 +75,6 @@ bool KeyMap::InitializeKeyMap(const path_t& inifile, const ResRef& tablefile)
 		keymap.Set(key, func);
 	}
 	delete config;
-	return true;
-}
-
-// ---- deferred: use of undeclared identifier 'LogLevel'
-//group can be:
-//main gamecontrol
-bool KeyMap::ResolveKey(unsigned short key, int group) const
-{
-	// FIXME: key is 2 bytes, but we ignore one. Some non english keyboards won't like this.
-	char keystr[2] = { (char) key, 0 };
-	if (key < 128) {
-		Log(LogLevel::Message, "KeyMap", "Looking up key: {} ({}) ", key, keystr);
-	} else {
-		// We'd have to convert the codepoint into UTF-8 for non-ASCII numbers
-		Log(LogLevel::Message, "KeyMap", "Looking up key: {}", key);
-	}
-
-	return ResolveName(keystr, group);
-}
-
-// ---- deferred: use of undeclared identifier 'LogLevel'
-bool KeyMap::ResolveName(const StringView& name, int group) const
-{
-	auto lookup = keymap.Get(name);
-	if (lookup == nullptr) {
-		return false;
-	}
-
-	if (lookup->group != group) {
-		return false;
-	}
-
-	Log(LogLevel::Message, "KeyMap", "RunFunction({}::{})", lookup->moduleName, lookup->function);
-	core->GetGUIScriptEngine()->RunFunction(lookup->moduleName.c_str(), lookup->function.c_str());
 	return true;
 }
 

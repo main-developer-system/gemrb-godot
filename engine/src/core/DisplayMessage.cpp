@@ -7,8 +7,11 @@
 #include "ie_stats.h" // can be removed once IE_* stats get converted to an enum class
 
 #include "Interface.h"
+#include "StringMgr.h"
+#include "TableMgr.h"
 
 #include "GameControl.h"
+#include "Log.h"
 #include "Actor.h"
 
 namespace ie {
@@ -29,12 +32,47 @@ bool DisplayMessage::EnableRollFeedback()
 	return core->GetDictionary().Get("EnableRollFeedback", 0);
 }
 
+String DisplayMessage::ResolveStringRef(ieStrRef stridx)
+{
+	return core->GetString(stridx, STRING_FLAGS::RESOLVE_TAGS);
+}
 
 DisplayMessage::StrRefs::StrRefs()
 {
 	std::fill(table.begin(), table.end(), ieStrRef::INVALID);
 }
 
+bool DisplayMessage::StrRefs::LoadTable(const std::string& name)
+{
+	AutoTable tab = core->gamedata->LoadTable(name);
+	if (tab) {
+		for (const HCStrings i : EnumIterator<HCStrings>()) {
+			table[i] = tab->QueryFieldAsStrRef(UnderType(i), 0);
+		}
+		loadedTable = name;
+	} else {
+		Log(LogLevel::Error, "DisplayMessage", "Unable to initialize DisplayMessage::StrRefs");
+		return false;
+	}
+
+	// only pst has flags and complications
+	// they could have repurposed more verbal constants, but no, they built another layer instead
+	if (tab->QueryField(0, 1) != tab->QueryDefault()) {
+		for (const HCStrings i : EnumIterator<HCStrings>()) {
+			const std::string& flag = tab->QueryField(UnderType(i), 1);
+			if (flag.length() == 1) {
+				flags[i] = flag[0] - '0';
+			} else {
+				flags[i] = -1;
+				const auto& parts = Explode(flag, ':');
+				// two more refs
+				extraRefs[i] = std::make_pair(ieStrRef(atoi(parts[0].c_str())), ieStrRef(atoi(parts[1].c_str())));
+			}
+		}
+	}
+
+	return true;
+}
 
 ieStrRef DisplayMessage::StrRefs::Get(HCStrings idx, const Scriptable* speaker) const
 {
@@ -99,9 +137,31 @@ DisplayMessage::DisplayMessage()
 
 
 
+//simply displaying a constant string
+void DisplayMessage::DisplayConstantString(HCStrings stridx, GUIColors color, Scriptable* target) const
+{
+	if (stridx > HCStrings::count) return;
+	String text = core->GetString(SRefs.Get(stridx, target), STRING_FLAGS::SOUND);
+	DisplayString(std::move(text), GetColor(color), target);
+}
+
+void DisplayMessage::DisplayString(ieStrRef stridx, const Color& color, STRING_FLAGS flags) const
+{
+	if (stridx == ieStrRef::INVALID) return;
+	DisplayString(core->GetString(stridx, flags), color, nullptr);
+}
 
 
-
+std::map<GUIColors, std::string> DisplayMessage::GetAllColors() const
+{
+	std::map<GUIColors, std::string> auxiliaryColors;
+	AutoTable colorTable = core->gamedata->LoadTable("colors", true);
+	assert(colorTable);
+	for (const GUIColors c : EnumIterator<GUIColors>()) {
+		auxiliaryColors[c] = colorTable->GetRowName(UnderType(c));
+	}
+	return auxiliaryColors;
+}
 
 static const std::string EmptyString = "";
 const std::string& DisplayMessage::GetColorName(GUIColors color) const
@@ -126,6 +186,16 @@ void DisplayMessage::DisplayString(const String& text, GUIColors color, Scriptab
 
 
 
+// String format is
+// <charname> - blah blah
+void DisplayMessage::DisplayConstantStringName(HCStrings stridx, const Color& color, const Scriptable* speaker) const
+{
+	if (stridx > HCStrings::count) return;
+	if (!speaker) return;
+
+	String text = core->GetString(SRefs.Get(stridx, speaker), STRING_FLAGS::SOUND | STRING_FLAGS::SPEECH);
+	DisplayStringName(std::move(text), color, speaker);
+}
 
 // String format is
 // <charname> - blah blah
@@ -136,6 +206,12 @@ void DisplayMessage::DisplayConstantStringName(HCStrings stridx, GUIColors color
 
 
 
+void DisplayMessage::DisplayStringName(ieStrRef str, const Color& color, const Scriptable* speaker, STRING_FLAGS flags) const
+{
+	if (str == ieStrRef::INVALID) return;
+
+	DisplayStringName(core->GetString(str, flags), color, speaker);
+}
 
 
 void DisplayMessage::DisplayStringName(ieStrRef stridx, GUIColors color, const Scriptable* speaker, STRING_FLAGS flags) const
@@ -148,6 +224,32 @@ void DisplayMessage::DisplayStringName(String text, GUIColors color, const Scrip
 	DisplayStringName(std::move(text), GetColor(color), speaker);
 }
 
+void DisplayMessage::DisplayMsgAtLocation(HCStrings strIdx, int type, Scriptable* owner, const Scriptable* trigger, GUIColors color) const
+{
+	if (!core->HasFeedback(type)) return;
 
+	if (core->HasFeature(GFFlags::ONSCREEN_TEXT)) {
+		ieStrRef msg = GetStringReference(strIdx, trigger);
+		Color colorRef = GetColor(color);
+		owner->overHead.SetText(core->GetString(msg), true, true, colorRef);
+	} else {
+		if (owner == trigger) {
+			DisplayConstantStringName(strIdx, color, owner);
+		} else {
+			DisplayConstantString(strIdx, color, owner);
+		}
+	}
+}
+
+void DisplayMessage::DisplayMsgCentered(HCStrings strIdx, int type, GUIColors color) const
+{
+	if (!core->HasFeedback(type)) return;
+
+	if (core->HasFeature(GFFlags::ONSCREEN_TEXT)) {
+		core->GetGameControl()->SetDisplayText(strIdx, 120);
+	} else {
+		DisplayConstantString(strIdx, color);
+	}
+}
 
 }

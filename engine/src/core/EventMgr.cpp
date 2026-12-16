@@ -36,7 +36,10 @@
 
 #include "EventMgr.h"
 
+#include "globals.h"
 
+#include "Log.h"
+#include "Video.h"
 
 namespace ie {
 
@@ -168,6 +171,158 @@ bool EventMgr::ControllerButtonState(EventButton btn)
 	return (controllerButtonStates & buttonbits(btn)).any();
 }
 
+void EventMgr::DispatchEvent(Event&& e) const
+{
+	if (TouchInputEnabled == false && Event::EventMaskFromType(e.type) & Event::AllTouchMask) {
+		return;
+	}
+
+	e.time = GetMilliseconds();
+
+	if (e.type == Event::TextInput) {
+		if (e.text.text.length() == 0) {
+			return;
+		}
+	} else if (Event::EventMaskFromType(e.type) & Event::AllKeyMask) {
+		// first check for hot key listeners
+		static tick_t lastKeyDown = 0;
+		static unsigned char repeatCount = 0;
+		static KeyboardKey repeatKey = 0;
+
+		if (e.type == Event::KeyDown) {
+			if (e.keyboard.keycode == repeatKey && e.time <= lastKeyDown + DPDelay) {
+				repeatCount++;
+			} else {
+				repeatCount = 1;
+			}
+			repeatKey = e.keyboard.keycode;
+			lastKeyDown = GetMilliseconds();
+		}
+
+		e.keyboard.repeats = repeatCount;
+
+		int flags = e.mod << 16;
+		flags |= e.keyboard.keycode;
+		modKeys = e.mod;
+
+		const auto& range = HotKeys.equal_range(flags);
+		for (auto it = range.first; it != range.second; ++it) {
+			if (it->second.second(e)) {
+				return;
+			}
+		}
+	} else if (Event::EventMaskFromType(e.type) & (Event::ControllerButtonUpMask | Event::ControllerButtonDownMask)) {
+		controllerButtonStates = e.controller.buttonStates;
+
+		// Mirror controller buttons that map to mouse buttons into mouseButtonFlags,
+		// so that mouse motion events (e.g. from stick cursor movement) carry the
+		// correct button states for drag operations (formation rotation, selection
+		// rectangle, map panning).
+		EventButton mouseBtn = ControllerBtnToMouseBtn(e.controller.button);
+		if (mouseBtn) {
+			if (e.type == Event::ControllerButtonDown) {
+				mouseButtonFlags |= buttonbits(mouseBtn);
+			} else {
+				mouseButtonFlags &= ~buttonbits(mouseBtn);
+			}
+		}
+
+		// track repeat count for double-click support, mirroring mouse repeat logic
+		static tick_t lastButtonDown = 0;
+		static unsigned char repeatCount = 0;
+		static EventButton repeatButton = 0;
+
+		if (e.type == Event::ControllerButtonDown) {
+			if (e.controller.button == repeatButton && e.time <= lastButtonDown + DCDelay) {
+				repeatCount++;
+			} else {
+				repeatCount = 1;
+			}
+			repeatButton = e.controller.button;
+			lastButtonDown = GetMilliseconds();
+		}
+
+		e.controller.repeats = repeatCount;
+	} else if (e.isScreen) {
+		if (Event::EventMaskFromType(e.type) & (Event::MouseUpMask | Event::MouseDownMask | Event::TouchUpMask | Event::TouchDownMask)) {
+			// WARNING: these are shared between mouse and touch
+			// it is assumed we won't be using both simultaneously
+			static tick_t lastMouseDown = 0;
+			static unsigned char repeatCount = 0;
+			static EventButton repeatButton = 0;
+			static Point repeatPos;
+
+			ScreenEvent& se = (e.type == Event::MouseDown) ? static_cast<ScreenEvent&>(e.mouse) : static_cast<ScreenEvent&>(e.touch);
+			EventButton btn = (e.type == Event::MouseDown) ? e.mouse.button : 0;
+
+			if (e.type == Event::MouseDown || e.type == Event::TouchDown) {
+				VideoDriver->CaptureMouse(true);
+				if (VideoDriver->InTextInput())
+					VideoDriver->StopTextInput();
+
+				if (btn == repeatButton && e.time <= lastMouseDown + DCDelay && repeatPos.IsWithinRadius(mouseClickRadius, se.Pos())) {
+					repeatCount++;
+				} else {
+					repeatCount = 1;
+				}
+				repeatPos = se.Pos();
+				repeatButton = btn;
+				lastMouseDown = GetMilliseconds();
+			} else if (e.type == Event::MouseUp && e.mouse.buttonStates == 0) {
+				VideoDriver->CaptureMouse(false);
+			}
+
+			se.repeats = repeatCount;
+		}
+
+		if (Event::EventMaskFromType(e.type) & Event::AllMouseMask) {
+			// set/clear the appropriate buttons
+			mouseButtonFlags = e.mouse.buttonStates;
+			mousePos = e.mouse.Pos();
+		} else { // touch
+			const TouchEvent& te = e.type == Event::TouchGesture ? static_cast<const TouchEvent&>(e.gesture) : static_cast<const TouchEvent&>(e.touch);
+			uint64_t id = te.fingers[0].id;
+
+			switch (e.type) {
+				case Event::TouchDown:
+					fingerStates[id] = te.fingers[0];
+					break;
+
+				case Event::TouchUp:
+					fingerStates.erase(id);
+					break;
+
+				case Event::TouchGesture:
+					fingerStates.clear();
+					for (int i = 0; i < te.numFingers; ++i) {
+						id = te.fingers[i].id;
+						fingerStates[id] = te.fingers[i];
+					}
+					break;
+
+				default:
+					break;
+			}
+
+			if (te.numFingers == 1) {
+				mousePos = e.touch.Pos();
+			}
+		}
+	} else {
+		if (VideoDriver->InTextInput())
+			VideoDriver->StopTextInput();
+	}
+
+	// no hot keys or their listeners refused the event...
+	EventTaps tapsCopy = Taps; // copy this because its possible things get unregistered as a result of the event
+	for (const auto& tap : tapsCopy) {
+		const auto& pair = tap.second;
+		if (pair.first & Event::EventMaskFromType(e.type)) {
+			// all matching taps get a copy of the event
+			pair.second(e);
+		}
+	}
+}
 
 EventMgr::HotKeyId EventMgr::RegisterHotKeyCallback(const EventCallback& cb, KeyboardKey key, short mod)
 {
@@ -278,6 +433,40 @@ Event EventMgr::CreateKeyEvent(KeyboardKey key, bool down, int mod)
 	return e;
 }
 
+Event EventMgr::CreateTouchEvent(const TouchEvent::Finger fingers[], int numFingers, bool down, float pressure)
+{
+	if (numFingers > FINGER_MAX) {
+		Log(LogLevel::Error, "EventManager", "cannot create a touch event with {} fingers; max is {}.", numFingers, FINGER_MAX);
+		return Event();
+	}
+
+	Event e = {};
+	e.isScreen = true;
+	e.mod = 0;
+	e.type = down ? Event::TouchDown : Event::TouchUp;
+
+	if (numFingers) {
+		for (int i = 0; i < numFingers; ++i) {
+			e.touch.x += fingers[i].x;
+			e.touch.y += fingers[i].y;
+			if (std::abs(fingers[i].deltaX) > std::abs(e.touch.deltaX)) {
+				e.touch.deltaX = fingers[i].deltaX;
+			}
+			if (std::abs(fingers[i].deltaY) > std::abs(e.touch.deltaY)) {
+				e.touch.deltaY = fingers[i].deltaY;
+			}
+			e.touch.fingers[i] = fingers[i];
+		}
+
+		e.touch.x /= numFingers;
+		e.touch.y /= numFingers;
+	}
+
+	e.touch.numFingers = numFingers;
+	e.touch.pressure = pressure;
+
+	return e;
+}
 
 Event EventMgr::CreateTouchGesture(const TouchEvent& touch, float rotation, float pinch)
 {
@@ -292,6 +481,10 @@ Event EventMgr::CreateTouchGesture(const TouchEvent& touch, float rotation, floa
 	return e;
 }
 
+Event EventMgr::CreateTextEvent(const char* text)
+{
+	return EventMgr::CreateTextEvent(StringFromUtf8(text));
+}
 
 Event EventMgr::CreateTextEvent(const String& text)
 {

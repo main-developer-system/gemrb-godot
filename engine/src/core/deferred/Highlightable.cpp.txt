@@ -1,26 +1,4 @@
-// ---- deferred: no member named 'HALFTRANS' in 'ie::BlitFlags'
-void Highlightable::DrawOutline(Point origin) const
-{
-	if (!outline) {
-		return;
-	}
-	origin = outline->BBox.origin - origin;
-
-	bool highlightOutlineOnly = core->HasFeature(GFFlags::HIGHLIGHT_OUTLINE_ONLY);
-	bool pstStateFlags = core->HasFeature(GFFlags::PST_STATE_FLAGS);
-
-	if (!highlightOutlineOnly) {
-		BlitFlags flag = BlitFlags::HALFTRANS | (pstStateFlags ? BlitFlags::MOD : BlitFlags::BLENDED);
-
-		VideoDriver->DrawPolygon(outline.get(), origin, outlineColor, true, flag);
-	}
-
-	if (highlightOutlineOnly || !pstStateFlags) {
-		VideoDriver->DrawPolygon(outline.get(), origin, outlineColor, false);
-	}
-}
-
-// ---- deferred: no member named 'inventory' in 'ie::Actor'
+// ---- deferred: use of undeclared identifier 'HasItemCore'
 bool Highlightable::TryUnlock(Actor* actor, bool removeKey) const
 {
 	if (KeyResRef.IsEmpty()) {
@@ -74,7 +52,7 @@ bool Highlightable::TryUnlock(Actor* actor, bool removeKey) const
 	return true;
 }
 
-// ---- deferred: no member named 'GetAbilityBonus' in 'ie::Actor'
+// ---- deferred: use of undeclared identifier 'displaymsg'
 bool Highlightable::TryBashLock(Actor* actor, ieWord lockDifficulty, HCStrings failStr)
 {
 	// Get the strength bonus against lock difficulty
@@ -154,7 +132,7 @@ bool Highlightable::TryPickLock(Actor* actor, ieWord lockDifficulty, ieStrRef cu
 	return true;
 }
 
-// ---- deferred: no member named 'GetAbilityBonus' in 'ie::Actor'
+// ---- deferred: use of undeclared identifier 'displaymsg'
 // detect this trap, using a skill, skill could be set to 256 for 'sure'
 // skill is the all around modified trap detection skill
 // a trapdetectiondifficulty of 100 means impossible detection short of a spell
@@ -183,19 +161,7 @@ void Highlightable::DetectTrap(int skill, ieDword actorID)
 	}
 }
 
-// ---- deferred: no member named 'Autopause' in 'ie::Interface'
-void Highlightable::SetTrapDetected(int detected)
-{
-	if (detected == TrapDetected)
-		return;
-	TrapDetected = detected;
-	if (TrapDetected) {
-		core->GetAudioPlayback().PlayDefaultSound(DS_FOUNDSECRET, SFXChannel::Hits);
-		core->Autopause(AUTOPAUSE::TRAP, this);
-	}
-}
-
-// ---- deferred: no member named 'GetSkill' in 'ie::Actor'
+// ---- deferred: use of undeclared identifier 'displaymsg'
 void Highlightable::TryDisarm(Actor* actor)
 {
 	if (!Trapped || !TrapDetected) return;

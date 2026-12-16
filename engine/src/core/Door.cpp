@@ -8,6 +8,7 @@
 #include "ie_stats.h"
 #include "strrefs.h"
 
+#include "DisplayMessage.h"
 #include "Interface.h"
 #include "Map.h"
 #include "TileMap.h"
@@ -313,7 +314,40 @@ void Door::TryPickLock(Actor* actor)
 	SetDoorLocked(false, true);
 }
 
+void Door::TryBashLock(Actor* actor)
+{
+	if (!Highlightable::TryBashLock(actor, LockDifficulty, HCStrings::DoorBashFail)) return;
 
+	displaymsg->DisplayMsgAtLocation(HCStrings::DoorBashDone, FT_ANY, actor, actor, GUIColors::XPCHANGE);
+	SetDoorLocked(false, true);
+	Flags |= DOOR_BROKEN;
+}
+
+// returns the appropriate cursor over a door
+int Door::GetCursor(TargetMode targetMode, int lastCursor) const
+{
+	if (!Visible()) {
+		if (targetMode == TargetMode::None) {
+			// most secret doors are in walls, so default to the blocked cursor to not give them away
+			// iwd ar6010 table/door/puzzle is walkable, secret and undetectable
+			return area->GetCursor(Pos);
+		} else {
+			return lastCursor | IE_CURSOR_GRAY;
+		}
+	}
+
+	if (targetMode == TargetMode::Pick) {
+		if (VisibleTrap(0)) {
+			return IE_CURSOR_TRAP;
+		}
+		if (Flags & DOOR_LOCKED) {
+			return IE_CURSOR_LOCK;
+		}
+		return IE_CURSOR_STEALTH | IE_CURSOR_GRAY;
+	}
+
+	return Cursor;
+}
 
 const Point* Door::GetClosestApproach(const Scriptable* src, unsigned int& distance) const
 {

@@ -27,6 +27,14 @@ os.makedirs(deferred_dir, exist_ok=True)
 deferred_path = os.path.join(deferred_dir, os.path.basename(src) + '.txt')
 
 
+def code_only(line):
+    """the line without string and char literals or a // comment, so braces in them
+    (a '{' character, "{}" in a format string) do not count"""
+    line = re.sub(r'"(?:\\.|[^"\\])*"', '""', line)
+    line = re.sub(r"'(?:\\.|[^'\\])*'", "''", line)
+    return line.split('//', 1)[0]
+
+
 def blocks(lines):
     """top-level definitions as (start, end) line indexes, end inclusive"""
     res = []
@@ -57,8 +65,9 @@ def blocks(lines):
         depth = 0
         seen = False
         while j < n:
-            depth += lines[j].count('{') - lines[j].count('}')
-            seen = seen or '{' in lines[j]
+            code = code_only(lines[j])
+            depth += code.count('{') - code.count('}')
+            seen = seen or '{' in code
             if seen and depth <= 0:
                 break
             j += 1

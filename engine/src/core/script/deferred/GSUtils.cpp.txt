@@ -1,65 +1,3 @@
-// ---- deferred: no member named 'GetRacialEnemyBonus' in 'ie::Actor'
-int GetReaction(const Actor* target, const Scriptable* Sender)
-{
-	int reaction = 10;
-
-	auto repModTable = core->gamedata->LoadTable("rmodrep", true);
-	if (repModTable) {
-		int rep;
-		if (target->GetStat(IE_EA) == EA_PC) {
-			rep = core->GetGame()->Reputation / 10 - 1;
-		} else {
-			rep = target->GetStat(IE_REPUTATION) / 10 - 1;
-		}
-		rep = Clamp<int>(rep, 0, repModTable->GetColumnCount() - 1);
-		reaction += repModTable->QueryFieldSigned<int>(0, rep);
-	}
-
-	auto chrModTable = core->gamedata->LoadTable("rmodchr", true);
-	if (chrModTable) {
-		int chr = Clamp<int>(0, target->GetStat(IE_CHR) - 1, 24);
-		reaction += chrModTable->QueryFieldSigned<int>(0, chr);
-	}
-
-	// add -4 penalty when dealing with racial enemies
-	const Actor* scr = Scriptable::As<Actor>(Sender);
-	if (scr && core->HasFeature(GFFlags::RULES_3ED) && target->GetRangerLevel()) {
-		reaction -= target->GetRacialEnemyBonus(scr);
-	}
-
-	return reaction;
-}
-
-// ---- deferred: use of undeclared identifier 'IE_SPL_CLASS_ID'
-//this function handles the polymorphism of Spell[RES] actions
-//it returns spellres
-bool ResolveSpellName(ResRef& spellRes, const Holder<Action>parameters)
-{
-	if (!parameters->resref0Parameter.IsEmpty()) {
-		spellRes = parameters->resref0Parameter;
-	} else {
-		//resolve spell
-		int type = parameters->int0Parameter / 1000;
-		int spellid = parameters->int0Parameter % 1000;
-		if (type > 4) {
-			return false;
-		}
-		spellRes.Format("{}{:03d}", spell_suffices[type], spellid);
-	}
-	return core->gamedata->Exists(spellRes, IE_SPL_CLASS_ID);
-}
-
-// ---- deferred: no member named 'inventory' in 'ie::Actor'
-bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot)
-{
-	const CREItem* itm = act->inventory.GetSlotItem(Slot);
-	if (itm) {
-		itemres = itm->ItemResRef;
-		return core->gamedata->Exists(itemres, IE_ITM_CLASS_ID);
-	}
-	return false;
-}
-
 // ---- deferred: no member named 'GetStore' in 'ie::GameData'
 unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName)
 {
@@ -153,116 +91,6 @@ void ClickCore(Scriptable* Sender, const MouseEvent& me, int speed)
 	Sender->ReleaseCurrentAction();
 }
 
-// ---- deferred: unknown type name 'AreaAnimation'; did you mean 'Animation'?
-void PlaySequenceCore(Scriptable* Sender, const Holder<Action>parameters, Animation::index_t value)
-{
-	Scriptable* tar;
-
-	if (parameters->objects[1]) {
-		tar = GetScriptableFromObject(Sender, parameters);
-		if (!tar) {
-			//could be an animation
-			AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->objects[1]->objectNameVar);
-			if (anim) {
-				//set animation's cycle to parameters->int0Parameter;
-				anim->sequence = value;
-				anim->frame = 0;
-				anim->animation.clear();
-				anim->InitAnimation();
-			}
-			return;
-		}
-
-	} else {
-		tar = Sender;
-	}
-
-	Actor* actor = Scriptable::As<Actor>(tar);
-	if (!actor) {
-		return;
-	}
-
-	// WTF, as if AWAKE (adjective, not verb, the normal stance) and EMERGE are reversed in iwd2!?
-	// it's visible even with party members: PlaySequence(Player2,AWAKE)
-	// will have him stand up, while EMERGE will only glitch for a tick or two
-	if (value == IE_ANI_AWAKE) {
-		value = IE_ANI_EMERGE;
-	} else if (value == IE_ANI_EMERGE) {
-		value = IE_ANI_AWAKE;
-	}
-
-	// it should play out the sequence once and stop
-	// does not reset the stance back once done; if the stance doesn't autotransition,
-	// the actor will remain in the same one (eg. IE_ANI_DIE, IE_ANI_TWITCH, 17/IE_ANI_GET_UP)
-	actor->SetStance(value);
-
-	// return at least until we fix the extra stance ids
-	if (core->HasFeature(GFFlags::ONE_BYTE_ANIMID)) return;
-
-	// it's a blocking action family, but the original didn't actually block
-	// give some time for 1 cycle of the new stance animation to play out
-	// interestingly 16==our sleep crashes; seq.ids has sleep at our IE_ANI_GET_UP though
-	CharAnimations* ca = actor->GetAnims();
-	if (!ca) return;
-	orient_t face = actor->GetOrientation();
-	// nullptr if the stance's BAM is missing (already logged), so don't wait
-	const auto* stanceAnims = ca->GetAnimation(value, face);
-	if (!stanceAnims) return;
-	const Animation* stanceAnim = stanceAnims->at(0).get();
-
-	int duration = stanceAnim->GetFrameCount() * core->Time.defaultTicksPerSec / stanceAnim->fps;
-	// 0x7F06 djinnis don't have any twitch frames, but it doesn't matter for the (only?) use in 61cefsum
-	actor->SetWait(duration);
-}
-
-// ---- deferred: no member named 'inventory' in 'ie::Actor'
-void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool onlyone)
-{
-	int i = actor->inventory.GetSlotCount();
-	while (i--) {
-		const CREItem* item = actor->inventory.GetSlotItem(i);
-		if (!item) {
-			continue;
-		}
-		if (item->ItemResRef != parameters->resref0Parameter) {
-			continue;
-		}
-		actor->inventory.SetSlotItemRes(parameters->resref1Parameter, i, parameters->int0Parameter, parameters->int1Parameter, parameters->int2Parameter);
-		if (onlyone) {
-			break;
-		}
-	}
-}
-
-// ---- deferred: no member named 'CheckItemType' in 'ie::Interface'
-//check if an inventory (container or actor) has item (could be recursive ?)
-bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword flags, ieDword itemFlags, int negate)
-{
-	if (inventory->HasItem(itemname, flags, itemFlags, negate)) {
-		return true;
-	}
-	int i = inventory->GetSlotCount();
-	while (i--) {
-		//maybe we could speed this up if we mark bag items with a flags bit
-		const CREItem* itemslot = inventory->GetSlotItem(i);
-		if (!itemslot)
-			continue;
-		const Item* item = core->gamedata->GetItem(itemslot->ItemResRef);
-		if (!item)
-			continue;
-		bool ret = false;
-		if (core->CheckItemType(item, SLOT_BAG)) {
-			//the store is the same as the item's name
-			ret = StoreHasItemCore(itemslot->ItemResRef, itemname);
-		}
-		core->gamedata->FreeItem(item, itemslot->ItemResRef);
-		if (ret) {
-			return true;
-		}
-	}
-	return false;
-}
-
 // ---- deferred: no member named 'GetStore' in 'ie::GameData'
 bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword count)
 {
@@ -277,32 +105,7 @@ bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword co
 	return true;
 }
 
-// ---- deferred: no member named 'CheckItemType' in 'ie::Interface'
-//finds and takes an item from a container in the given inventory
-static bool GetItemContainer(CREItem& itemslot2, const Inventory* inventory, const ResRef& itemname, int count)
-{
-	int i = inventory->GetSlotCount();
-	while (i--) {
-		//maybe we could speed this up if we mark bag items with a flags bit
-		const CREItem* itemslot = inventory->GetSlotItem(i);
-		if (!itemslot)
-			continue;
-		const Item* item = core->gamedata->GetItem(itemslot->ItemResRef);
-		if (!item)
-			continue;
-		bool ret = core->CheckItemType(item, SLOT_BAG);
-		core->gamedata->FreeItem(item, itemslot->ItemResRef);
-		if (!ret)
-			continue;
-		//the store is the same as the item's name
-		if (StoreGetItemCore(itemslot2, itemslot->ItemResRef, itemname, count)) {
-			return true;
-		}
-	}
-	return false;
-}
-
-// ---- deferred: unknown type name 'Verbal'
+// ---- deferred: use of undeclared identifier 'fmt'
 void DisplayStringCoreVC(Scriptable* Sender, Verbal vc, int flags)
 {
 	//no one hears you when you are in the Limbo!
@@ -337,7 +140,7 @@ void DisplayStringCoreVC(Scriptable* Sender, Verbal vc, int flags)
 	DisplayStringCore(Sender, Strref, flags);
 }
 
-// ---- deferred: no member named 'GetDictionary' in 'ie::Interface'
+// ---- deferred: unknown type name 'StringBlock'
 void DisplayStringCore(Scriptable* const Sender, ieStrRef Strref, int flags, const char* soundpath)
 {
 	if (Strref == ieStrRef::INVALID && soundpath == nullptr) return;
@@ -431,7 +234,7 @@ void DisplayStringCore(Scriptable* const Sender, ieStrRef Strref, int flags, con
 	}
 }
 
-// ---- deferred: no member named 'inventory' in 'ie::Actor'
+// ---- deferred: use of undeclared identifier 'displaymsg'
 // transferring item from Sender to target
 //if target has no inventory, the item will be destructed
 //if target can't get it, it will be dropped at its feet
@@ -521,21 +324,6 @@ MIC MoveItemCore(Scriptable* Sender, Scriptable* target, const ResRef& resref, i
 	return MIC::GotItem;
 }
 
-// ---- deferred: no member named 'SetName' in 'ie::Actor'
-void PolymorphCopyCore(const Actor* src, Actor* tar)
-{
-	tar->SetBase(IE_ANIMATION_ID, src->GetStat(IE_ANIMATION_ID));
-
-	tar->SetBase(IE_ARMOR_TYPE, src->GetStat(IE_ARMOR_TYPE));
-	for (int i = 0; i < 7; i++) {
-		tar->SetBase(IE_COLORS + i, src->GetStat(IE_COLORS + i));
-	}
-
-	tar->SetName(src->GetShortName(), 0);
-	tar->SetName(src->GetName(), 1);
-	//add more attribute copying
-}
-
 // ---- deferred: no member named 'GetGameControl' in 'ie::Interface'
 // this complicated search has been reverse-engineered from the original
 static Point FindOffScreenPoint(const Scriptable* Sender, int flags, int phase)
@@ -597,7 +385,7 @@ static Point FindOffScreenPoint(const Scriptable* Sender, int flags, int phase)
 	}
 }
 
-// ---- deferred: no member named 'GetCreature' in 'ie::GameData'
+// ---- deferred: use of undeclared identifier 'CreateVisualEffectCore'
 void CreateCreatureCore(Scriptable* Sender, Holder<Action> parameters, int flags)
 {
 	Scriptable* tmp = GetScriptableFromObject(Sender, parameters);
@@ -682,7 +470,7 @@ void CreateCreatureCore(Scriptable* Sender, Holder<Action> parameters, int flags
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'ScriptedAnimation'
+// ---- deferred: no member named 'GetScriptedAnimation' in 'ie::GameData'
 static std::unique_ptr<ScriptedAnimation> GetVVCEffect(const ResRef& effect, int iterations)
 {
 	if (effect.IsEmpty()) {
@@ -702,16 +490,7 @@ static std::unique_ptr<ScriptedAnimation> GetVVCEffect(const ResRef& effect, int
 	return vvc;
 }
 
-// ---- deferred: no member named 'AddVVCell' in 'ie::Actor'
-void CreateVisualEffectCore(Actor* target, const ResRef& effect, int iterations)
-{
-	auto vvc = GetVVCEffect(effect, iterations);
-	if (vvc) {
-		target->AddVVCell(std::move(vvc));
-	}
-}
-
-// ---- deferred: use of undeclared identifier 'IE_VEF_CLASS_ID'
+// ---- deferred: no member named 'GetVEFObject' in 'ie::GameData'
 void CreateVisualEffectCore(const Scriptable* Sender, const Point& position, const ResRef& effect, int iterations)
 {
 	Map* area = Sender->GetCurrentArea();
@@ -731,50 +510,6 @@ void CreateVisualEffectCore(const Scriptable* Sender, const Point& position, con
 			area->AddVVCell(std::move(vvc));
 		}
 	}
-}
-
-// ---- deferred: no member named 'GetCreature' in 'ie::GameData'
-//this destroys the current actor and replaces it with another
-void ChangeAnimationCore(Actor* src, const ResRef& replacement, bool effect)
-{
-	Actor* tar = core->gamedata->GetCreature(replacement);
-	if (!tar) {
-		return;
-	}
-
-	// bg1 copied just the position, hp and non-equipping effects
-	// iwds added more fields, but we copy them over in bg1 too
-	// those are: removal time, destination, orientation, appearance schedule
-	// and two movement restriction fields (one skipped in AREImporter)
-	Map* map = src->GetCurrentArea();
-	Point pos = src->Pos;
-	// make sure to copy the HP, to avoid things like magically-healing trolls
-	tar->BaseStats[IE_HITPOINTS] = src->BaseStats[IE_HITPOINTS];
-	tar->Destination = src->Destination;
-	tar->SetOrientation(src->GetOrientation(), false);
-	tar->Timers.removalTime = src->Timers.removalTime;
-	tar->appearance = src->appearance;
-	tar->maxWalkDistance = src->maxWalkDistance;
-	// equipping effects don't expire on their own here, so do it manually
-	tar->fxqueue = src->fxqueue;
-	tar->fxqueue.RemoveEquippingEffects(0xffffffff);
-
-	src->DestroySelf();
-
-	// can't SetPosition while the old actor is taking the spot
-	map->AddActor(tar, true);
-	tar->SetPosition(pos, true, Size(8 * effect, 8 * effect));
-
-	if (effect) {
-		CreateVisualEffectCore(tar, tar->Pos, "spsmpuff", 1);
-	}
-}
-
-// ---- deferred: no member named 'GetBlockedTile' in 'ie::Map'
-// check for searchmap travel regions, which should be identical to accessible map borders in practice
-static bool NearEdge(const Scriptable* escapee)
-{
-	return bool(escapee->GetCurrentArea()->GetBlockedTile(escapee->SMPos) & PathMapFlags::TRAVEL);
 }
 
 // ---- deferred: use of undeclared identifier 'MoveNearerTo'
@@ -815,7 +550,7 @@ void EscapeAreaCore(Scriptable* Sender, const Point& p, const ResRef& area, cons
 	Sender->AddActionInFront(std::move(action));
 }
 
-// ---- deferred: no matching function for call to 'PersonalDistance'
+// ---- deferred: use of undeclared identifier 'MoveNearerTo'
 void BeginDialog(Scriptable* Sender, const Holder<Action>& parameters, int Flags)
 {
 	Scriptable* tar = nullptr;
@@ -1070,10 +805,7 @@ void BeginDialog(Scriptable* Sender, const Holder<Action>& parameters, int Flags
 	Sender->ReleaseCurrentAction();
 }
 
-// ---- deferred: unknown type name 'EffectRef'
-static EffectRef fx_movetoarea_ref = { "MoveToArea", -1 };
-
-// ---- deferred: no member named 'AreaName' in 'ie::Actor'
+// ---- deferred: no member named 'ApplyEffect' in 'ie::Interface'
 bool CreateMovementEffect(Actor* actor, const ResRef& area, const Point& position, int face)
 {
 	if (actor->AreaName == area) return false; // no need of this for intra area movement
@@ -1131,71 +863,6 @@ void MoveBetweenAreasCore(Actor* actor, const ResRef& area, const Point& positio
 	}
 }
 
-// ---- deferred: no matching function for call to 'PersonalDistance'
-//repeat movement, until goal isn't reached
-//if int0parameter is !=0, then it will try only x times
-// for this family of actions, familiars cannot walk through a transition (that's flagged to allow NPCs to pass)
-// ... but we don't check areas/chasing here anyway
-void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword flags, bool untilsee)
-{
-	Actor* actor = Scriptable::As<Actor>(Sender);
-	if (!actor) {
-		Sender->ReleaseCurrentAction();
-		return;
-	}
-	const Scriptable* target = GetStoredActorFromObject(Sender, parameters);
-	if (!target) {
-		Sender->ReleaseCurrentAction();
-		return;
-	}
-
-	// avoid repeated expensive pathfinding; eg. the fighter2 bg1 script will keep the actor close to the protagonist
-	if (target->GetCurrentArea() != Sender->GetCurrentArea()) {
-		Sender->ReleaseCurrentAction();
-		return;
-	}
-
-	Point dest = target->Pos + parameters->pointParameter; // MoveToObjectOffset adds an offset
-	if (target->Type == ST_TRIGGER && static_cast<const InfoPoint*>(target)->GetUsePoint()) {
-		dest = static_cast<const InfoPoint*>(target)->UsePoint;
-	}
-	if (untilsee && CanSee(actor, target, true, 0, true)) {
-		Sender->objects.LastSeen = target->GetGlobalID();
-		Sender->ReleaseCurrentAction();
-		actor->ClearPath(true);
-		return;
-	} else {
-		if (PersonalDistance(actor, target) < MAX_OPERATING_DISTANCE) {
-			if (flags & IF_NOINT) {
-				actor->Interrupt();
-			}
-			Sender->ReleaseCurrentAction();
-			return;
-		}
-	}
-	if (!actor->InMove() || actor->Destination != dest) {
-		actor->WalkTo(dest, flags);
-	}
-
-	//hopefully this hack will prevent lockups
-	if (!actor->InMove()) {
-		if (flags & IF_NOINT) {
-			actor->Interrupt();
-		}
-		Sender->ReleaseCurrentAction();
-		return;
-	}
-
-	// try just a few times (unused in original data)
-	if (parameters->int0Parameter) {
-		parameters->int0Parameter--;
-		if (!parameters->int0Parameter) {
-			actor->Interrupt();
-			Sender->ReleaseCurrentAction();
-		}
-	}
-}
-
 // ---- deferred: member access into incomplete type 'const Item'
 bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ieWord expiry)
 {
@@ -1223,7 +890,7 @@ bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ie
 	return true;
 }
 
-// ---- deferred: no member named 'Timers' in 'ie::Actor'
+// ---- deferred: use of undeclared identifier 'fmt'
 //It is possible to attack CONTAINERS/DOORS as well!!!
 void AttackCore(Scriptable* Sender, Scriptable* target, int flags)
 {
@@ -1319,7 +986,7 @@ void AttackCore(Scriptable* Sender, Scriptable* target, int flags)
 	attacker->PerformAttack(core->GetGame()->GameTime);
 }
 
-// ---- deferred: no member named 'UseExit' in 'ie::Actor'
+// ---- deferred: no matching function for call to 'MoveNearerTo'
 void MoveNearerTo(Scriptable* Sender, const Scriptable* target, int distance, MNT flags)
 {
 	Point p;
@@ -1399,20 +1066,7 @@ MNT MoveNearerTo(Scriptable* Sender, const Point& p, int distance, MNT flags)
 	return MNT::None;
 }
 
-// ---- deferred: no matching member function for call to 'QueryField'
-Point GetEntryPoint(const ResRef& areaname, const ResRef& entryname)
-{
-	auto tab = core->gamedata->LoadTable("entries");
-	if (!tab) {
-		return {};
-	}
-	const char* tmpstr = tab->QueryField(areaname, entryname).c_str();
-	Point p;
-	sscanf(tmpstr, "%d.%d", &p.x, &p.y);
-	return p;
-}
-
-// ---- deferred: unknown type name 'Spell'
+// ---- deferred: no member named 'GetSpell' in 'ie::GameData'
 /* returns a spell's casting distance, it depends on the caster (level), and targeting mode too
  the used header is calculated from the caster level */
 unsigned int GetSpellDistance(const ResRef& spellRes, Scriptable* Sender, const Point& target)
@@ -1466,7 +1120,7 @@ unsigned int GetItemDistance(const ResRef& itemres, int header, float_t angle)
 	return Feet2Pixels(dist, angle);
 }
 
-// ---- deferred: unknown type name 'AreaAnimation'
+// ---- deferred: unknown type name 'AmbientMgr'; did you mean 'Ambient'?
 void AmbientActivateCore(const Scriptable* Sender, Holder<Action> parameters, bool flag)
 {
 	AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->variable0Parameter);
@@ -1854,84 +1508,107 @@ void AddXPCore(const Holder<Action>parameters, bool divide)
 	core->GetAudioPlayback().PlayDefaultSound(DS_GOTXP, SFXChannel::Actions);
 }
 
-// ---- deferred: no member named 'inventory' in 'ie::Actor'
-int NumItemsCore(Scriptable* Sender, const Trigger* parameters)
+// ---- deferred: use of undeclared identifier 'StoreHasItemCore'
+//check if an inventory (container or actor) has item (could be recursive ?)
+bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword flags, ieDword itemFlags, int negate)
 {
-	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
-	if (!target) {
-		return 0;
+	if (inventory->HasItem(itemname, flags, itemFlags, negate)) {
+		return true;
 	}
-
-	const Inventory* inventory = nullptr;
-	if (target->Type == ST_ACTOR) {
-		inventory = &(static_cast<const Actor*>(target)->inventory);
-	} else if (target->Type == ST_CONTAINER) {
-		inventory = &(static_cast<const Container*>(target)->inventory);
-	}
-	if (!inventory) {
-		return 0;
-	}
-
-	return inventory->CountItems(parameters->resref0Parameter, true);
-}
-
-// ---- deferred: unknown type name 'EffectRef'
-static EffectRef fx_level_bounce_ref = { "Bounce:SpellLevel", -1 };
-
-// ---- deferred: unknown type name 'EffectRef'
-static EffectRef fx_level_bounce_dec_ref = { "Bounce:SpellLevelDec", -1 };
-
-// ---- deferred: no member named 'fxqueue' in 'ie::Actor'
-unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
-	const Actor* actor = Scriptable::As<Actor>(target);
-	if (!actor) {
-		return 0;
-	}
-
-	unsigned int bounceCount = 0;
-	if (actor->fxqueue.HasEffectWithPower(fx_level_bounce_ref, parameters->int0Parameter)) {
-		bounceCount = 0xFFFFFFFF;
-	} else {
-		const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_level_bounce_dec_ref, parameters->int0Parameter);
-		if (fx) {
-			bounceCount = fx->Parameter1;
+	int i = inventory->GetSlotCount();
+	while (i--) {
+		//maybe we could speed this up if we mark bag items with a flags bit
+		const CREItem* itemslot = inventory->GetSlotItem(i);
+		if (!itemslot)
+			continue;
+		const Item* item = core->gamedata->GetItem(itemslot->ItemResRef);
+		if (!item)
+			continue;
+		bool ret = false;
+		if (core->CheckItemType(item, SLOT_BAG)) {
+			//the store is the same as the item's name
+			ret = StoreHasItemCore(itemslot->ItemResRef, itemname);
+		}
+		core->gamedata->FreeItem(item, itemslot->ItemResRef);
+		if (ret) {
+			return true;
 		}
 	}
-
-	return bounceCount;
+	return false;
 }
 
-// ---- deferred: unknown type name 'EffectRef'
-static EffectRef fx_level_immunity_ref = { "Protection:Spelllevel", -1 };
-
-// ---- deferred: unknown type name 'EffectRef'
-static EffectRef fx_level_immunity_dec_ref = { "Protection:SpellLevelDec", -1 };
-
-// ---- deferred: no member named 'fxqueue' in 'ie::Actor'
-unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parameters)
+// ---- deferred: use of undeclared identifier 'StoreGetItemCore'
+//finds and takes an item from a container in the given inventory
+static bool GetItemContainer(CREItem& itemslot2, const Inventory* inventory, const ResRef& itemname, int count)
 {
-	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
-	const Actor* actor = Scriptable::As<Actor>(target);
-	if (!actor) {
-		return 0;
-	}
-
-	unsigned int bounceCount = 0;
-	if (actor->fxqueue.HasEffectWithPower(fx_level_immunity_ref, parameters->int0Parameter)) {
-		bounceCount = 0xFFFFFFFF;
-	} else {
-		const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_level_immunity_dec_ref, parameters->int0Parameter);
-		if (fx) {
-			bounceCount = fx->Parameter1;
+	int i = inventory->GetSlotCount();
+	while (i--) {
+		//maybe we could speed this up if we mark bag items with a flags bit
+		const CREItem* itemslot = inventory->GetSlotItem(i);
+		if (!itemslot)
+			continue;
+		const Item* item = core->gamedata->GetItem(itemslot->ItemResRef);
+		if (!item)
+			continue;
+		bool ret = core->CheckItemType(item, SLOT_BAG);
+		core->gamedata->FreeItem(item, itemslot->ItemResRef);
+		if (!ret)
+			continue;
+		//the store is the same as the item's name
+		if (StoreGetItemCore(itemslot2, itemslot->ItemResRef, itemname, count)) {
+			return true;
 		}
 	}
-
-	return bounceCount;
+	return false;
 }
 
-// ---- deferred: no member named 'MoveFamiliars' in 'ie::Game'
+// ---- deferred: use of undeclared identifier 'GetVVCEffect'
+void CreateVisualEffectCore(Actor* target, const ResRef& effect, int iterations)
+{
+	auto vvc = GetVVCEffect(effect, iterations);
+	if (vvc) {
+		target->AddVVCell(std::move(vvc));
+	}
+}
+
+// ---- deferred: no matching function for call to 'CreateVisualEffectCore'
+//this destroys the current actor and replaces it with another
+void ChangeAnimationCore(Actor* src, const ResRef& replacement, bool effect)
+{
+	Actor* tar = core->gamedata->GetCreature(replacement);
+	if (!tar) {
+		return;
+	}
+
+	// bg1 copied just the position, hp and non-equipping effects
+	// iwds added more fields, but we copy them over in bg1 too
+	// those are: removal time, destination, orientation, appearance schedule
+	// and two movement restriction fields (one skipped in AREImporter)
+	Map* map = src->GetCurrentArea();
+	Point pos = src->Pos;
+	// make sure to copy the HP, to avoid things like magically-healing trolls
+	tar->BaseStats[IE_HITPOINTS] = src->BaseStats[IE_HITPOINTS];
+	tar->Destination = src->Destination;
+	tar->SetOrientation(src->GetOrientation(), false);
+	tar->Timers.removalTime = src->Timers.removalTime;
+	tar->appearance = src->appearance;
+	tar->maxWalkDistance = src->maxWalkDistance;
+	// equipping effects don't expire on their own here, so do it manually
+	tar->fxqueue = src->fxqueue;
+	tar->fxqueue.RemoveEquippingEffects(0xffffffff);
+
+	src->DestroySelf();
+
+	// can't SetPosition while the old actor is taking the spot
+	map->AddActor(tar, true);
+	tar->SetPosition(pos, true, Size(8 * effect, 8 * effect));
+
+	if (effect) {
+		CreateVisualEffectCore(tar, tar->Pos, "spsmpuff", 1);
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'FindOffScreenPoint'
 void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, int flags)
 {
 	Scriptable* tar = GetScriptableFromObject(Sender, parameters);

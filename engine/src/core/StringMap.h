@@ -24,6 +24,10 @@ struct CstrHashCI {
 		for (char c : s) h = h * 31 + size_t(std::tolower((unsigned char) c));
 		return h;
 	}
+	// GemRB hashes its fixed strings with it too (ieVariable keys)
+	template<typename S>
+		requires requires(const S& s) { s.view(); }
+	size_t operator()(const S& s) const noexcept { return (*this)(s.view()); }
 };
 
 // GemRB CstrEqCI

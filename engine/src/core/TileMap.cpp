@@ -1,15 +1,149 @@
 // SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
-// GemRB core/TileMap.cpp, the info point half
-#include "Interface.h"
+
 #include "TileMap.h"
 
-#include "Geometry.h"
+#include "Interface.h"
 
-#include <climits>
+#include "Log.h"
+#include "Container.h"
+#include "Door.h"
+#include "InfoPoint.h"
+#include "TileObject.h"
 
 namespace ie {
+
+TileMap::~TileMap(void)
+{
+	infoPoints.clear();
+	doors.clear();
+	containers.clear();
+}
+
+//this needs in case of a tileset switch (for extended night)
+void TileMap::ClearOverlays()
+{
+	overlays.clear();
+	rain_overlays.clear();
+}
+
+//tiled objects
+Holder<TileObject> TileMap::AddTile(const ResRef& ID, const ieVariable& Name, unsigned int Flags,
+				    unsigned short* openindices, int opencount, unsigned short* closeindices, int closecount)
+{
+	auto tile = MakeHolder<TileObject>();
+	tile->flags = Flags;
+	tile->name = Name; // would probably need MakeVariable if the whole class wasn't unused
+	tile->tileset = ID;
+	tile->SetOpenTiles(openindices, opencount);
+	tile->SetClosedTiles(closeindices, closecount);
+	tiles.push_back(tile);
+	return tile;
+}
+
+TileObject* TileMap::GetTile(unsigned int idx)
+{
+	if (idx >= tiles.size()) {
+		return nullptr;
+	}
+	return tiles[idx].get();
+}
+
+//doors
+Holder<Door> TileMap::AddDoor(const ResRef& ID, const ieVariable& Name, unsigned int Flags,
+			      int ClosedIndex, std::vector<ieWord> indices, DoorTrigger&& dt)
+{
+	auto door = MakeHolder<Door>(overlays[0], std::move(dt));
+	door->Flags = Flags;
+	door->closedIndex = ClosedIndex;
+	door->SetTiles(std::move(indices));
+	door->SetName(ID);
+	door->SetScriptName(Name);
+	doors.push_back(door);
+	return door;
+}
+
+Door* TileMap::GetDoor(size_t idx) const
+{
+	if (idx >= doors.size()) {
+		return nullptr;
+	}
+	return doors[idx].get();
+}
+
+Door* TileMap::GetDoor(const Point& p) const
+{
+	for (const auto& door : doors) {
+		if (door->HitTest(p)) return door.get();
+	}
+	return nullptr;
+}
+
+Door* TileMap::GetDoorByPosition(const Point& p) const
+{
+	for (const auto& door : doors) {
+		if (door->toOpen[0] == p) {
+			return door.get();
+		}
+		if (door->toOpen[1] == p) {
+			return door.get();
+		}
+	}
+	return nullptr;
+}
+
+Door* TileMap::GetDoor(const ieVariable& Name) const
+{
+	for (const auto& door : doors) {
+		if (door->GetScriptName() == Name)
+			return door.get();
+	}
+	return nullptr;
+}
+
+void TileMap::UpdateDoors()
+{
+	for (const auto& door : doors) {
+		door->SetNewOverlay(overlays[0]);
+	}
+}
+
+// used during time compression in bg1 ... but potentially problematic, so we don't enable it elsewhere
+void TileMap::AutoLockDoors() const
+{
+	if (!core->HasFeature(GFFlags::RANDOM_BANTER_DIALOGS)) return;
+
+	for (const auto& door : doors) {
+		if (door->CantAutoClose()) continue;
+		if (core->Roll(1, 2, -1)) continue; // just a guess
+		door->SetDoorOpen(false, false, 0);
+	}
+}
+
+//overlays, allow pushing of NULL
+void TileMap::AddOverlay(TileOverlayPtr overlay)
+{
+	if (overlay) {
+		XCellCount = std::max(XCellCount, overlay->size.w);
+		YCellCount = std::max(YCellCount, overlay->size.h);
+	}
+	overlays.push_back(std::move(overlay));
+}
+
+void TileMap::AddRainOverlay(TileOverlayPtr overlay)
+{
+	if (overlay) {
+		XCellCount = std::max(XCellCount, overlay->size.w);
+		YCellCount = std::max(YCellCount, overlay->size.h);
+	}
+	rain_overlays.push_back(std::move(overlay));
+}
+
+void TileMap::DrawOverlays(const Region& viewport, bool rain, BlitFlags flags)
+{
+	overlays[0]->Draw(viewport, rain ? rain_overlays : overlays, flags);
+}
 
 //containers
 void TileMap::AddContainer(Holder<Container> c)
@@ -91,6 +225,7 @@ int TileMap::CleanupContainer(Container* container)
 {
 	if (container->containerType != IE_CONTAINER_PILE) return 0;
 	if (container->inventory.GetSlotCount()) return 0;
+	if (core->config.UseAsLibrary) return 0;
 
 	for (size_t i = 0; i < containers.size(); i++) {
 		if (containers[i].get() == container) {
@@ -107,11 +242,10 @@ int TileMap::CleanupContainer(Container* container)
 	return 1;
 }
 
-
-
-InfoPoint* TileMap::AddInfoPoint(const ieVariable& Name, unsigned short Type, const std::shared_ptr<Gem_Polygon>& outline)
+//infopoints
+Holder<InfoPoint> TileMap::AddInfoPoint(const ieVariable& Name, unsigned short Type, const std::shared_ptr<Gem_Polygon>& outline)
 {
-	auto ip = std::make_unique<InfoPoint>();
+	auto ip = MakeHolder<InfoPoint>();
 	ip->SetScriptName(Name);
 	switch (Type) {
 		case 0:
@@ -134,8 +268,8 @@ InfoPoint* TileMap::AddInfoPoint(const ieVariable& Name, unsigned short Type, co
 		ip->outline = outline;
 		ip->BBox = outline->BBox;
 	}
-	infoPoints.push_back(std::move(ip));
-	return infoPoints.back().get();
+	infoPoints.push_back(ip);
+	return ip;
 }
 
 //if detectable is set, then only detectable infopoints will be returned
@@ -184,6 +318,14 @@ InfoPoint* TileMap::GetInfoPoint(const ieVariable& Name) const
 	return nullptr;
 }
 
+InfoPoint* TileMap::GetInfoPoint(size_t idx) const
+{
+	if (idx >= infoPoints.size()) {
+		return nullptr;
+	}
+	return infoPoints[idx].get();
+}
+
 InfoPoint* TileMap::GetTravelTo(const ResRef& Destination) const
 {
 	for (const auto& infoPoint : infoPoints) {
@@ -196,10 +338,10 @@ InfoPoint* TileMap::GetTravelTo(const ResRef& Destination) const
 	return nullptr;
 }
 
-InfoPoint* TileMap::AdjustNearestTravel(Point& p) const
+Holder<InfoPoint> TileMap::AdjustNearestTravel(Point& p) const
 {
 	unsigned int min = UINT_MAX;
-	InfoPoint* best = nullptr;
+	Holder<InfoPoint> best;
 
 	for (const auto& infoPoint : infoPoints) {
 		if (infoPoint->Type != ST_TRAVEL) continue;
@@ -207,7 +349,7 @@ InfoPoint* TileMap::AdjustNearestTravel(Point& p) const
 		unsigned int dist = SquaredDistance(p, infoPoint->Pos);
 		if (dist < min) {
 			min = dist;
-			best = infoPoint.get();
+			best = infoPoint;
 		}
 	}
 	if (best) {
@@ -216,4 +358,9 @@ InfoPoint* TileMap::AdjustNearestTravel(Point& p) const
 	return best;
 }
 
-} // namespace ie
+Size TileMap::GetMapSize() const
+{
+	return Size((XCellCount * 64), (YCellCount * 64));
+}
+
+}

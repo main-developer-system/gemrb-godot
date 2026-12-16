@@ -5,12 +5,19 @@
 // that script scheduling depends on. It always exists, so tests without a UI run.
 #pragma once
 
+#include "Plugin.h"
+#include "ResourceSource.h"
+#include "StringMgr.h"
+#include "Tables.h"
 #include "Audio.h"
 #include "DataStream.h"
 #include "GameTime.h"
+#include "GlobalTimer.h"
+#include "ProjectileServer.h"
 #include "ResRef.h"
 #include "StringMap.h"
 
+#include <map>
 #include <unordered_map>
 #include <vector>
 #include "GFFlags.h"
@@ -24,7 +31,16 @@
 
 namespace ie {
 
+class TlkFile;
+
 class Actor;
+class Item;
+class Map;
+class EffectQueue;
+class Effect;
+class GameControl;
+class ScriptEngine;
+class MusicMgr;
 class Container;
 class CREItem;
 
@@ -80,6 +96,145 @@ class Scriptable;
 #define DF_OPENENDWINDOW     128
 #define DF_POSTPONE_SCRIPTS  256
 
+// GemRB Interface.h
+//quitflags
+#define QF_NORMAL       0
+#define QF_QUITGAME     1 // Quit current game
+#define QF_EXITGAME     2 // Quit current game and then set QF_KILL
+#define QF_CHANGESCRIPT 4
+#define QF_LOADGAME     8
+#define QF_ENTERGAME    16
+#define QF_KILL         32 // Exit GemRB
+
+//events that are called out of drawwindow
+//they wait until the condition is right
+
+//autopause
+enum class AUTOPAUSE : ieDword {
+	UNUSABLE = 0,
+	ATTACKED = 1,
+	HIT = 2,
+	WOUNDED = 3,
+	DEAD = 4,
+	NOTARGET = 5,
+	ENDROUND = 6,
+	ENEMY = 7,
+	TRAP = 8,
+	SPELLCAST = 9,
+	GENERIC = 10 //needed for Android stuff
+};
+
+//pause flags
+#define PF_QUIET  1 //no feedback
+#define PF_FORCED 2 //pause even in cutscene/dialog
+
+/** ea relations (derivated from 2 actor's EA value) */
+#define EAR_FRIEND  0
+#define EAR_NEUTRAL 1
+#define EAR_HOSTILE 2
+
+/** Max size of actor's ground circle (PST) */
+#define MAX_CIRCLE_SIZE 3
+
+/** Summoning */
+#define EAM_SOURCEALLY  0
+#define EAM_SOURCEENEMY 1
+#define EAM_ENEMY       2
+#define EAM_ALLY        3
+#define EAM_NEUTRAL     4
+#define EAM_DEFAULT     5
+//
+#define STAT_CON_HP_NORMAL  0
+#define STAT_CON_HP_WARRIOR 1
+#define STAT_CON_HP_MIN     2
+#define STAT_CON_HP_REGEN   3
+#define STAT_CON_FATIGUE    4
+#define STAT_CON_TNO_REGEN  4
+
+#define STAT_DEX_REACTION 0
+#define STAT_DEX_MISSILE  1
+#define STAT_DEX_AC       2
+
+#define STAT_INT_LEARN     0
+#define STAT_INT_MAXLEVEL  1
+#define STAT_INT_MAXNUMBER 2
+
+
+enum class PauseState {
+	Off = 0,
+	On = 1,
+	Toggle = 2
+};
+
+enum RESOURCE_DIRECTORY {
+	DIRECTORY_CHR_PORTRAITS,
+	DIRECTORY_CHR_SOUNDS,
+	DIRECTORY_CHR_EXPORTS,
+	DIRECTORY_CHR_SCRIPTS
+};
+
+enum FeedbackType {
+	FT_TOHIT = 1,
+	FT_COMBAT = 2,
+	FT_ACTIONS = 4, // handled by Actor::CommandActor
+	FT_STATES = 8,
+	FT_SELECTION = 16, // handled by Actor::PlaySelectionSound
+	FT_MISC = 32,
+	FT_CASTING = 64,
+
+	FT_ANY = 0xffff
+};
+
+//sloteffects (querysloteffect returns it)
+#define SLOT_EFFECT_NONE    0
+#define SLOT_EFFECT_ITEM    1 //normal equipped item
+#define SLOT_EFFECT_FIST    2 //fist slot
+#define SLOT_EFFECT_MAGIC   3 //magic weapon slot
+#define SLOT_EFFECT_MELEE   4 //normal weapon slot
+#define SLOT_EFFECT_MISSILE 5 //quiver slots
+#define SLOT_EFFECT_LEFT    6 //shield (left hand) slot
+#define SLOT_EFFECT_HEAD    7 //head slot
+#define SLOT_EFFECT_ALIAS   100 // marker for aliased slots
+
+struct DamageInfoStruct {
+	ieStrRef strref;
+	unsigned int resist_stat;
+	unsigned int value;
+	int iwd_mod_type;
+	int reduction;
+	int chunking;
+	// maybe also add the ac bonus and/or the DL_ constants
+};
+
+struct TimeStruct {
+	const unsigned int defaultTicksPerSec = 15;
+	unsigned int ticksPerSec;
+	unsigned int round_sec;
+	unsigned int turn_sec;
+	unsigned int round_size; // in ticks
+	unsigned int rounds_per_turn;
+	unsigned int attack_round_size;
+	unsigned int hour_sec;
+	unsigned int hour_size;
+	unsigned int day_sec;
+	unsigned int day_size;
+	unsigned int fade_default = 20;
+	unsigned int fade_reset;
+
+	int GetHour(unsigned int time) const { return (time / defaultTicksPerSec) % day_sec / hour_sec; }
+	tick_t Ticks2Ms(unsigned int ticks) const { return ticks * 1000 / defaultTicksPerSec; }
+};
+
+struct SlotType {
+	ieDword slot;
+	ieDword slotType;
+	ieDword slotTip;
+	ieDword slotID;
+	ieDword slotEffects = 100; // SLOT_EFFECT_ALIAS
+	ieDword slotFlags;
+	ResRef slotResRef;
+};
+
 class Interface {
 public:
 	// GFFlags read by the game objects, from gemrb.ini [resources]
@@ -94,26 +249,52 @@ public:
 		bool charNameIsGabber = false;      // CharnameIsGabber
 	} features;
 
-	struct TimeConstants {
-		const unsigned int defaultTicksPerSec = 15;
-		const unsigned int hour_sec = GameTime::hour_sec;
-		const unsigned int hour_size = GameTime::hour_size;
-		const unsigned int day_sec = GameTime::day_sec;
-	} Time;
+	TimeStruct Time {};
 
 	GameData* gamedata = nullptr;
-	Game game;
+	Game* game = nullptr; // Interface::LoadGame makes it; ours is made at the end of Init
 	std::bitset<size_t(GFFlags::count)> gameFlags;
 
-	// GameControl / DialogHandler / WindowManager state
-	Region viewport;              // GameControl::Viewport, in area pixels
-	bool cutscene = false;        // ScreenFlags::Cutscene (InCutSceneMode)
-	bool inDialog = false;        // GameControl::InDialog
-	uint32_t dialogueFlags = 0;   // GameControl::DialogueFlags
-	const Scriptable* dialogTarget = nullptr; // DialogHandler::InDialog(scr) holds for the speaker and target
-	const Scriptable* dialogSpeaker = nullptr;
-	bool fading = false;          // GlobalTimer::IsFading
-	Scriptable* cutSceneRunner = nullptr;
+	// GemRB: the game control (the area view the Godot side shows), the global timer,
+	// the projectile server and the cutscene runner
+	GameControl* gamectrl = nullptr;
+	GlobalTimer timer;
+	std::unique_ptr<ProjectileServer> projServer;
+	Scriptable* CutSceneRunner = nullptr;
+	bool update_scripts = true;
+	GameControl* GetGameControl() const { return game ? gamectrl : nullptr; }
+	// the port's: the Godot side makes the GameControl and hands it here (GemRB's
+	// GUI scripts build it as a window control)
+	void SetGameControl(GameControl* gc) { gamectrl = gc; }
+	const std::unique_ptr<ProjectileServer>& GetProjectileServer() const noexcept;
+	ieStrRef UpdateString(ieStrRef strref, const String& text) const;
+	Scriptable* GetCutSceneRunner() const { return CutSceneRunner; };
+	void SetCutSceneRunner(Scriptable* runner) { CutSceneRunner = runner; };
+	void SetCutSceneMode(bool active);
+	bool InCutSceneMode(bool checkDialog = true) const;
+	void ApplySpell(const ResRef& spellRef, Actor* target, Scriptable* caster, int level) const;
+	void ApplySpellPoint(const ResRef& spellRef, Map* area, const Point& pos, Scriptable* caster, int level) const;
+	int ApplyEffect(std::unique_ptr<Effect> fx, Actor* target, Scriptable* caster) const;
+	int ApplyEffectQueue(EffectQueue* fxqueue, Actor* actor, Scriptable* caster) const;
+	int ApplyEffectQueue(EffectQueue* fxqueue, Actor* actor, Scriptable* caster, Point p) const;
+	PauseState TogglePause() const;
+	bool SetPause(PauseState pause, int flags = 0) const;
+	bool Autopause(AUTOPAUSE flag, Scriptable* target) const;
+	bool IsFreezed() const;
+	// the window manager's view groups (GUI port, stage 10): reported until then
+	void ToggleViewsVisible(bool visible, const ResRef& group) const;
+	// GemRB Audio/SpatialMonitor: fades the sounds playing in fog. No sound plays through
+	// the core until the audio stage (13), so it has nothing to fade yet; the audio port
+	// replaces it with GemRB's SpatialMonitor.cpp.
+	struct SpatialMonitor {
+		void UpdateSoundEffects() {}
+	};
+	SpatialMonitor& GetAudioSpatialMonitor() { return spatialMonitor; }
+	SpatialMonitor spatialMonitor;
+	// GemRB Interface::GetMusicMgr. Music plays through Godot from the audio stage (13);
+	// until then the manager keeps the playlist the game asks for and plays nothing.
+	PluginHolder<MusicMgr> GetMusicMgr() const;
+	void ToggleViewsEnabled(bool enabled, const ResRef& group) const;
 
 	void Init(GameData& gd); // reads the features, starts the path scheduler
 	// Interface::~Interface: stops the path scheduler's worker threads
@@ -142,6 +323,12 @@ public:
 	// InterfaceConfig: the port always runs as the game, never as a conversion library
 	struct {
 		bool UseAsLibrary = false;
+		int SaveAsOriginal = 1; // if true, saves files in compatible mode
+		std::string GamePath; // the game's install folder (set by the Godot side)
+		std::string GameType = "auto";
+		int Width = 640; // InterfaceConfig: the game window (the viewer sets its own)
+		int Height = 480;
+		int GUIEnhancements = 23;
 	} config;
 
 	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
@@ -152,23 +339,97 @@ public:
 	AudioPlayback& GetAudioPlayback() { return audioPlayback; }
 	AudioPlayback audioPlayback;
 
+	// Interface::GetString / GetMBString: dialog.tlk text. The Godot side opens the
+	// string table (IEResources) and lends it here.
+	const TlkFile* strings = nullptr;
+	String GetString(ieStrRef strref, STRING_FLAGS options = STRING_FLAGS::NONE) const;
+	std::string GetMBString(ieStrRef strref, STRING_FLAGS options = STRING_FLAGS::NONE) const;
+
+	// Interface::LoadInitialValues: an area's starting locals from PST's var.var
+	void LoadInitialValues(const ResRef& name, ieVarsMap& map) const;
+	// Interface: the item type and slot tables (InterfaceSlots.cpp)
+	void InitItemTypes();
+	ieDword QuerySlot(unsigned int idx) const;
+	ieDword QuerySlotType(unsigned int idx) const;
+	ieDword QuerySlottip(unsigned int idx) const;
+	ieDword QuerySlotID(unsigned int idx) const;
+	ieDword QuerySlotFlags(unsigned int idx) const;
+	ieDword QuerySlotEffects(unsigned int idx) const;
+	const ResRef& QuerySlotResRef(unsigned int idx) const;
+	int GetArmorFailure(unsigned int itemtype) const;
+	int GetShieldPenalty(unsigned int itemtype) const;
+	int GetCriticalMultiplier(unsigned int itemtype) const;
+	int GetCriticalRange(unsigned int itemtype) const;
+	int CanUseItemType(int slottype, const Item* item, const Actor* actor = nullptr, bool feedback = false, bool equipped = false) const;
+	size_t GetInventorySize() const { return SlotTypes - 1; }
+	std::vector<ieDword> slotmatrix; // itemtype vs slottype
+	std::vector<std::vector<int>> itemtypedata; //armor failure, critical multiplier, critical range
+	std::vector<SlotType> slotTypes;
+	TableMgr::index_t ItemTypes = 0;
+	size_t SlotTypes = 0; // this is the same as the inventory size
+
+	// Interface: rule tables and queries (InterfaceRules.cpp, ported by name)
+	using tokens_t = std::unordered_map<ieVariable, String, CstrHashCI>;
+	tokens_t tokens;
+	tokens_t& GetTokenDictionary();
+	std::multimap<ieDword, DamageInfoStruct> DamageInfoMap;
+	int MaximumAbility = 25; // gemrb.ini [resources] MaximumAbility
+	int GetMaximumAbility() const { return MaximumAbility; }
+	int FeedbackLevel = 0;
+	ResRef GlobalScript = "BALDUR";
+	bool DitherSprites = true;
+	bool ReadDamageTypeTable();
+	bool ReadGameTimeTable();
+	int GetArmorPenalty(unsigned int itemtype) const;
+	int CheckItemType(const Item* item, int slotType) const;
+	void SetFeedbackLevel(int level);
+	/** returns true if the passed feedback type is enabled */
+	bool HasFeedback(int type) const;
+	int GetStrengthBonus(int column, int value, int ex) const;
+	int GetIntelligenceBonus(int column, int value) const;
+	int GetDexterityBonus(int column, int value) const;
+	int GetConstitutionBonus(int column, int value) const;
+	int GetCharismaBonus(int column, int value) const;
+	int GetLoreBonus(int column, int value) const;
+	int GetWisdomBonus(int column, int value) const;
+	void InitAbilityTables(); // the abilityTables line of Interface::Init
+	ieDword TranslateStat(const std::string& statName);
+	// GemRB's GUI scripts (Python there) become C++ with the GUI port (stage 10). Until
+	// then the engine below answers every call by reporting it, so the game logic that
+	// opens a window (the death window, party reform, load screens) runs as GemRB's.
+	PluginHolder<ScriptEngine> GetGUIScriptEngine() const;
+
+	// Interface::IsAvailable: whether an importer for the resource class is linked in
+	// (GemRB asks its plugin manager; the port links its importers statically)
+	bool IsAvailable(int filetype) const;
+	// Interface::LoadProgress: GemRB redraws its loading window here. The percentage is
+	// kept for the Godot loading screen to read (the GUI comes in stage 10).
+	void LoadProgress(int percent) { if (!config.UseAsLibrary) loadProgress = percent; }
+	int loadProgress = 0;
+
 	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
 	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }
 	// Interface::GetDictionary: the engine variables (gemrb.cfg, baldur.ini and the GUI's)
 	variables_t& GetDictionary();
-	Game* GetGame() { return &game; }
-	const Game* GetGame() const { return &game; }
+	const variables_t& GetDictionary() const;
+	Game* GetGame() const { return game; }
 	// Interface::LoadSymbol / GetSymbol: IDS tables by index, loaded through GameData
 	int LoadSymbol(const ResRef& name);
-	IdsTable* GetSymbol(int index) const { return index >= 0 && size_t(index) < symbols.size() ? symbols[size_t(index)].get() : nullptr; }
+	PluginHolder<SymbolMgr> GetSymbol(int index) const { return index >= 0 && size_t(index) < symbols.size() ? symbols[size_t(index)] : nullptr; }
 	std::vector<std::shared_ptr<IdsTable>> symbols;
 	// Interface::GetDeathVarFormat: the global a creature's death counts in
 	static RuntimeFormat GetDeathVarFormat() { return { deathVarFormat }; }
 	static inline const char* deathVarFormat = "SPRITE_IS_DEAD{}";
-	bool InCutSceneMode() const { return cutscene; }
-	bool DialogInvolves(const Scriptable* s) const { return inDialog && (s == dialogTarget || s == dialogSpeaker); }
 };
 
 extern Interface* core;
+
+// Strings/StringConversion.h StringFromTLK: text stored in the game's TLK encoding
+String StringFromTLK(std::string_view tlkview);
+template<size_t N>
+String StringFromTLK(const FixedString<N>& tlkview)
+{
+	return StringFromTLK(tlkview.view());
+}
 
 } // namespace ie

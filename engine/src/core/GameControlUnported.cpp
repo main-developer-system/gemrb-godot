@@ -3,27 +3,32 @@
 // GemRB's GameControl.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "GameControl.h"
+#include "damages.h"
+#include "ie_cursors.h"
+#include "ie_stats.h"
+#include "CharAnimations.h"
+#include "DialogHandler.h"
+#include "DisplayMessage.h"
+#include "Game.h"
+#include "GameData.h"
+#include "GlobalTimer.h"
+#include "Interface.h"
+#include "KeyMap.h"
+#include "Map.h"
+#include "PathFinder.h"
+#include "RNG.h"
+#include "ScriptEngine.h"
+#include "TileMap.h"
+#include "EventMgr.h"
+#include "script/GSUtils.h"
+#include "Container.h"
+#include "Door.h"
+#include "InfoPoint.h"
+#include "Video.h"
 
 #include "script/ScriptUnported.h"
 
 namespace ie {
-
-Point GameControl::GetFormationPoint(const Point& origin, size_t pos, float_t angle, const std::vector<Point>& exclude) const
-{
-	ReportUnported("GameControl::GetFormationPoint");
-	return {};
-}
-
-void GameControl::CreateMovement(Actor* actor, const Point& p, bool append, bool tryToRun) const
-{
-	ReportUnported("GameControl::CreateMovement");
-}
-
-bool GameControl::CanRun(const Actor* actor) const
-{
-	ReportUnported("GameControl::CanRun");
-	return {};
-}
 
 void GameControl::DrawArrowMarker(const Point& p, const Color& color) const
 {
@@ -45,19 +50,9 @@ void GameControl::WillDraw(const Region& , const Region& )
 	ReportUnported("GameControl::WillDraw");
 }
 
-void GameControl::DrawTrackingArrows()
-{
-	ReportUnported("GameControl::DrawTrackingArrows");
-}
-
 void GameControl::DrawSelf(const Region& screen, const Region& )
 {
 	ReportUnported("GameControl::DrawSelf");
-}
-
-void GameControl::DrawTargetReticles() const
-{
-	ReportUnported("GameControl::DrawTargetReticles");
 }
 
 bool GameControl::DispatchEvent(const Event& event) const
@@ -70,16 +65,6 @@ bool GameControl::OnKeyPress(const KeyboardEvent& Key, unsigned short mod)
 {
 	ReportUnported("GameControl::OnKeyPress");
 	return {};
-}
-
-void GameControl::SelectActor(int whom, int type)
-{
-	ReportUnported("GameControl::SelectActor");
-}
-
-void GameControl::DumpActorInfo(ActorDump dump, const Map* area) const noexcept
-{
-	ReportUnported("GameControl::DumpActorInfo");
 }
 
 bool GameControl::OnCheatKeyRelease(const KeyboardEvent& key, unsigned short )
@@ -112,31 +97,9 @@ bool GameControl::OnMouseOver(const MouseEvent& )
 	return {};
 }
 
-void GameControl::UpdateCursor()
-{
-	ReportUnported("GameControl::UpdateCursor");
-}
-
-void GameControl::DebugPaint(const Point& p, bool sample) const noexcept
-{
-	ReportUnported("GameControl::DebugPaint");
-}
-
 bool GameControl::OnMouseDrag(const MouseEvent& me)
 {
 	ReportUnported("GameControl::OnMouseDrag");
-	return {};
-}
-
-bool GameControl::OnTouchDown(const TouchEvent& te, unsigned short mod)
-{
-	ReportUnported("GameControl::OnTouchDown");
-	return {};
-}
-
-bool GameControl::OnTouchUp(const TouchEvent& te, unsigned short mod)
-{
-	ReportUnported("GameControl::OnTouchUp");
 	return {};
 }
 
@@ -163,71 +126,9 @@ bool GameControl::MoveViewportTo(Point p, bool center, int speed)
 	return {};
 }
 
-void GameControl::TryToAttack(Actor* source, const Actor* tgt) const
-{
-	ReportUnported("GameControl::TryToAttack");
-}
-
-void GameControl::TryToDefend(Actor* source, const Actor* tgt) const
-{
-	ReportUnported("GameControl::TryToDefend");
-}
-
-void GameControl::TryToPick(Actor* source, const Scriptable* tgt) const
-{
-	ReportUnported("GameControl::TryToPick");
-}
-
-void GameControl::TryToDisarm(Actor* source, const InfoPoint* tgt) const
-{
-	ReportUnported("GameControl::TryToDisarm");
-}
-
-void GameControl::TryToCast(Actor* source, const Point& tgt)
-{
-	ReportUnported("GameControl::TryToCast");
-}
-
-void GameControl::TryToCast(Actor* source, const Actor* tgt)
-{
-	ReportUnported("GameControl::TryToCast");
-}
-
-void GameControl::TryToTalk(Actor* source, const Actor* tgt) const
-{
-	ReportUnported("GameControl::TryToTalk");
-}
-
-void GameControl::HandleContainer(Container* container, Actor* actor)
-{
-	ReportUnported("GameControl::HandleContainer");
-}
-
-void GameControl::HandleDoor(Door* door, Actor* actor)
-{
-	ReportUnported("GameControl::HandleDoor");
-}
-
-bool GameControl::HandleActiveRegion(InfoPoint* trap, Actor* actor, const Point& p)
-{
-	ReportUnported("GameControl::HandleActiveRegion");
-	return {};
-}
-
 void GameControl::InitFormation(const Point& clickPoint, bool rotating)
 {
 	ReportUnported("GameControl::InitFormation");
-}
-
-void GameControl::TryDefaultTalk() const
-{
-	ReportUnported("GameControl::TryDefaultTalk");
-}
-
-bool GameControl::OnMouseDown(const MouseEvent& me, unsigned short Mod)
-{
-	ReportUnported("GameControl::OnMouseDown");
-	return {};
 }
 
 bool GameControl::OnMouseUp(const MouseEvent& me, unsigned short Mod)
@@ -236,35 +137,9 @@ bool GameControl::OnMouseUp(const MouseEvent& me, unsigned short Mod)
 	return {};
 }
 
-void GameControl::PerformSelectedAction(const Point& p)
-{
-	ReportUnported("GameControl::PerformSelectedAction");
-}
-
-void GameControl::CommandSelectedMovement(const Point& p, bool formation, bool append, bool tryToRun) const
-{
-	ReportUnported("GameControl::CommandSelectedMovement");
-}
-
-bool GameControl::OnControllerButtonDown(const ControllerEvent& ce)
-{
-	ReportUnported("GameControl::OnControllerButtonDown");
-	return {};
-}
-
-void GameControl::PerformActionOn(Actor* actor)
-{
-	ReportUnported("GameControl::PerformActionOn");
-}
-
 void GameControl::SetTargetMode(TargetMode mode)
 {
 	ReportUnported("GameControl::SetTargetMode");
-}
-
-void GameControl::MakeSelection(bool extend)
-{
-	ReportUnported("GameControl::MakeSelection");
 }
 
 void GameControl::SetCutSceneMode(bool active)
@@ -272,36 +147,14 @@ void GameControl::SetCutSceneMode(bool active)
 	ReportUnported("GameControl::SetCutSceneMode");
 }
 
-void GameControl::DisplayString(Scriptable* target) const
-{
-	ReportUnported("GameControl::DisplayString");
-}
-
 void GameControl::ChangeMap(const Actor* pc, bool forced)
 {
 	ReportUnported("GameControl::ChangeMap");
 }
 
-void GameControl::SetLastActor(Actor* lastActor)
-{
-	ReportUnported("GameControl::SetLastActor");
-}
-
 void GameControl::SetDisplayText(HCStrings text, unsigned int time)
 {
 	ReportUnported("GameControl::SetDisplayText");
-}
-
-int GameControl::GetOverheadOffset() const
-{
-	ReportUnported("GameControl::GetOverheadOffset");
-	return {};
-}
-
-Point GameControl::GetFormationOffset(size_t formation, uint8_t pos) const
-{
-	ReportUnported("GameControl::GetFormationOffset");
-	return {};
 }
 
 bool GameControl::OnKeyRelease(const KeyboardEvent& key, unsigned short mod)

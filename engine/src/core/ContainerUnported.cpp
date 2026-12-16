@@ -3,6 +3,17 @@
 // GemRB's Container.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "Container.h"
+#include "ie_stats.h"
+#include "strrefs.h"
+#include "DisplayMessage.h"
+#include "GameData.h"
+#include "Interface.h"
+#include "Item.h"
+#include "Sprite2D.h"
+#include "TileMap.h"
+#include "script/GameScript.h"
+#include "Log.h"
+#include "Actor.h"
 
 #include "script/ScriptUnported.h"
 
@@ -16,11 +27,6 @@ void Container::Draw(bool highlight, const Region& vp, Color tint, BlitFlags fla
 void Container::RefreshGroundIcons()
 {
 	ReportUnported("Container::RefreshGroundIcons");
-}
-
-void Container::TryBashLock(Actor* actor)
-{
-	ReportUnported("Container::TryBashLock");
 }
 
 } // namespace ie

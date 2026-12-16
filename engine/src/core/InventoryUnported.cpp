@@ -3,30 +3,22 @@
 // GemRB's Inventory.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "Inventory.h"
+#include "ie_stats.h"
+#include "strrefs.h"
+#include "CharAnimations.h"
+#include "DisplayMessage.h"
+#include "Game.h"
+#include "GameData.h"
+#include "Interface.h"
+#include "Item.h"
+#include "Map.h"
+#include "script/GSUtils.h"
+#include "Log.h"
+#include "Actor.h"
 
 #include "script/ScriptUnported.h"
 
 namespace ie {
-
-void Inventory::CopyFrom(const Actor* source)
-{
-	ReportUnported("Inventory::CopyFrom");
-}
-
-void Inventory::AddSlotEffects(ieDword index)
-{
-	ReportUnported("Inventory::AddSlotEffects");
-}
-
-void Inventory::RemoveSlotEffects(size_t index)
-{
-	ReportUnported("Inventory::RemoveSlotEffects");
-}
-
-void Inventory::SetSlotCount(size_t size)
-{
-	ReportUnported("Inventory::SetSlotCount");
-}
 
 int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) const
 {
@@ -34,72 +26,9 @@ int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) con
 	return {};
 }
 
-void Inventory::KillSlot(size_t index)
-{
-	ReportUnported("Inventory::KillSlot");
-}
-
-unsigned int Inventory::DestroyItem(const ResRef& resref, ieDword flags, ieDword count)
-{
-	ReportUnported("Inventory::DestroyItem");
-	return {};
-}
-
-int Inventory::AddSlotItem(CREItem* item, int slot, int slottype, bool ranged)
-{
-	ReportUnported("Inventory::AddSlotItem");
-	return {};
-}
-
-int Inventory::DepleteItem(ieDword flags) const
-{
-	ReportUnported("Inventory::DepleteItem");
-	return {};
-}
-
-bool Inventory::DropItemAtLocation(unsigned int slot, unsigned int flags, Map* map, const Point& loc)
-{
-	ReportUnported("Inventory::DropItemAtLocation");
-	return {};
-}
-
 bool Inventory::DropItemAtLocation(const ResRef& resRef, unsigned int flags, Map* map, const Point& loc)
 {
 	ReportUnported("Inventory::DropItemAtLocation");
-	return {};
-}
-
-bool Inventory::EquipItem(ieDword slot)
-{
-	ReportUnported("Inventory::EquipItem");
-	return {};
-}
-
-bool Inventory::UnEquipItem(ieDword slot, bool removecurse) const
-{
-	ReportUnported("Inventory::UnEquipItem");
-	return {};
-}
-
-bool Inventory::SetEquippedSlot(ieWordSigned slotcode, ieWord header, bool noFX)
-{
-	ReportUnported("Inventory::SetEquippedSlot");
-	return {};
-}
-
-void Inventory::CacheAllWeaponInfo() const
-{
-	ReportUnported("Inventory::CacheAllWeaponInfo");
-}
-
-void Inventory::CacheWeaponInfo(bool leftOrRight) const
-{
-	ReportUnported("Inventory::CacheWeaponInfo");
-}
-
-CREItem* Inventory::GetUsedWeapon(bool leftorright, int& slot) const
-{
-	ReportUnported("Inventory::GetUsedWeapon");
 	return {};
 }
 
@@ -119,60 +48,9 @@ void Inventory::SetSlotItemRes(const ResRef& ItemResRef, size_t SlotID, int Char
 	ReportUnported("Inventory::SetSlotItemRes");
 }
 
-void Inventory::BreakItemSlot(ieDword slot)
-{
-	ReportUnported("Inventory::BreakItemSlot");
-}
-
-bool Inventory::GetEquipmentInfo(std::vector<ItemExtHeader>& headerList, int startindex, int count) const
-{
-	ReportUnported("Inventory::GetEquipmentInfo");
-	return {};
-}
-
-bool Inventory::UpdateShieldAnimation(const Item* it)
-{
-	ReportUnported("Inventory::UpdateShieldAnimation");
-	return {};
-}
-
-void Inventory::UpdateWeaponAnimation()
-{
-	ReportUnported("Inventory::UpdateWeaponAnimation");
-}
-
-int Inventory::FindStealableItem()
-{
-	ReportUnported("Inventory::FindStealableItem");
-	return {};
-}
-
 void Inventory::EnforceUsability()
 {
 	ReportUnported("Inventory::EnforceUsability");
-}
-
-CREItem* Inventory::RemoveItem(unsigned int slot, unsigned int count)
-{
-	ReportUnported("Inventory::RemoveItem");
-	return {};
-}
-
-void Inventory::SetSlotItem(CREItem* item, unsigned int slot)
-{
-	ReportUnported("Inventory::SetSlotItem");
-}
-
-CREItem* Inventory::GetSlotItem(ieDword slot) const
-{
-	ReportUnported("Inventory::GetSlotItem");
-	return {};
-}
-
-int Inventory::InBackpack(int slot) const
-{
-	ReportUnported("Inventory::InBackpack");
-	return {};
 }
 
 } // namespace ie

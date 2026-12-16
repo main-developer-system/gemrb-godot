@@ -47,6 +47,11 @@ public:
 	bool Seek(size_t p) { if (p > length) return false; pos = p; return true; }
 	bool Skip(size_t n) { return Seek(pos + n); }
 	bool AtEnd() const { return pos >= length; }
+	// GemRB DataStream::GetPos, Remains, Rewind (decrypted streams are plain copies
+	// here, so the start is 0 for them too)
+	size_t GetPos() const { return pos; }
+	size_t Remains() const { return length - pos; }
+	void Rewind() { pos = 0; }
 
 	// GemRB semantics: no partial reads. Returns false and reads nothing if short.
 	bool Read(void* dst, size_t n);

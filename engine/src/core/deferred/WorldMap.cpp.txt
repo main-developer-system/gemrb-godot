@@ -1,0 +1,60 @@
+// ---- deferred: no viable overloaded '='
+Holder<Sprite2D> WMPAreaEntry::GetMapIcon(const AnimationFactory* bam) const
+{
+	if (!bam || IconSeq == (ieDword) -1) {
+		return NULL;
+	}
+	if (!MapIcon) {
+		int frame = 0;
+		switch (AreaStatus & (WMP_ENTRY_ACCESSIBLE | WMP_ENTRY_VISITED)) {
+			case WMP_ENTRY_ACCESSIBLE:
+				frame = 0;
+				break;
+			case WMP_ENTRY_VISITED:
+				frame = 4;
+				break;
+			case WMP_ENTRY_ACCESSIBLE | WMP_ENTRY_VISITED:
+				frame = 1;
+				break;
+			case 0:
+				frame = 2;
+				break;
+		}
+
+		// iwd1, bg1 and pst all have this format
+		if (bam->GetCycleSize(IconSeq) < 5) {
+			SingleFrame = true;
+			frame = 0;
+		}
+		MapIcon = bam->GetFrame((ieWord) frame, (ieByte) IconSeq);
+		if (!MapIcon) {
+			Log(LogLevel::Error, "WMPAreaEntry", "GetMapIcon failed for frame {}, seq {}", frame, IconSeq);
+			return NULL;
+		}
+	}
+	return MapIcon;
+}
+
+// ---- deferred: member access into incomplete type 'GameData'
+void WorldMap::UpdateReachableAreas()
+{
+	AutoTable tab = core->gamedata->LoadTable("worlde", true);
+	if (!tab) {
+		return;
+	}
+	const Game* game = core->GetGame();
+	if (!game) {
+		return;
+	}
+	TableMgr::index_t idx = tab->GetRowCount();
+	while (idx--) {
+		// 2da rows in format <name> <variable name> <area>
+		// we set the first three flags for <area> if <variable name> is set
+		const std::string& varname = tab->QueryField(idx, 0);
+		if (game->GetGlobal(varname, 0)) {
+			const ResRef areaname = tab->QueryField(idx, 1);
+			SetAreaStatus(areaname, WMP_ENTRY_VISIBLE | WMP_ENTRY_ADJACENT | WMP_ENTRY_ACCESSIBLE, BitOp::OR);
+		}
+	}
+}
+

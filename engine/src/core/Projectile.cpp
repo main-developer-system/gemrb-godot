@@ -1,0 +1,1331 @@
+// SPDX-FileCopyrightText: 2006 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "Projectile.h"
+
+#include "ie_stats.h"
+
+#include "Debug.h"
+#include "DisplayMessage.h"
+#include "Game.h"
+#include "GameData.h"
+#include "GlobalTimer.h"
+#include "Interface.h"
+#include "Map.h"
+#include "ProjectileServer.h"
+#include "RNG.h"
+#include "ScriptedAnimation.h"
+#include "Sprite2D.h"
+#include "VEFObject.h"
+
+#include "Log.h"
+#include "Actor.h"
+
+namespace ie {
+
+constexpr uint8_t PALSIZE = 32;
+
+// different conversion than in Orientation.h
+static const ieByte SixteenToFive2[MAX_ORIENT] = { 0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1 };
+
+static ProjectileServer* server = nullptr;
+
+Projectile::Projectile() noexcept
+{
+	if (!server) {
+		server = core->GetProjectileServer().get();
+	}
+	travelData.anim.resize(MAX_ORIENT);
+	shadowAnim.resize(MAX_ORIENT);
+}
+
+AnimArray Projectile::CreateAnimations(const ResRef& bam, ieByte seq)
+{
+	auto af = core->gamedata->GetFactoryResourceAs<const AnimationFactory>(bam, IE_BAM_CLASS_ID);
+	if (!af) {
+		return AnimArray(MAX_ORIENT);
+	}
+
+	ieByte maxCycle = static_cast<ieByte>(af->GetCycleCount());
+	if (!maxCycle) {
+		return AnimArray(MAX_ORIENT);
+	}
+
+	if ((ExtFlags & PEF_CYCLE) && !seq) {
+		seq = RAND<ieByte>(0, maxCycle - 1);
+	}
+
+	//this hack is needed because bioware .pro files are sometimes
+	//reporting bigger face count than possible by the animation
+	if (Aim > maxCycle) Aim = maxCycle;
+
+	if (ExtFlags & PEF_PILLAR) {
+		Aim = maxCycle;
+		return CreateCompositeAnimation(*af, seq);
+	} else {
+		return CreateOrientedAnimations(*af, seq);
+	}
+}
+
+//Seq is the first cycle to use in the composite
+//Aim is the number of cycles
+AnimArray Projectile::CreateCompositeAnimation(const AnimationFactory& af, ieByte seq) const
+{
+	AnimArray anims(MAX_ORIENT);
+	for (ieByte cycle = 0; cycle < Aim; cycle++) {
+		AnimationFactory::index_t c = cycle + seq;
+		auto a = af.GetCycle(c);
+		if (!a) continue;
+
+		//animations are started at a random frame position
+		//Always start from 0, unless set otherwise
+		if (!(ExtFlags & PEF_RANDOM)) {
+			a->SetFrame(0);
+		}
+
+		a->gameAnimation = true;
+
+		anims[cycle] = std::move(*a);
+	}
+	return anims;
+}
+
+//Seq is the cycle to use in case of single orientations
+//Aim is the number of Orientations
+// FIXME: seems inefficient that we load up MAX_ORIENT animations even for those with a single orientation (default case)
+AnimArray Projectile::CreateOrientedAnimations(const AnimationFactory& af, ieByte seq) const
+{
+	AnimArray anims(MAX_ORIENT);
+	for (ieByte cycle = 0; cycle < MAX_ORIENT; cycle++) {
+		BlitFlags mirrorFlags = BlitFlags::NONE;
+		AnimationFactory::index_t c;
+		switch (Aim) {
+			case 5:
+				c = SixteenToFive2[cycle];
+				// orientations go counter-clockwise, starting south
+				if (cycle > 4 && cycle <= 8) {
+					// top-left quadrant
+					mirrorFlags = BlitFlags::MIRRORY;
+				} else if (cycle > 8 && cycle < 12) {
+					// top-right quadrant
+					mirrorFlags = BlitFlags::MIRRORX | BlitFlags::MIRRORY;
+				} else if (cycle >= 12 && cycle <= 15) {
+					// bottom-right quadrant
+					mirrorFlags = BlitFlags::MIRRORX;
+				}
+				break;
+			case 9:
+				c = SixteenToNine[cycle];
+				if (cycle > 8) mirrorFlags = BlitFlags::MIRRORX;
+				break;
+			case 16:
+				c = cycle;
+				break;
+			default:
+				c = seq;
+				break;
+		}
+		auto a = af.GetCycle(c);
+		if (!a) continue;
+
+		//animations are started at a random frame position
+		//Always start from 0, unless set otherwise
+		if (!(ExtFlags & PEF_RANDOM)) {
+			a->SetFrame(0);
+		}
+
+		a->MirrorAnimation(mirrorFlags);
+		a->gameAnimation = true;
+
+		anims[cycle] = std::move(*a);
+	}
+	return anims;
+}
+
+
+
+//create another projectile with type-1 (iterate magic missiles and call lightning)
+void Projectile::CreateIteration()
+{
+	auto pro = server->GetProjectileByIndex(type - 1);
+	if (!(pro->ExtFlags & PEF_ITERATION)) return;
+	pro->SetEffectsCopy(effects, Pos);
+	pro->SetCaster(Caster, Level);
+	if (ExtFlags & PEF_CURVE) {
+		pro->bend = bend + 1;
+		pro->Speed = Speed; // fix the different speed of MAGICMIS.pro compared to SPMAGMIS.pro
+	}
+
+	Projectile* inserted;
+	if (FakeTarget) {
+		inserted = area->AddProjectile(std::move(pro), Pos, FakeTarget, true);
+	} else {
+		inserted = area->AddProjectile(std::move(pro), Pos, Target, false);
+	}
+	// added by fuzzie, to make magic missiles instant, maybe wrong place
+	inserted->Update();
+}
+
+void Projectile::GetSmokeAnim()
+{
+	size_t AvatarsRowNum = CharAnimations::GetAvatarsCount();
+
+	SmokeAnimID &= 0xfff0; //this is a hack, i'm too lazy to figure out the subtypes
+
+	for (size_t i = 0; i < AvatarsRowNum; ++i) {
+		const AvatarStruct& as = CharAnimations::GetAvatarStruct(i);
+		if (as.AnimID == SmokeAnimID) {
+			smokebam = as.Prefixes[0];
+			return;
+		}
+	}
+	//turn off smoke animation if its animation was not found
+	//you might want to issue some warning here
+	travelData.flags &= TravelData::PTF_SMOKE;
+}
+
+Actor* Projectile::GetTarget()
+{
+	Actor* target;
+
+	if (Target) {
+		target = area->GetActorByGlobalID(Target);
+		if (!target) return NULL;
+		Actor* original = area->GetActorByGlobalID(Caster);
+		if (!effects) {
+			return target;
+		}
+		if (original == target && !effects.HasHostileEffects()) {
+			effects.SetOwner(target);
+			return target;
+		}
+
+		int res = effects.CheckImmunity(target);
+		//resisted
+		if (!res) {
+			return NULL;
+		}
+		if (res == -1) {
+			if (original) {
+				Target = original->GetGlobalID();
+				target = original;
+			} else {
+				Log(LogLevel::Debug, "Projectile", "GetTarget: caster not found, bailing out!");
+				return NULL;
+			}
+		}
+		effects.SetOwner(original);
+		return target;
+	} else {
+		Log(LogLevel::Debug, "Projectile", "GetTarget: Target not set or dummy, using caster!");
+	}
+	target = area->GetActorByGlobalID(Caster);
+	if (target) {
+		effects.SetOwner(target);
+	}
+	return target;
+}
+
+void Projectile::SetDelay(int delay)
+{
+	extensionDelay = delay;
+	ExtFlags |= PEF_FREEZE;
+}
+
+bool Projectile::FailedIDS(const Actor* target) const
+{
+	bool fail = !EffectQueue::match_ids(target, IDSType, IDSValue);
+	if (ExtFlags & PEF_NOTIDS) {
+		fail = !fail;
+	}
+	if (ExtFlags & PEF_BOTH) {
+		if (!fail) {
+			fail = !EffectQueue::match_ids(target, IDSType2, IDSValue2);
+			if (ExtFlags & PEF_NOTIDS2) {
+				fail = !fail;
+			}
+		}
+	} else if (fail && IDSType2) {
+		fail = !EffectQueue::match_ids(target, IDSType2, IDSValue2);
+		if (ExtFlags & PEF_NOTIDS2) {
+			fail = !fail;
+		}
+	}
+
+	return fail;
+}
+
+void Projectile::Payload()
+{
+	if (Shake) {
+		core->timer.SetScreenShake(Point(Shake, Shake), Shake);
+		Shake = 0;
+	}
+
+	//allow area affecting projectile with a spell
+	if (!(effects || !successSpell.IsEmpty() || (!Target && !failureSpell.IsEmpty()))) {
+		return;
+	}
+
+	// PEF_CONTINUE never has a Target (LightningBolt)
+	// if we were to try to get one we would end up damaging
+	// either the caster, or the original target of the spell
+	// which are probably both nowhere near the projectile at this point
+	// all effects are applied as the projectile travels
+	if (ExtFlags & PEF_CONTINUE) {
+		effects = EffectQueue();
+		return;
+	}
+
+	Actor* target;
+	Scriptable* Owner;
+
+	if (Target) {
+		target = GetTarget();
+	} else {
+		//the target will be the original caster
+		//in case of single point area target (dimension door)
+		if (FakeTarget) {
+			target = area->GetActorByGlobalID(FakeTarget);
+			if (!target) {
+				target = core->GetGame()->GetActorByGlobalID(FakeTarget);
+			}
+		} else {
+			target = area->GetActorByGlobalID(Caster);
+		}
+	}
+
+	if (!target) {
+		effects = EffectQueue();
+		return;
+	}
+
+	Owner = area->GetScriptableByGlobalID(Caster);
+	if (!Owner) {
+		Log(LogLevel::Warning, "Projectile", "Payload: Caster not found, using target!");
+		Owner = target;
+	}
+	// apply this spell on target when the projectile fails
+	if (FailedIDS(target) && !target->TouchAttack(this)) {
+		if (!failureSpell.IsEmpty()) {
+			if (Target) {
+				core->ApplySpell(failureSpell, target, Owner, Level);
+			} else {
+				// no Target, using the fake target as owner
+				core->ApplySpellPoint(failureSpell, area, Destination, target, Level);
+			}
+		}
+	} else {
+		// apply this spell on the target when the projectile succeeds
+		if (!successSpell.IsEmpty()) {
+			core->ApplySpell(successSpell, target, Owner, Level);
+		}
+
+		if (ExtFlags & PEF_RGB) {
+			target->SetColorMod(0xff, RGBModifier::ADD, ColorSpeed, RGB);
+		}
+
+		if (effects) {
+			effects.SetOwner(Owner);
+			EffectQueue projQueue;
+			ProcessEffects(projQueue, Owner, target, true);
+			projQueue.AddAllEffects(target, Destination);
+		}
+	}
+
+	effects = EffectQueue();
+}
+
+// only add effects with two specific target modes like the original
+// apply the rest, disregarding the projectile (fixes spwish30 applying too many times)
+// we create new effects not to break repeating projectiles like web or cloudkill
+void Projectile::ProcessEffects(EffectQueue& projQueue, Scriptable* owner, Actor* target, bool apply) const
+{
+	EffectQueue selfQueue;
+	projQueue.SetOwner(owner);
+	selfQueue.SetOwner(owner);
+	auto fxIter = effects.GetFirstEffect();
+	const Effect* fx = effects.GetNextEffect(fxIter);
+	while (fx) {
+		if (fx->Target != FX_TARGET_PRESET && fx->Target != FX_TARGET_ORIGINAL) {
+			if (apply) {
+				selfQueue.AddEffect(std::make_unique<Effect>(*fx));
+			}
+		} else {
+			projQueue.AddEffect(std::make_unique<Effect>(*fx));
+		}
+		fx = effects.GetNextEffect(fxIter);
+	}
+
+	if (apply && selfQueue.GetEffectsCount()) {
+		core->ApplyEffectQueue(&selfQueue, target, owner);
+	}
+}
+
+void Projectile::ApplyDefault() const
+{
+	Actor* actor = area->GetActorByGlobalID(Caster);
+	if (actor) {
+		//name is the projectile's name
+		//for simplicity, we apply a spell of the same name
+		core->ApplySpell(projectileName, actor, actor, Level);
+	}
+}
+
+
+
+//control the state change when the projectile reached its target
+//possible actions: vanish, hover over point, explode
+//depends on the area extension
+//play explosion sound
+ProjectileState Projectile::GetNextTravelState()
+{
+	if (Target) {
+		const Actor* target = area->GetActorByGlobalID(Target);
+		if (!target) {
+			return ProjectileState::EXPIRED;
+		}
+	}
+
+	if (state == ProjectileState::TRAVELLING && (ExtFlags & PEF_DELAY) && extensionDelay) {
+		extensionDelay--;
+		UpdateSound();
+		return state;
+	}
+
+	//reached target, and explodes now
+	if (Extension) {
+		return EndTravel();
+	}
+
+	// there are no-effect projectiles, like missed arrows
+	// Payload can redirect the projectile in case of projectile reflection
+	if (state == ProjectileState::TRAVELLING) {
+		if (ExtFlags & PEF_DEFSPELL) {
+			ApplyDefault();
+		}
+		if (!ArrivalSound.IsEmpty()) StopSound();
+		Payload();
+
+		return ProjectileState::HIT;
+	}
+
+	// freeze on target, this is recommended only for child projectiles
+	// as the projectile won't go away on its own
+	if (ExtFlags & PEF_FREEZE && extensionDelay) {
+		if (extensionDelay > 0) {
+			extensionDelay--;
+			UpdateSound();
+		}
+
+		return state;
+	}
+
+	if (state == ProjectileState::HIT && extensionDelay) {
+		extensionDelay--;
+		return state;
+	}
+
+	if (ExtFlags & PEF_FADE) {
+		travelData.flags &= ~TravelData::PTF_TINT; // turn off area tint
+		tint.a--;
+		if (tint.a > 0) {
+			return state;
+		}
+	}
+
+	return EndTravel();
+}
+
+//Call this only if Extension exists!
+int Projectile::CalculateExplosionCount() const
+{
+	int count = 0;
+	const Actor* act = area->GetActorByGlobalID(Caster);
+	if (act) {
+		if (Extension->AFlags & PAF_LEV_MAGE) {
+			count = static_cast<int>(act->GetMageLevel());
+		} else if (Extension->AFlags & PAF_LEV_CLERIC) {
+			count = static_cast<int>(act->GetClericLevel());
+		}
+	}
+
+	if (!count) {
+		count = std::max<int>(1, Extension->ExplosionCount);
+	}
+	return count;
+}
+
+ProjectileState Projectile::EndTravel()
+{
+	StopSound();
+	UpdateSound();
+	if (!Extension) {
+		return ProjectileState::EXPIRED;
+	}
+
+	//this flag says that the explosion should occur only when triggered
+	if (Extension->AFlags & PAF_TRIGGER) {
+		return ProjectileState::AWAITING_TRIGGER;
+	} else {
+		return ProjectileState::EXPLODING;
+	}
+}
+
+
+
+void Projectile::SetCaster(ieDword caster, int level)
+{
+	Caster = caster;
+	Level = level;
+}
+
+ieDword Projectile::GetCaster() const
+{
+	return Caster;
+}
+
+void Projectile::NextTarget(const Point& p)
+{
+	path.Clear();
+	Destination = p;
+	if (!Speed) {
+		Pos = Destination;
+		return;
+	}
+	NewOrientation = Orientation = GetOrient(Pos, Destination);
+
+	//this hack ensures that the projectile will go away after its time
+	//by the time it reaches this part, it was already expired, so Target
+	//needs to be cleared.
+	Point fakeDestination = Destination;
+	if (ExtFlags & PEF_NO_TRAVEL) {
+		Target = 0;
+		Destination = Pos;
+		return;
+	} else if (ExtFlags & PEF_LINE && !Extension) {
+		// reduce the distance by roughly a bam width to not overshoot as much
+		// but only for single target scorchers (bg1 vs bg2)
+		Point offset = OrientedOffset(Orientation, 48);
+		fakeDestination -= offset;
+	}
+
+	int flags = (ExtFlags & PEF_BOUNCE) ? GL_REBOUND : GL_PASS;
+	int stepping = (ExtFlags & PEF_LINE) ? Speed : 1;
+	path = area->GetLinePath(Pos, fakeDestination, stepping, Orientation, flags);
+}
+
+void Projectile::SetTarget(const Point& p)
+{
+	Target = 0;
+	NextTarget(p);
+}
+
+void Projectile::SetTarget(ieDword tar, bool fake)
+{
+	const Actor* target = nullptr;
+
+	if (fake) {
+		Target = 0;
+		FakeTarget = tar;
+		return;
+	} else {
+		Target = tar;
+		target = area->GetActorByGlobalID(tar);
+	}
+
+	if (!target) {
+		state = ProjectileState::EXPIRED;
+		return;
+	}
+
+	if (ExtFlags & PEF_CONTINUE) {
+		const Point& A = Origin;
+		const Point& B = target->Pos;
+		float_t angle = AngleFromPoints(B, A);
+		float_t adjustedRange = Feet2Pixels(Range, angle);
+		Point C(A.x + adjustedRange * std::cos(angle), A.y + adjustedRange * std::sin(angle));
+		SetTarget(C);
+	} else {
+		//replan the path in case the target moved
+		if (target->Pos != Destination) {
+			NextTarget(target->Pos);
+			return;
+		}
+
+		//replan the path in case the source moved (only for line projectiles)
+		if (ExtFlags & PEF_LINE) {
+			Actor* c = area->GetActorByGlobalID(Caster);
+			if (!c) return;
+			// the original forced the actor to always face the target even when moving
+			// this avoids the line going through the caster when facing the opposite way
+			// we're losing the race to the movement code, but at least this reorients at the end
+			if (GetOrient(c->Pos, target->Pos) != c->GetOrientation()) {
+				c->SetOrientation(c->Pos, target->Pos, false);
+			}
+
+			Point start = GetStartOffset(c);
+			if (c->Pos != Pos - start) {
+				Pos = c->Pos + start;
+				NextTarget(target->Pos);
+			}
+		}
+	}
+}
+
+void Projectile::MoveTo(Map* map, const Point& Des)
+{
+	area = map;
+	Origin = Des;
+	Pos = Des;
+	// handle casting glow offset — start projectiles at its position
+	// the original did this in the constructor, but we don't have caster info at that point yet
+	// magic missile and other iterators are skipped, since each iteration spawns the next
+	// and we'd apply the offset several times, changing the intended geometry
+	if (Caster > 0 && !(ExtFlags & PEF_ITERATION)) {
+		Pos += GetStartOffset(area->GetActorByGlobalID(Caster));
+	}
+	Destination = Des;
+}
+
+int Projectile::CalculateTargetFlag() const
+{
+	//if there are any, then change phase to exploding
+	int flags = GA_NO_DEAD | GA_NO_UNSCHEDULED;
+	bool checkingEA = false;
+
+	if (Extension) {
+		if (Extension->AFlags & PAF_NO_WALL) {
+			flags |= GA_NO_LOS;
+		}
+
+		//projectiles don't affect dead/inanimate normally
+		if (Extension->AFlags & PAF_INANIMATE) {
+			flags &= ~GA_NO_DEAD;
+		}
+
+		//affect only enemies or allies
+		switch (Extension->AFlags & PAF_TARGET) {
+			case PAF_ENEMY:
+				flags |= GA_NO_NEUTRAL | GA_NO_ALLY;
+				break;
+			case PAF_PARTY: //this doesn't exist in IE
+				flags |= GA_NO_ENEMY;
+				break;
+			case PAF_TARGET:
+				flags |= GA_NO_NEUTRAL | GA_NO_ENEMY;
+				break;
+			default:
+				return flags;
+		}
+		if (Extension->AFlags & PAF_TARGET) {
+			checkingEA = true;
+		}
+
+		//this is the only way to affect neutrals and enemies
+		if (Extension->APFlags & APF_INVERT_TARGET) {
+			flags ^= (GA_NO_ALLY | GA_NO_ENEMY);
+		}
+	}
+
+	const Scriptable* caster = area->GetScriptableByGlobalID(Caster);
+	const Actor* act = Scriptable::As<Actor>(caster);
+	if (caster && (!checkingEA || (act && act->GetStat(IE_EA) < EA_GOODCUTOFF))) {
+		return flags;
+	}
+	// iwd2 ar6050 has doors casting chain lightning :)
+	// at the same time that's not correct for the rack in ar6101
+	// let's say doors have no enemies, while infopoints do
+	if (caster && caster->Type == ST_DOOR && checkingEA) {
+		return flags;
+	}
+	// make everyone an enemy of neutrals
+	if (act && checkingEA && act->GetStat(IE_EA) > EA_GOODCUTOFF && act->GetStat(IE_EA) < EA_EVILCUTOFF) {
+		if ((Extension->AFlags & PAF_TARGET) == PAF_ENEMY) return GA_NO_NEUTRAL | (flags & GA_NO_LOS);
+		if ((Extension->AFlags & PAF_TARGET) == PAF_TARGET) return GA_NO_ALLY | GA_NO_ENEMY | (flags & GA_NO_LOS);
+	}
+
+	return flags ^ (GA_NO_ALLY | GA_NO_ENEMY);
+}
+
+
+void Projectile::SetEffectsCopy(const EffectQueue& eq, const Point& source)
+{
+	effects = eq;
+	effects.ModifyAllEffectSources(source);
+}
+
+// in-line hits are throttled
+bool Projectile::HasBeenHitRecently(ieDword targetID, uint32_t time) const
+{
+	// not relevant
+	if (!(ExtFlags & (PEF_LINE | PEF_WALL))) return false;
+
+	auto targeted = lineTargets.find(targetID);
+	if (targeted == lineTargets.end()) {
+		// not hit
+		return false;
+	}
+	// hit recently?
+	uint32_t threshold = targeted->second + Extension->Delay;
+	if (ExtFlags & PEF_LINE) threshold -= Extension->Delay / 2;
+	return threshold > time;
+}
+
+void Projectile::LineTarget()
+{
+	LineTarget(path.begin(), path.end());
+}
+
+void Projectile::LineTarget(Path::const_iterator beg, Path::const_iterator end)
+{
+	if (!effects) {
+		return;
+	}
+
+	Actor* original = area->GetActorByGlobalID(Caster);
+	int targetFlags = CalculateTargetFlag();
+	uint32_t time = core->GetGame()->GameTime;
+	auto iter = beg;
+
+	do {
+		auto first = iter;
+		auto last = iter;
+		int orient = first->orient;
+		while (iter != end && iter->orient == orient) {
+			last = iter;
+			++iter;
+		}
+
+		const Point s = first->point;
+		const Point d = last->point;
+		Region bbox = Region::RegionFromPoints(s, d);
+		const std::vector<Actor*>& actors = area->GetActorsInRect(bbox, targetFlags);
+
+		for (Actor* target : actors) {
+			ieDword targetID = target->GetGlobalID();
+			if (targetID == Caster) {
+				continue;
+			}
+			if (HasBeenHitRecently(targetID, time)) continue;
+
+			float_t t = 0.0;
+			if (PersonalLineDistance(s, d, target, &t) > 1) {
+				continue;
+			}
+			auto prev = std::prev(first);
+			auto next = std::next(last);
+			if (t < 0.0 && first != path.begin() && prev->orient == orient) {
+				// skip; assume we've hit the target before
+				continue;
+			} else if (t > 1.0 && last != --path.end() && next->orient == orient) {
+				// skip; assume we'll hit it after
+				continue;
+			}
+
+			if (effects.CheckImmunity(target) <= 0) continue;
+
+			EffectQueue eff = effects;
+			eff.SetOwner(original);
+			if (ExtFlags & PEF_RGB) {
+				target->SetColorMod(0xff, RGBModifier::ADD, ColorSpeed, RGB);
+			}
+
+			eff.AddAllEffects(target, target->Pos);
+			auto targeted = lineTargets.find(targetID);
+			if (targeted != lineTargets.end()) {
+				targeted->second = time;
+			} else {
+				lineTargets.emplace(targetID, time);
+			}
+		}
+	} while (iter != end);
+}
+
+void ConeShape::SetupCone(ieWord width, orient_t orientation)
+{
+	// see Orientation.h for a nice visualization of the orientation directions
+	// TODO: check if we can ignore this and use the angle between caster pos and target pos (are they still available here?)
+	orient_t saneOrientation = GetMathyOrientation(orientation);
+	// for cone angles (widths) bigger than 22.5 we will always have a range of values greater than 360
+	// to normalize into [0,360] we use an orientation dependent factor that is then accounted for in later calculations
+	minDeg = (saneOrientation * (720 / MAX_ORIENT) - width) / 2;
+	if (minDeg < 0) {
+		degOffset = -minDeg;
+	} else if (minDeg + width > 360) {
+		degOffset = -(minDeg - 360 + width);
+	}
+	minDeg += degOffset;
+	maxDeg = minDeg + width;
+}
+
+bool Projectile::InCone(const Actor* actor, const ConeShape& cone) const
+{
+	// cone never affects the caster
+	if (Caster == actor->GetGlobalID()) {
+		return false;
+	}
+	float_t xDiff = actor->Pos.x - Pos.x;
+	float_t yDiff = Pos.y - actor->Pos.y;
+	int deg;
+
+	// a dragon will definitely be easier to hit than a mouse
+	// but nothing checks the personal space of possible targets in the original either #384
+	if (yDiff) {
+		// ensure [0,360] range: transform [-180,180] from atan2, but also take orientation correction factor into account
+		deg = int(std::atan2(yDiff, xDiff) * 180 / M_PI);
+		deg = ((deg % 360) + 360 + cone.degOffset) % 360;
+	} else if (xDiff < 0) {
+		deg = 180;
+	} else {
+		deg = 0;
+	}
+
+	// not in the right sector of circle
+	if (cone.minDeg > deg || cone.maxDeg < deg) {
+		return false;
+	}
+	return true;
+}
+
+// walls have oriented rectangular targeting, centered around the casting point
+// area effect: Trap Size (TriggerRadius) = Parallel Length, Explosion Size (ExplosionRadius) = Perpendicular Length
+void Projectile::SetupWall() const
+{
+	// find the vertices
+	std::vector<Point> verts;
+	float_t h = Extension->ExplosionRadius / 2.0;
+	float_t w = Extension->TriggerRadius / 2.0;
+	// the -1 factor compensates for the inverted y axis
+	float_t baseAngle = GetMathyOrientation(Orientation) * -22.5 * M_PI / 180.0;
+	float_t cosinus = std::cos(baseAngle);
+	float_t sinus = std::sin(baseAngle);
+	constexpr float_t isoFactor = 0.75;
+	// empirical factor for better match between bam and aoe
+	float_t yCorrection = projectileName == "wofire" ? -20.0 * std::abs(cosinus) : 0;
+
+	// A
+	int xOffset = static_cast<int>(w * cosinus + h * sinus);
+	int yOffset = static_cast<int>((w * sinus - h * cosinus) * isoFactor + yCorrection);
+	verts.emplace_back(Pos.x + xOffset, Pos.y + yOffset);
+	// B
+	xOffset = static_cast<int>(w * cosinus - h * sinus);
+	yOffset = static_cast<int>((w * sinus + h * cosinus) * isoFactor + yCorrection);
+	verts.emplace_back(Pos.x + xOffset, Pos.y + yOffset);
+	// C
+	xOffset = static_cast<int>(-w * cosinus - h * sinus);
+	yOffset = static_cast<int>((-w * sinus + h * cosinus) * isoFactor + yCorrection);
+	verts.emplace_back(Pos.x + xOffset, Pos.y + yOffset);
+	// D
+	xOffset = static_cast<int>(-w * cosinus + h * sinus);
+	yOffset = static_cast<int>((-w * sinus - h * cosinus) * isoFactor + yCorrection);
+	verts.emplace_back(Pos.x + xOffset, Pos.y + yOffset);
+
+	// construct the polygon for hit-testing
+	Gem_Polygon newWall { std::move(verts) };
+	Extension->wall = std::move(newWall);
+}
+
+//secondary projectiles target all in the explosion radius
+void Projectile::SecondaryTarget()
+{
+	//fail will become true if the projectile utterly failed to find a target
+	//if the spell was already applied on explosion, ignore this
+	bool fail = !!(Extension->APFlags & APF_SPELLFAIL) && !(ExtFlags & PEF_DEFSPELL);
+
+	// the AOE (area of effect) is cone shaped
+	ConeShape cone;
+	if (Extension->AFlags & PAF_CONE) {
+		cone.SetupCone(Extension->ConeWidth, Orientation);
+	}
+
+	if (Extension->DiceCount) {
+		//precalculate the maximum affected target count in case of PAF_AFFECT_ONE
+		extensionTargetCount = core->Roll(Extension->DiceCount, Extension->DiceSize, 0);
+	} else {
+		//this is the default case (for original engine)
+		extensionTargetCount = 1;
+	}
+
+	Scriptable* owner = area->GetScriptableByGlobalID(Caster);
+	int radius = Extension->ExplosionRadius / 16;
+	// with 8 we capture more candidates to avoid potentially big rounding errors with small values
+	if (ExtFlags & PEF_WALL) radius = std::max(Extension->ExplosionRadius, Extension->TriggerRadius) / 8;
+	std::vector<Actor*> actors = area->GetAllActorsInRadius(Pos, CalculateTargetFlag(), radius);
+	bool first = true;
+	uint32_t time = core->GetGame()->GameTime;
+	for (const Actor* actor : actors) {
+		ieDword targetID = actor->GetGlobalID();
+
+		//this flag is actually about ignoring the caster (who is at the center)
+		// the bg2 divine "find traps" spell has both set and fx_find_traps is expected to run on the caster
+		if ((SFlags & PSF_IGNORE_CENTER) && Caster == targetID && !(Extension->AFlags & PAF_INANIMATE)) {
+			continue;
+		}
+
+		//IDS targeting for area projectiles
+		if (FailedIDS(actor)) {
+			continue;
+		}
+
+		if (Extension->AFlags & PAF_CONE && !InCone(actor, cone)) {
+			continue;
+		}
+
+		if (ExtFlags & PEF_WALL) {
+			// extensionExplosionCount was perhaps used as a limiter in a per-actor fashion
+			// for walls it helps define the duration, so there's no need for that
+			// however since we do check more often, keep it above 0, so the projectile doesn't expire prematurely
+			extensionExplosionCount++;
+
+			if (!Extension->wall.PointIn(actor->Pos)) { // perhaps should use IntersectsRect for big actors
+				continue;
+			}
+
+			if (HasBeenHitRecently(targetID, time)) {
+				continue;
+			}
+
+			// now we know it's a hit
+			auto targeted = lineTargets.find(targetID);
+			if (targeted != lineTargets.end()) {
+				targeted->second = time;
+			} else {
+				lineTargets.emplace(targetID, time);
+			}
+		}
+
+		auto pro = server->GetProjectileByIndex(Extension->ExplProjIdx);
+		// also copy speed, so visuals match the payload for slow moving projectiles like the bg2 cone of cold
+		pro->Speed = Speed;
+		// run special targeting modes on one child only, so target-all and similar don't run payload too often
+		EffectQueue projQueue;
+		ProcessEffects(projQueue, owner, nullptr, first);
+		pro->SetEffectsCopy(projQueue, Pos);
+		first = false;
+
+		//copy the additional effects reference to the child projectile
+		//but only when there is a spell to copy
+		if (!successSpell.IsEmpty()) {
+			pro->successSpell = successSpell;
+		}
+		pro->SetCaster(Caster, Level);
+		//this is needed to apply the success spell on the center point
+		pro->MoveTo(area, Pos);
+		pro->SetTarget(Pos);
+		//TODO:actually some of the splash projectiles are a good example of faketarget
+		//projectiles (that don't follow the target, but still hit)
+		area->AddProjectile(std::move(pro), Pos, targetID, false);
+		fail = false;
+
+		//we already got one target affected in the AOE, this flag says
+		//that was enough (the GemRB extension can repeat this a random time (x d y)
+		if (Extension->AFlags & PAF_AFFECT_ONE) {
+			if (extensionTargetCount <= 0) {
+				break;
+			}
+			//if target counting is per HD and this target is an actor, use the xp level field
+			//otherwise count it as one
+			if (Extension->APFlags & APF_COUNT_HD) {
+				extensionTargetCount -= actor->GetXPLevel(true);
+			} else {
+				extensionTargetCount--;
+			}
+		}
+	}
+
+	//In case of utter failure, apply a spell of the same name on the caster
+	//this feature is used by SCHARGE, PRTL_OP and PRTL_CL in the HoW pack
+	if (fail) {
+		ApplyDefault();
+	}
+}
+
+void Projectile::Update()
+{
+	if (state == ProjectileState::EXPIRED) {
+		return;
+	}
+
+	if (state == ProjectileState::NEW) {
+		Setup();
+		state = ProjectileState::TRAVELLING;
+		return;
+	}
+
+	int pause = core->IsFreezed();
+	if (pause) {
+		return;
+	}
+
+	const Game* game = core->GetGame();
+	if (game && game->IsTimestopActive() && !(travelData.flags & TravelData::PTF_TIMELESS)) {
+		return;
+	}
+
+	// recreate path if target has moved
+	if (Target) {
+		SetTarget(Target, false);
+	}
+
+	switch (state) {
+		case ProjectileState::TRAVELLING:
+		case ProjectileState::HIT:
+			state = DoStep();
+			break;
+		case ProjectileState::AWAITING_TRIGGER:
+			state = CheckTrigger(Extension->TriggerRadius);
+			break;
+		case ProjectileState::EXPLODING:
+		case ProjectileState::EXPLODING_AGAIN:
+			state = CheckTrigger(Extension->TriggerRadius);
+
+			// may have been revoked
+			if (state == ProjectileState::EXPLODING || state == ProjectileState::EXPLODING_AGAIN) {
+				state = GetNextExplosionState();
+			}
+			break;
+		case ProjectileState::BURNING_DOWN:
+			UpdateChildren();
+			if (children.empty()) {
+				state = ProjectileState::EXPIRED;
+			}
+			break;
+		default:
+			break;
+	}
+}
+
+bool Projectile::IsStillIntact() const
+{
+	return state != ProjectileState::EXPIRED;
+}
+
+
+void Projectile::Draw(const Region& viewport, BlitFlags flags)
+{
+	// reuse this when implementing aoe preview ('Game Options' 'Show AOE')
+	if (ExtFlags & PEF_WALL && InDebugMode(DebugMode::PROJECTILES)) {
+		Point origin = Extension->wall.BBox.origin - viewport.origin;
+		VideoDriver->DrawPolygon(&Extension->wall, origin, ColorRed, false);
+	}
+	switch (state) {
+		case ProjectileState::AWAITING_TRIGGER:
+		case ProjectileState::EXPLODING:
+		case ProjectileState::EXPLODING_AGAIN:
+			//This extension flag is to enable the travel projectile at
+			//trigger/explosion time
+			if (Extension->AFlags & PAF_VISIBLE) {
+				DrawTravel(viewport, flags);
+			}
+
+			if (state == ProjectileState::EXPLODING || state == ProjectileState::EXPLODING_AGAIN) {
+				DrawExplosion(viewport, flags);
+			}
+			return;
+		case ProjectileState::TRAVELLING:
+		case ProjectileState::HIT:
+			//There is no Extension for simple traveling projectiles!
+			DrawTravel(viewport, flags);
+			return;
+		case ProjectileState::BURNING_DOWN:
+			DrawChildren(viewport, flags);
+			return;
+		default:
+			return;
+	}
+}
+
+void Projectile::UpdateChildren()
+{
+	for (auto it = children.begin(); it != children.end();) {
+		it->Update();
+		if (it->IsStillIntact()) {
+			++it;
+		} else {
+			it = children.erase(it);
+		}
+	}
+}
+
+void Projectile::DrawChildren(const Region& vp, BlitFlags flags)
+{
+	for (auto& child : children) {
+		// regardless of the state, always use this draw method
+		child.DrawTravel(vp, flags);
+	}
+}
+
+void Projectile::SpawnFragment(Point& dest) const
+{
+	auto pro = server->GetProjectileByIndex(Extension->FragProjIdx);
+	if (pro) {
+		pro->SetCaster(Caster, Level);
+		if (pro->ExtFlags & PEF_RANDOM) {
+			dest.x += RAND(-Extension->tileCoord.x / 2, Extension->tileCoord.x / 2);
+			dest.y += RAND(-Extension->tileCoord.y / 2, Extension->tileCoord.y / 2);
+		}
+		area->AddProjectile(std::move(pro), dest, dest);
+	}
+}
+
+void Projectile::SpawnFragments(const Holder<ProjectileExtension>& extension) const
+{
+	int radius = extension->ExplosionRadius;
+
+	for (int i = -radius; i < radius; i += extension->tileCoord.x) {
+		for (int j = -radius; j < radius; j += extension->tileCoord.y) {
+			if (i * i + j * j < radius * radius) {
+				Point p(Pos.x + i, Pos.y + j);
+				SpawnFragment(p);
+			}
+		}
+	}
+}
+
+
+constexpr Point ZeroPoint;
+
+void Projectile::SpawnChildren()
+{
+	// returns if the explosion animation is fake coloured
+
+	int apFlags = Extension->APFlags;
+	bool isCone = (Extension->AFlags & PAF_CONE) != 0;
+	// zero cone width means single line area of effect
+	size_t childCount = 1;
+	if (!isCone || Extension->ConeWidth) {
+		childCount = (Extension->ExplosionRadius + 15) / 16;
+		// more sprites if the whole area needs to be filled
+		if (apFlags & APF_FILL) childCount *= 2;
+		if (apFlags & APF_SPREAD) childCount *= 2;
+		if (apFlags & APF_BOTH) childCount /= 2; //intentionally decreases
+		if (apFlags & APF_MORE) childCount *= 2;
+	}
+
+	// expire children, so they don't accumulate
+	// good for web, holy blight, horrid wilting and more
+	bool firstExplosion = true;
+	if (apFlags & APF_FILL) {
+		children.clear();
+		if (childLocations.size() == childCount) {
+			firstExplosion = false;
+		} else {
+			childLocations.clear();
+		}
+	}
+
+	for (size_t i = 0; i < childCount; ++i) {
+		SpawnChild(i, firstExplosion, ZeroPoint);
+	}
+
+	// switch fill to scatter after the first time
+	// eg. web and storm of vengeance shouldn't explode outward in subsequent applications
+	if (apFlags & APF_FILL) {
+		Extension->APFlags |= APF_SCATTER;
+	}
+}
+
+
+void Projectile::DrawExplosion(const Region& vp, BlitFlags flags)
+{
+	DrawChildren(vp, flags);
+
+	//draw fragment graphics animation at the explosion center
+	if (Extension->AFlags & PAF_FRAGMENT) {
+		//there is a character animation in the center of the explosion
+		//which will go towards the edges (flames, etc)
+		//Extension->ExplColor fake color for single shades (blue,green,red flames)
+		//Extension->FragAnimID the animation id for the character animation
+		//This color is not used in the original game
+		Point pos = Pos - vp.origin;
+		area->Sparkle(0, Extension->ExplColor, SPARKLE_EXPLOSION, pos, Extension->FragAnimID, ZPos);
+	}
+}
+
+
+
+
+
+// adjust position for arcing paths
+void Projectile::BendPosition(Point& pos) const
+{
+	float_t total_distance = Distance(Origin, Destination);
+	float_t travelled_distance = Distance(Origin, Pos);
+
+	// distance travelled along the line, from 0.0 to 1.0
+	float_t travelled = travelled_distance / total_distance;
+	if (travelled > 1.0) {
+		Log(LogLevel::Warning, "Projectile", "Travelled over full distance ({} = {} / {})! Origin: {}, Destination: {}, Pos: {}", travelled, travelled_distance, total_distance, Origin, Destination, Pos);
+		travelled = 1.0;
+	}
+
+	// input to sin(): 0 to pi gives us an arc
+	float_t arc_angle = travelled * M_PI;
+
+	// calculate the distance between the arc and the current pos
+	// (this could use travelled and a larger constant multiplier,
+	// to make the arc size fixed rather than relative to the total
+	// distance to travel)
+	float_t length_of_normal = travelled_distance * std::sin(arc_angle) * 0.3 * ((bend / 2) + 1);
+	if (bend % 2) length_of_normal = -length_of_normal;
+
+	// adjust the to-be-rendered point by that distance
+	float_t x_vector = (Destination.x - Origin.x) / total_distance;
+	float_t y_vector = (Destination.y - Origin.y) / total_distance;
+	pos.x += y_vector * length_of_normal;
+	pos.y -= x_vector * length_of_normal;
+}
+
+
+
+int Projectile::GetZPos() const
+{
+	return ZPos;
+}
+
+void Projectile::SetupZPos()
+{
+	const Actor* act = area->GetActorByGlobalID(Caster);
+	if (act) {
+		ZPos = int(ProHeights::Normal);
+		if (act->ValidTarget(GA_BIGBAD)) {
+			ZPos = int(ProHeights::Dragon);
+		}
+	}
+
+	if (ZPos != int(ProHeights::Dragon) && SFlags & PSF_FLYING) {
+		ZPos = int(ProHeights::Flying);
+	}
+}
+
+void Projectile::SetIdentifiers(const ResRef& resref, size_t idx)
+{
+	projectileName = resref;
+	type = static_cast<ieWord>(idx);
+}
+
+bool Projectile::PointInRadius(const Point& p) const
+{
+	switch (state) {
+		//better not trigger on projectiles unset/expired
+		case ProjectileState::NEW:
+		case ProjectileState::EXPIRED:
+			return false;
+		case ProjectileState::TRAVELLING:
+			return p == Pos;
+		default:
+			if (p == Pos) return true;
+			if (!Extension) return false;
+			if (Distance(p, Pos) < Extension->ExplosionRadius) return true;
+	}
+	return false;
+}
+
+//Set gradient color, if type is true then it is static tint, otherwise it is paletted color
+void Projectile::SetGradient(int gradient, bool tinted)
+{
+	//gradients are unsigned chars, so this works
+	memset(Gradients, gradient, 7);
+	if (tinted) {
+		ExtFlags |= PEF_TINT;
+	} else {
+		travelData.flags |= TravelData::PTF_COLOUR;
+	}
+}
+
+void Projectile::StaticTint(const Color& newtint)
+{
+	tint = newtint;
+	travelData.flags &= ~TravelData::PTF_TINT; // turn off area tint
+}
+
+bool Projectile::IsWaitingForTrigger() const
+{
+	return state == ProjectileState::AWAITING_TRIGGER;
+}
+
+void Projectile::Cleanup()
+{
+	//neutralise the payload
+	effects = EffectQueue();
+	//diffuse the projectile
+	state = ProjectileState::EXPIRED;
+}
+
+
+// all but a few dragons get 0,0 offset
+static Point GetCastingOffset(const Actor* actor)
+{
+	Point offset;
+	if (!actor) return offset;
+	if (!actor->ValidTarget(GA_BIGBAD)) return offset;
+
+	orient_t direction = actor->GetOrientation();
+	orient_t origDirection = direction;
+	if (direction > N) {
+		direction = FlipOrientation(direction);
+	}
+
+	switch (direction) {
+		case S:
+			offset.x = 0xc;
+			offset.y = 0xa3;
+			break;
+		case SSW:
+			offset.x = -0x60;
+			offset.y = 0x97;
+			break;
+		case SW:
+			offset.x = -0xb4;
+			offset.y = 0x73;
+			break;
+		case WSW:
+			offset.x = -0xe1;
+			offset.y = 0x3b;
+			break;
+		case W:
+			offset.x = -0xe9;
+			offset.y = 0;
+			break;
+		case WNW:
+			offset.x = -0xd4;
+			offset.y = -0x3a;
+			break;
+		case NW:
+			offset.x = -0x9f;
+			offset.y = -0x65;
+			break;
+		case NNW:
+			offset.x = -0x5d;
+			offset.y = -0x80;
+			break;
+		case N:
+			offset.x = -0xd;
+			offset.y = -0x90;
+			break;
+		default:
+			error("Projectile", "Mishandled orientation mirroring: {}!", direction);
+	}
+
+	if (origDirection > N) {
+		offset.x = -offset.x;
+	}
+
+	return offset;
+}
+
+// move these two to CharAnimations if they ever become useful elsewhere
+// and compute on animation creation (or even cache per circle size)
+static int GetEllipseOffset(const Size& ellipse)
+{
+	int a = ellipse.w * ellipse.w;
+	int b = ellipse.h * ellipse.h;
+	int c = std::max(1, a + b);
+	return 2 * static_cast<int>(std::sqrt(a * b / c));
+}
+
+
+
+}

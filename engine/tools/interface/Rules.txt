@@ -1,0 +1,23 @@
+# ability score tables and the rule queries on them
+struct AbilityTables {
+static std::unique_ptr<AbilityTables> abilityTables;
+static const ieWord IDT_FAILURE
+static const ieWord IDT_CRITRANGE
+static const ieWord IDT_CRITMULTI
+static const ieWord IDT_SKILLPENALTY
+[[noreturn]]
+bool Interface::ReadGameTimeTable()
+bool Interface::ReadDamageTypeTable()
+Interface::tokens_t& Interface::GetTokenDictionary()
+int Interface::GetArmorPenalty(
+int Interface::CheckItemType(
+void Interface::SetFeedbackLevel(
+bool Interface::HasFeedback(
+int Interface::GetStrengthBonus(
+int Interface::GetIntelligenceBonus(
+int Interface::GetDexterityBonus(
+int Interface::GetConstitutionBonus(
+int Interface::GetCharismaBonus(
+int Interface::GetLoreBonus(
+int Interface::GetWisdomBonus(
+ieDword Interface::TranslateStat(

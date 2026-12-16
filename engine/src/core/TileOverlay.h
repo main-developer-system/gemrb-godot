@@ -1,24 +1,42 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
 // SPDX-License-Identifier: GPL-2.0-or-later
-// GemRB core/TileOverlay: the part of a tile overlay the game state touches. GemRB's
-// overlay also owns the tile sprites and draws them; ours are drawn by the Godot area
-// (IEArea), which reads tileIndex from here. Doors flip it (Door::ToggleTiles), as do
-// the ChangeTileState script actions.
-#pragma once
 
-#include <cstdint>
+#ifndef TILEOVERLAY_H
+#define TILEOVERLAY_H
+
+
+#include "Holder.h"
+#include "Region.h"
+#include "Sprite2D.h"
+#include "Tile.h"
+
 #include <vector>
 
 namespace ie {
 
-struct Tile {
-	// which of the tile's two looks shows (0 or 1: a door's open and closed art)
-	uint8_t tileIndex = 0;
-};
-
 class TileOverlay {
 public:
-	explicit TileOverlay(size_t count) : tiles(count) {}
+	Size size;
 	std::vector<Tile> tiles;
+
+public:
+	using TileOverlayPtr = Holder<TileOverlay>;
+
+	explicit TileOverlay(Size size) noexcept;
+	TileOverlay(const TileOverlay&) noexcept = delete;
+	TileOverlay& operator=(const TileOverlay&) noexcept = delete;
+
+	TileOverlay(TileOverlay&&) noexcept = default;
+	TileOverlay& operator=(TileOverlay&&) noexcept = default;
+
+	void AddTile(Tile&& tile);
+	void Draw(const Region& viewport, std::vector<TileOverlayPtr>& overlays, BlitFlags flags) const;
+
+private:
+	void DrawOverlay(const Tile& tile, TileOverlayPtr overlay, int mask, const Point& p, const Color& tintCol, BlitFlags flags) const;
 };
 
-} // namespace ie
+}
+
+#endif

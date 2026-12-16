@@ -36,12 +36,3 @@ void Container::RefreshGroundIcons()
 	}
 }
 
-// ---- deferred: use of undeclared identifier 'displaymsg'
-void Container::TryBashLock(Actor* actor)
-{
-	if (!Highlightable::TryBashLock(actor, LockDifficulty, HCStrings::ContBashFail)) return;
-
-	displaymsg->DisplayMsgAtLocation(HCStrings::ContBashDone, FT_ANY, actor, actor);
-	SetContainerLocked(false);
-}
-

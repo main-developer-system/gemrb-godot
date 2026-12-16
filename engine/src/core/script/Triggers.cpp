@@ -9,12 +9,15 @@
 #include "ScriptUnported.h"
 
 #include "../Actor.h"
+#include "../Container.h"
 #include "../Door.h"
+#include "../InfoPoint.h"
 #include "../Game.h"
 #include "../GameData.h"
 #include "../Geometry.h"
 #include "../Interface.h"
 #include "../Map.h"
+#include "../SClassID.h"
 #include "../Tables.h"
 #include "../TileMap.h"
 #include "../ie_stats.h"
@@ -34,8 +37,56 @@ int GameScript::BreakingPoint(Scriptable* Sender, const Trigger* /*parameters*/)
 	return value < -300;
 }
 
+int GameScript::Reaction(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		parameters->dump();
+		return 0;
+	}
 
+	int value = GetReaction(actor, Sender);
+	bool matched = value == parameters->int0Parameter;
+	if (matched) {
+		Sender->SetLastTrigger(trigger_reaction, scr->GetGlobalID());
+	}
+	return matched;
+}
 
+int GameScript::ReactionGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		parameters->dump();
+		return 0;
+	}
+
+	int value = GetReaction(actor, Sender);
+	bool matched = value > parameters->int0Parameter;
+	if (matched) {
+		Sender->SetLastTrigger(trigger_reaction, scr->GetGlobalID());
+	}
+	return matched;
+}
+
+int GameScript::ReactionLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		parameters->dump();
+		return 0;
+	}
+
+	int value = GetReaction(actor, Sender);
+	bool matched = value < parameters->int0Parameter;
+	if (matched) {
+		Sender->SetLastTrigger(trigger_reaction, scr->GetGlobalID());
+	}
+	return matched;
+}
 
 int GameScript::Happiness(Scriptable* Sender, const Trigger* parameters)
 {
@@ -205,6 +256,14 @@ int GameScript::IsTeamBitOn(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::NearbyDialog(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = Sender->GetCurrentArea()->GetScriptableByDialog(parameters->resref0Parameter);
+	if (!target) {
+		return 0;
+	}
+	return CanSee(Sender, target, true, GA_NO_DEAD | GA_NO_HIDDEN | GA_NO_UNSCHEDULED);
+}
 
 
 int GameScript::InParty(Scriptable* Sender, const Trigger* parameters, bool allowdead)
@@ -642,8 +701,35 @@ int GameScript::LocalsLT(Scriptable* Sender, const Trigger* parameters)
 	return (value1 < value2);
 }
 
+int GameScript::RealGlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
 
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1) {
+		ieDword value2 = core->GetGame()->RealTime;
+		if (value1 == value2) return 1;
+	}
+	return 0;
+}
 
+int GameScript::RealGlobalTimerExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 && value1 < core->GetGame()->RealTime) return 1;
+	return 0;
+}
+
+int GameScript::RealGlobalTimerNotExpired(Scriptable* Sender, const Trigger* parameters)
+{
+	bool valid = true;
+
+	ieDword value1 = CheckVariable(Sender, parameters->string0Parameter, parameters->string1Parameter, &valid);
+	if (valid && value1 && value1 > core->GetGame()->RealTime) return 1;
+	return 0;
+}
 
 int GameScript::GlobalTimerExact(Scriptable* Sender, const Trigger* parameters)
 {
@@ -695,38 +781,353 @@ int GameScript::OnCreation(Scriptable* Sender, const Trigger* /*parameters*/)
 	return Sender->MatchTrigger(trigger_oncreation);
 }
 
+int GameScript::SummoningLimit(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) return 0;
+
+	int sl = map->CountSummons(GA_NO_DEAD, SEX_SUMMON);
+	if (sl == parameters->int0Parameter) return 1;
+	return 0;
+}
+
+int GameScript::SummoningLimitGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) return 0;
+
+	int sl = map->CountSummons(GA_NO_DEAD, SEX_SUMMON);
+	if (sl > parameters->int0Parameter) return 1;
+	return 0;
+}
+
+int GameScript::SummoningLimitLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) return 0;
+
+	int sl = map->CountSummons(GA_NO_DEAD, SEX_SUMMON);
+	if (sl < parameters->int0Parameter) return 1;
+	return 0;
+}
+
+
+int GameScript::NumItemsParty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int cnt = 0;
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		cnt += actor->inventory.CountItems(parameters->resref0Parameter, true, true);
+	}
+	return cnt == parameters->int0Parameter;
+}
+
+int GameScript::NumItemsPartyGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int cnt = 0;
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		cnt += actor->inventory.CountItems(parameters->resref0Parameter, true, true);
+	}
+	return cnt > parameters->int0Parameter;
+}
+
+int GameScript::NumItemsPartyLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int cnt = 0;
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, true);
+		cnt += actor->inventory.CountItems(parameters->resref0Parameter, true, true);
+	}
+	return cnt < parameters->int0Parameter;
+}
+
+int GameScript::TotalItemCnt(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true); //shall we count heaps or not?
+	return cnt == parameters->int0Parameter;
+}
+
+int GameScript::TotalItemCntExclude(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true) - actor->inventory.CountItems(parameters->resref0Parameter, true); //shall we count heaps or not?
+	return cnt == parameters->int0Parameter;
+}
+
+int GameScript::NumItems(Scriptable* Sender, const Trigger* parameters)
+{
+	int num = NumItemsCore(Sender, parameters);
+	return num == parameters->int0Parameter;
+}
+
+int GameScript::NumItemsGT(Scriptable* Sender, const Trigger* parameters)
+{
+	int num = NumItemsCore(Sender, parameters);
+	return num > parameters->int0Parameter;
+}
+
+int GameScript::NumItemsLT(Scriptable* Sender, const Trigger* parameters)
+{
+	int num = NumItemsCore(Sender, parameters);
+	return num < parameters->int0Parameter;
+}
+
+int GameScript::TotalItemCntGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true); //shall we count heaps or not?
+	return cnt > parameters->int0Parameter;
+}
+
+int GameScript::TotalItemCntExcludeGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true) - actor->inventory.CountItems(parameters->resref0Parameter, true); //shall we count heaps or not?
+	return cnt > parameters->int0Parameter;
+}
+
+int GameScript::TotalItemCntLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true); //shall we count heaps or not?
+	return cnt < parameters->int0Parameter;
+}
+
+int GameScript::TotalItemCntExcludeLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int cnt = actor->inventory.CountItems("", true) - actor->inventory.CountItems(parameters->resref0Parameter, true); //shall we count heaps or not?
+	return cnt < parameters->int0Parameter;
+}
 
 
 
 
 
+/** if the string is zero, then it will return true if there is any item in the slot (BG2)*/
+/** if the string is non-zero, it will return true, if the given item was in the slot (IWD2)*/
+int GameScript::HasItemSlot(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	//this might require a conversion of the slots
+	if (actor->inventory.HasItemInSlot(parameters->resref0Parameter, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
+
+
+int GameScript::HasItemEquipped(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	int slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE);
+	int skip = 0;
+	while (slot != -1) {
+		// instead of looking for IE_INV_ITEM_EQUIPPED, which we set only on weapons,
+		// just inspect in which part of the inventory the slot is
+		// bg2/ddguard7.baf needs it (strohm mask) and the bg1re (Branwen) girdle of gender banter
+		// confirmed by RE: only checked the item is not in the magic slot or general inventory
+		if (!actor->inventory.InBackpack(slot) && slot != Inventory::GetMagicSlot()) {
+			return 1;
+		}
+		slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE, ++skip);
+	}
+	return 0;
+}
+
+// this is only used for Lilarcor in the originals, where it matter that the weapon is actually being used
+// same as HasItemEquipped, but only the currently equipped weapon slot is checked alongside the rest
+int GameScript::HasItemEquippedReal(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	int slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE);
+	int skip = 0;
+	int firstWeaponSlot = Inventory::GetWeaponSlot();
+	while (slot != -1) {
+		if (slot >= firstWeaponSlot && slot <= firstWeaponSlot + 3) {
+			const CREItem* item = actor->inventory.GetSlotItem(slot);
+			if (item->Flags & IE_INV_ITEM_EQUIPPED) {
+				return 1;
+			}
+		} else if (!actor->inventory.InBackpack(slot) && slot != Inventory::GetMagicSlot()) {
+			return 1;
+		}
+		slot = actor->inventory.FindItem(parameters->resref0Parameter, IE_INV_ITEM_UNDROPPABLE, ++skip);
+	}
+	return 0;
+}
+
+int GameScript::Acquired(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->inventory.HasItem(parameters->resref0Parameter, IE_INV_ITEM_ACQUIRED)) {
+		return 1;
+	}
+	return 0;
+}
 
 
 
+int GameScript::InventoryFull(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	if (actor->inventory.FindCandidateSlot(SLOT_INVENTORY, 0) == -1) {
+		return 1;
+	}
+	return 0;
+}
 
+int GameScript::HasInnateAbility(Scriptable* Sender, const Trigger* parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		return actor->spellbook.HaveSpell(parameters->resref0Parameter, 0);
+	}
+	return actor->spellbook.HaveSpell(parameters->int0Parameter, 0);
+}
 
+int GameScript::HaveSpell(Scriptable* Sender, const Trigger* parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
 
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		return actor->spellbook.HaveSpell(parameters->resref0Parameter, 0);
+	}
 
+	if (parameters->int0Parameter == 0 && Sender->objects.LastMarkedSpell == 0) {
+		return false;
+	}
 
+	int spellNum = parameters->int0Parameter;
+	if (!spellNum) spellNum = Sender->objects.LastMarkedSpell;
+	return actor->spellbook.HaveSpell(spellNum, 0);
+}
 
+int GameScript::HaveAnySpells(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
 
+	for (int type = 0; type < actor->spellbook.GetTypes(); type++) {
+		if (actor->spellbook.GetMemorizedSpellsCount(type, true)) {
+			return 1;
+		}
+	}
+	return 0;
+}
 
+int GameScript::HaveSpellParty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
 
+	int i = game->GetPartySize(true);
 
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		while (i--) {
+			Actor* actor = game->GetPC(i, true);
+			if (actor->spellbook.HaveSpell(parameters->resref0Parameter, 0)) {
+				return 1;
+			}
+		}
+	} else {
+		while (i--) {
+			Actor* actor = game->GetPC(i, true);
+			if (actor->spellbook.HaveSpell(parameters->int0Parameter, 0)) {
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
 
+// gemrb extension
+int GameScript::KnowSpell(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
 
-
-
-
-
-
-
-
-
-
-
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		return actor->spellbook.KnowSpell(parameters->resref0Parameter);
+	}
+	return actor->spellbook.KnowSpell(parameters->int0Parameter);
+}
 
 int GameScript::True(Scriptable* /* Sender*/, const Trigger* /*parameters*/)
 {
@@ -778,8 +1179,56 @@ int GameScript::NumTimesTalkedToLT(Scriptable* Sender, const Trigger* parameters
 	return actor->TalkCount < (ieDword) parameters->int0Parameter ? 1 : 0;
 }
 
+int GameScript::NumTimesInteracted(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
 
+	ieDword npcid = parameters->int0Parameter;
+	if (npcid >= MAX_INTERACT) return 0;
+	if (!actor->PCStats) return 0;
+	return actor->PCStats->Interact[npcid] == (ieDword) parameters->int1Parameter ? 1 : 0;
+}
 
+int GameScript::NumTimesInteractedGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	ieDword npcid = parameters->int0Parameter;
+	if (npcid >= MAX_INTERACT) return 0;
+	if (!actor->PCStats) return 0;
+	return actor->PCStats->Interact[npcid] > (ieDword) parameters->int1Parameter ? 1 : 0;
+}
+
+int GameScript::NumTimesInteractedLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	ieDword npcid = parameters->int0Parameter;
+	if (npcid >= MAX_INTERACT) return 0;
+	if (!actor->PCStats) return 0;
+	return actor->PCStats->Interact[npcid] < (ieDword) parameters->int1Parameter ? 1 : 0;
+}
 
 // gemrb extension
 //interacting npc counts were restricted to 24
@@ -860,6 +1309,19 @@ int GameScript::False(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
 	return 0;
 }
 
+/* i guess this is a range of circle edges (instead of centers) */
+int GameScript::PersonalSpaceDistance(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		return 0;
+	}
+
+	if (WithinPersonalRange(scr, Sender, parameters->int0Parameter)) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::Range(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1469,6 +1931,21 @@ int GameScript::XPLT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::CheckSkill(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(target);
+	if (!actor) {
+		return 0;
+	}
+
+	int sk = actor->GetSkill(parameters->int1Parameter, true);
+	if (sk < 0) return 0;
+	if (sk == parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::CheckStat(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1495,6 +1972,21 @@ int GameScript::CheckStat(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::CheckSkillGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int sk = actor->GetSkill(parameters->int1Parameter, true);
+	if (sk < 0) return 0;
+	if (sk > parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::CheckStatGT(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1522,6 +2014,21 @@ int GameScript::CheckStatGT(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::CheckSkillLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int sk = actor->GetSkill(parameters->int1Parameter, true);
+	if (sk < 0) return 0;
+	if (sk < parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::CheckStatLT(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1586,6 +2093,41 @@ int GameScript::SetSpellTarget(Scriptable* Sender, const Trigger* parameters)
 	return 1;
 }
 
+int GameScript::IsSpellTargetValid(Scriptable* Sender, const Trigger* parameters)
+{
+	Actor* scr = Scriptable::As<Actor>(Sender);
+	if (!scr) {
+		return 0;
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	const Actor* actor = Scriptable::As<Actor>(tar);
+
+	int flags = parameters->int1Parameter;
+	if (!(flags & MSO_IGNORE_NULL) && !actor) {
+		return 0;
+	}
+	if (!(flags & MSO_IGNORE_INVALID) && actor && actor->InvalidSpellTarget()) {
+		return 0;
+	}
+	int splnum = parameters->int0Parameter;
+	if (!(flags & MSO_IGNORE_HAVE) && !scr->spellbook.HaveSpell(splnum, 0)) {
+		return 0;
+	}
+	int range;
+	if ((flags & MSO_IGNORE_RANGE) || !actor) {
+		range = 0;
+	} else {
+		range = Distance(scr, actor);
+	}
+	if (!(flags & MSO_IGNORE_INVALID) && actor && actor->InvalidSpellTarget(splnum, scr, range)) {
+		return 0;
+	}
+	return 1;
+}
 
 //This trigger seems to always return true for actors...
 //Always manages to set spell to 0, otherwise it sets if there was nothing set earlier
@@ -1793,6 +2335,24 @@ int GameScript::MoraleLT(Scriptable* Sender, const Trigger* parameters)
 	return matched;
 }
 
+int GameScript::CheckSpellState(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (parameters->int0Parameter > 255) {
+		return 0;
+	}
+	unsigned int position = parameters->int0Parameter >> 5;
+	unsigned int bit = 1 << (parameters->int0Parameter & 31);
+	if (actor->spellStates[position] & bit) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::StateCheck(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1924,7 +2484,32 @@ int GameScript::Level(Scriptable* Sender, const Trigger* parameters)
 	return actor->GetXPLevel(true) == (unsigned) parameters->int0Parameter;
 }
 
+// works intuitively only with single-classed characters — the way the originals use it
+// ees support classcat.ids
+int GameScript::ClassLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	return actor->GetLevelInClass(parameters->int0Parameter) == (unsigned) parameters->int1Parameter;
+}
+
+// iwd2 and pst have different order of parameters:
+// ClassLevelGT(Protagonist,MAGE,10)
+// LevelInClass(Myself,10,CLERIC)
+int GameScript::LevelInClass(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int1Parameter) == (unsigned) parameters->int0Parameter;
+}
 
 int GameScript::LevelGT(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1937,7 +2522,27 @@ int GameScript::LevelGT(Scriptable* Sender, const Trigger* parameters)
 	return actor->GetXPLevel(true) > (unsigned) parameters->int0Parameter;
 }
 
+int GameScript::ClassLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	return actor->GetLevelInClass(parameters->int0Parameter) > (unsigned) parameters->int1Parameter;
+}
+
+int GameScript::LevelInClassGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int1Parameter) > (unsigned) parameters->int0Parameter;
+}
 
 int GameScript::LevelLT(Scriptable* Sender, const Trigger* parameters)
 {
@@ -1950,7 +2555,27 @@ int GameScript::LevelLT(Scriptable* Sender, const Trigger* parameters)
 	return actor->GetXPLevel(true) < (unsigned) parameters->int0Parameter;
 }
 
+int GameScript::ClassLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	return actor->GetLevelInClass(parameters->int0Parameter) < (unsigned) parameters->int1Parameter;
+}
+
+int GameScript::LevelInClassLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetLevelInClass(parameters->int1Parameter) < (unsigned) parameters->int0Parameter;
+}
 
 int GameScript::UnselectableVariable(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2097,9 +2722,48 @@ int GameScript::InMyArea(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::AreaType(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	return (map->AreaType & parameters->int0Parameter) > 0;
+}
 
+int GameScript::IsExtendedNight(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	if (map->AreaType & AT_EXTENDED_NIGHT) {
+		return 1;
+	}
+	return 0;
+}
 
+// gemrb extension
+int GameScript::AreaFlag(Scriptable* Sender, const Trigger* parameters)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	return (map->AreaFlags & parameters->int0Parameter) > 0;
+}
 
+int GameScript::AreaRestDisabled(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		return 1;
+	}
+	if (map->AreaFlags & 2) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::TargetUnreachable(Scriptable* Sender, const Trigger* /*parameters*/)
 {
@@ -2181,14 +2845,58 @@ int GameScript::PartyGoldLT(Scriptable* /*Sender*/, const Trigger* parameters)
 	return core->GetGame()->PartyGold < (ieDword) parameters->int0Parameter;
 }
 
+int GameScript::OwnsFloaterMessage(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
+	return tar->overHead.IsDisplaying();
+}
 
 int GameScript::InCutSceneMode(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
 {
 	return core->InCutSceneMode();
 }
 
+// ees added bg2-style proficiency matching on top of what pst supported
+// and limited it to lower bits matching probably to account for dualclassing
+// we store all of them in the same range of stats
+int GameScript::Proficiency(Scriptable* Sender, const Trigger* parameters)
+{
+	ieByte idx = ieByte(parameters->int0Parameter);
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	return (actor->GetProficiency(idx) & 7) == parameters->int1Parameter;
+}
 
+int GameScript::ProficiencyGT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieByte idx = ieByte(parameters->int0Parameter);
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return (actor->GetProficiency(idx) & 7) > parameters->int1Parameter;
+}
+
+int GameScript::ProficiencyLT(Scriptable* Sender, const Trigger* parameters)
+{
+	ieByte idx = ieByte(parameters->int0Parameter);
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	return (actor->GetProficiency(idx) & 7) < parameters->int1Parameter;
+}
 
 //this is a PST specific stat, shows how many free proficiency slots we got
 //we use an unused stat for it
@@ -2288,6 +2996,17 @@ int GameScript::CalledByName(Scriptable* Sender, const Trigger* parameters)
 	return 1;
 }
 
+//This is checking on the character's name as it was typed in
+int GameScript::CharName(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	return actor->GetShortName() == StringFromTLK(parameters->string0Parameter);
+}
 
 int GameScript::AnimationID(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2314,8 +3033,31 @@ int GameScript::AnimState(Scriptable* Sender, const Trigger* parameters)
 	return actor->GetStance() == parameters->int0Parameter;
 }
 
+//this trigger uses hours
+int GameScript::Time(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int hour = parameters->int0Parameter;
+	if (hour < 0 || hour > 23) return 0;
 
+	if (!hour) hour = 24;
+	return Schedule(1 << (hour - 1), core->GetGame()->GameTime);
+}
 
+//this trigger uses hours
+int GameScript::TimeGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	if (parameters->int0Parameter < 0 || parameters->int0Parameter > 22) return 0;
+
+	return Schedule((0xFFFFFFu << parameters->int0Parameter) & 0x7FFFFFu, core->GetGame()->GameTime);
+}
+
+//this trigger uses hours
+int GameScript::TimeLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	if (parameters->int0Parameter < 1 || parameters->int0Parameter > 23) return 0;
+
+	return Schedule((0xFFFFFFu >> (25 - parameters->int0Parameter)) | 1 << 23, core->GetGame()->GameTime);
+}
 
 int GameScript::HotKey(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2557,11 +3299,64 @@ int GameScript::FallenRanger(Scriptable* Sender, const Trigger* /*parameters*/)
 	return (act->GetStat(IE_MC_FLAGS) & MC_FALLEN_RANGER) != 0;
 }
 
+int GameScript::NightmareModeOn(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	ieDword diff = 0;
+	const Game* game = core->GetGame();
 
+	if (game->version == GAMVersion::IWD) {
+		diff = core->GetDictionary().Get("Nightmare Mode", 0);
+	} else if (game->version == GAMVersion::IWD2) {
+		diff = game->HOFMode;
+	}
 
+	if (diff) {
+		return 1;
+	}
+	return 0;
+}
 
+int GameScript::StoryModeOn(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	ieDword mode = core->GetDictionary().Get("Story Mode", 0);
+	if (mode) {
+		return 1;
+	}
+	return 0;
+}
 
+// the original was more complicated, but we simplify by doing more work in AREImporter
+int GameScript::CheckAreaDiffLevel(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Map* map = core->GetGame()->GetCurrentArea();
+	if (!map) return 0;
+	return map->AreaDifficulty == 1 << (parameters->int0Parameter - 1);
+}
 
+int GameScript::Difficulty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	ieDword diff = core->GetDictionary().Get("Difficulty Level", 0);
+	DiffMode mode = static_cast<DiffMode>(parameters->int1Parameter);
+	//hack for compatibility
+	if (!mode) {
+		mode = DiffMode::EQUALS;
+	}
+	return DiffCore(diff + 1, (ieDword) parameters->int0Parameter, mode);
+}
+
+int GameScript::DifficultyGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	ieDword diff = core->GetDictionary().Get("Difficulty Level", 0);
+
+	return diff + 1 > (ieDword) parameters->int0Parameter;
+}
+
+int GameScript::DifficultyLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	ieDword diff = core->GetDictionary().Get("Difficulty Level", 0);
+
+	return diff + 1 < (ieDword) parameters->int0Parameter;
+}
 
 // supposedly returns true only if the area is about to be unloaded because
 // no player characters were present in the last script round
@@ -2583,9 +3378,87 @@ int GameScript::Vacant(Scriptable* Sender, const Trigger* /*parameters*/)
 	return 1;
 }
 
+//this trigger always checks the right hand weapon?
+int GameScript::InWeaponRange(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		return 0;
+	}
 
+	unsigned int range = 0;
+	const ITMExtHeader* header = actor->GetWeapon(false);
+	if (header) {
+		range = actor->GetWeaponRange(false);
+	}
+	// checking also the left hand, in case they're dualwielding
+	header = actor->GetWeapon(true);
+	if (header) {
+		range = std::max(actor->GetWeaponRange(true), range);
+	}
+	if (WithinPersonalRange(actor, tar, range)) {
+		return 1;
+	}
+	return 0;
+}
 
+//it is impossible to equip a bow without projectile (it will be fist)
+//So outofammo equals fist is equipped
+int GameScript::OutOfAmmo(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = Sender;
+	if (parameters->objectParameter) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
 
+	//if a bow is equipped, but out of ammo, the core system will swap to fist anyway
+	if (actor->inventory.GetEquippedSlot() == Inventory::GetFistSlot()) {
+		return 1;
+	}
+
+	return 0;
+}
+
+// gemrb extension
+//returns true if a weapon is equipped and target is in range
+//if a bow is equipped without projectile, it is useless (but it will be a fist)!
+int GameScript::HaveUsableWeaponEquipped(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	//if a bow is equipped, but out of ammo, the core system will swap to fist anyway
+	if (actor->inventory.GetEquippedSlot() == Inventory::GetFistSlot()) {
+		return 0;
+	}
+
+	return 1;
+}
+
+//if the equipped slot is not a fist, this is true
+int GameScript::HasWeaponEquipped(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->inventory.GetEquippedSlot() == Inventory::GetFistSlot()) {
+		return 0;
+	}
+	return 1;
+}
 
 
 
@@ -2657,6 +3530,45 @@ int GameScript::IsPathCriticalObject(Scriptable* Sender, const Trigger* paramete
 	return 0;
 }
 
+// 0 - ability, 1 - number, 2 - mode
+int GameScript::ChargeCount(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int Slot = actor->inventory.FindItem(parameters->resref0Parameter, 0);
+	if (Slot < 0) {
+		return 0;
+	}
+	const CREItem* item = actor->inventory.GetSlotItem(Slot);
+	if (!item) { //bah
+		return 0;
+	}
+	if (parameters->int0Parameter > 2) {
+		return 0;
+	}
+	int charge = item->Usages[parameters->int0Parameter];
+	switch (static_cast<DiffMode>(parameters->int2Parameter)) {
+		case DiffMode::EQUALS:
+			if (charge == parameters->int1Parameter)
+				return 1;
+			break;
+		case DiffMode::LESS_THAN:
+			if (charge < parameters->int1Parameter)
+				return 1;
+			break;
+		case DiffMode::GREATER_THAN:
+			if (charge > parameters->int1Parameter)
+				return 1;
+			break;
+		default:
+			return 0;
+	}
+	return 0;
+}
 
 // no idea if it checks only alive partymembers or if it is average or not
 int GameScript::CheckPartyLevel(Scriptable* /*Sender*/, const Trigger* parameters)
@@ -2713,9 +3625,71 @@ int GameScript::CheckDoorFlags(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+// works only on animations?
+// Be careful when converting to GetScriptableFromObject, it won't return animations (those are not scriptable)
+int GameScript::Frame(Scriptable* Sender, const Trigger* parameters)
+{
+	//to avoid a crash
+	if (!parameters->objectParameter) {
+		return 0;
+	}
+	const AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->objectParameter->objectNameVar);
+	if (!anim) {
+		return 0;
+	}
+	int frame = anim->frame;
+	if ((frame >= parameters->int0Parameter) &&
+	    (frame <= parameters->int1Parameter)) {
+		return 1;
+	}
+	return 0;
+}
 
+//Modalstate in IWD2 allows specifying an object
+int GameScript::ModalState(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr;
 
+	if (parameters->objectParameter) {
+		scr = GetScriptableFromObject(Sender, parameters);
+	} else {
+		scr = Sender;
+	}
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
 
+	if (actor->Modal.State == (Modal) parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
+
+/* a special redundant trigger for iwd2 - could do something extra */
+int GameScript::IsCreatureHiddenInShadows(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->Modal.State == Modal::Stealth) {
+		return 1;
+	}
+	return 0;
+}
+
+// gemrb extension
+int GameScript::IsWeather(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Game* game = core->GetGame();
+	ieDword weather = game->WeatherBits & parameters->int0Parameter;
+	if (weather == (ieDword) parameters->int1Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::Delay(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2727,6 +3701,21 @@ int GameScript::Delay(Scriptable* Sender, const Trigger* parameters)
 	return (Sender->ScriptTicks % delay) <= Sender->IdleTicks;
 }
 
+int GameScript::TimeOfDay(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int hour = core->Time.GetHour(core->GetGame()->GameTime);
+	enum {
+		TIMEOFDAY_DAY, /* 7-21 */
+		TIMEOFDAY_DUSK, /* 21-22 */
+		TIMEOFDAY_NIGHT, /* 22-6 */
+		TIMEOFDAY_MORNING, /* 6-7 */
+	};
+
+	if ((parameters->int0Parameter == TIMEOFDAY_DAY && hour >= 7 && hour < 21) || (parameters->int0Parameter == TIMEOFDAY_DUSK && hour == 21) || (parameters->int0Parameter == TIMEOFDAY_NIGHT && (hour >= 22 || hour < 6)) || (parameters->int0Parameter == TIMEOFDAY_MORNING && hour == 6)) {
+		return 1;
+	}
+	return 0;
+}
 
 static int Bones(ieDword value)
 {
@@ -2769,7 +3758,47 @@ int GameScript::PartyRested(Scriptable* Sender, const Trigger* /*parameters*/)
 	return Sender->MatchTrigger(trigger_partyrested);
 }
 
+int GameScript::IsWeaponRanged(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	if (actor->inventory.GetEquipped() < 0) {
+		return 1;
+	}
+	return 0;
+}
+
+//HoW applies sequence on area animations
+int GameScript::Sequence(Scriptable* Sender, const Trigger* parameters)
+{
+	//to avoid a crash, check if object is NULL
+	if (parameters->objectParameter) {
+		const AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->objectParameter->objectNameVar);
+		if (anim) {
+			//this is the cycle count for the area animation
+			//very much like stance for avatar anims
+			if (anim->sequence == parameters->int0Parameter) {
+				return 1;
+			}
+			return 0;
+		}
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->GetStance() == parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::TimerExpired(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2787,6 +3816,13 @@ int GameScript::TimerActive(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+// gemrb extension
+int GameScript::ActuallyInCombat(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	const Game* game = core->GetGame();
+	if (game->AnyPCInCombat()) return 1;
+	return 0;
+}
 
 int GameScript::InMyGroup(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2807,8 +3843,55 @@ int GameScript::InMyGroup(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::AnyPCSeesEnemy(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	const Game* game = core->GetGame();
+	unsigned int i = (unsigned int) game->GetLoadedMapCount();
+	while (i--) {
+		const Map* map = game->GetMap(i);
+		if (map->AnyPCSeesEnemy()) {
+			return 1;
+		}
+	}
+	return 0;
+}
 
+int GameScript::Unusable(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return 0;
+	}
 
+	const Item* item = core->gamedata->GetItem(parameters->resref0Parameter);
+	if (!item) {
+		return 0;
+	}
+	int ret;
+	if (actor->Unusable(item) == HCStrings::count) {
+		ret = 0;
+	} else {
+		ret = 1;
+	}
+	core->gamedata->FreeItem(item, parameters->resref0Parameter, true);
+	return ret;
+}
+
+//returns true if the immunity flag is set
+//(attacker has to make a successful spell save to hit the target)
+int GameScript::IsInGuardianMantle(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->GetStat(IE_IMMUNITY) & IMM_GUARDIAN) {
+		return 1;
+	}
+	return 0;
+}
 
 int GameScript::HasBounceEffects(Scriptable* Sender, const Trigger* parameters)
 {
@@ -2873,6 +3956,45 @@ int GameScript::TurnedBy(Scriptable* Sender, const Trigger* parameters)
 	return Sender->MatchTriggerWithObject(trigger_turnedby, parameters->objectParameter.get());
 }
 
+// gemrb extension
+//This is used for pst portals
+//usage: UsedExit(Protagonist, "sigil")
+//where sigil.2da contains all the exits that should trigger the teleport
+int GameScript::UsedExit(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(scr);
+	if (!actor) {
+		return 0;
+	}
+
+	if (actor->GetInternalFlag() & IF_USEEXIT) {
+		return 0;
+	}
+
+	if (actor->LastArea.IsEmpty()) {
+		return 0;
+	}
+
+	auto tm = core->gamedata->LoadTable(parameters->resref0Parameter);
+	if (!tm) {
+		return 0;
+	}
+
+	TableMgr::index_t count = tm->GetRowCount();
+	for (TableMgr::index_t i = 0; i < count; ++i) {
+		const ResRef area = tm->QueryField(i, 0);
+		if (actor->LastArea != area) {
+			continue;
+		}
+		const ieVariable exit = tm->QueryField(i, 1);
+		if (actor->UsedExit != exit) {
+			continue;
+		}
+		return 1;
+	}
+	return 0;
+}
 
 
 // always evaluates to true on Windows/OS X/Linux (there's no DLC); on other platforms it depends
@@ -2978,13 +4100,86 @@ int GameScript::NumMirrorImagesLT(Scriptable* Sender, const Trigger* parameters)
 	return (signed) actor->GetStat(IE_MIRRORIMAGES) < parameters->int0Parameter;
 }
 
+/* Returns true if the target creature specified by Object is bouncing spells of power Level.
+ * This returns true for both Bounce Spell Level (199) and Decrementing Bounce Spells (200) effects.
+ * (fx_bounce_spelllevel and fx_bounce_spelllevel_dec respectively)
+ */
+static EffectRef fx_level_bounce_ref = { "Bounce:SpellLevel", -1 };
+static EffectRef fx_level_bounce_dec_ref = { "Bounce:SpellLevelDec", -1 };
+int GameScript::BouncingSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	return actor->fxqueue.HasEffectWithPower(fx_level_bounce_ref, parameters->int0Parameter) ||
+		actor->fxqueue.HasEffectWithPower(fx_level_bounce_dec_ref, parameters->int0Parameter);
+}
 
+/* Compares the number of spell bounces remaining on the target creature specified by Object
+ * at the power Level to Amount. If Object has the Bounce Spell Level (199) opcode, then the
+ * number of spell bounces is unsigned 0xFFFFFFFF.
+ * NOTE: does not check for multiple bounce effects (if that's even possible)
+ */
+int GameScript::NumBouncingSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumBouncingSpellLevelCore(Sender, parameters);
+	return bounceCount == static_cast<unsigned>(parameters->int1Parameter);
+}
 
+int GameScript::NumBouncingSpellLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumBouncingSpellLevelCore(Sender, parameters);
+	return bounceCount > static_cast<unsigned>(parameters->int1Parameter);
+}
 
+int GameScript::NumBouncingSpellLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumBouncingSpellLevelCore(Sender, parameters);
+	return bounceCount < static_cast<unsigned>(parameters->int1Parameter);
+}
 
+/* Returns true if the target creature specified by Object is protected from spells of power Level.
+ * This returns true for both Protection from Spell Levels (102) and Decrementing Spell Immunity (201) effects.
+ */
+static EffectRef fx_level_immunity_ref = { "Protection:Spelllevel", -1 };
+static EffectRef fx_level_immunity_dec_ref = { "Protection:SpellLevelDec", -1 };
+// was added to EEs
+int GameScript::ImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	return actor->fxqueue.HasEffectWithPower(fx_level_immunity_ref, parameters->int0Parameter) ||
+		actor->fxqueue.HasEffectWithPower(fx_level_immunity_dec_ref, parameters->int0Parameter);
+}
 
+/* Compares the number of spell protections remaining on the target creature specified by Object
+ * at the power Level to Amount. If Object has the Protection from Spell Levels (102) opcode,
+ * then the number of spell protections is unsigned 0xFFFFFFFF.
+ */
+int GameScript::NumImmuneToSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumImmuneToSpellLevelCore(Sender, parameters);
+	return bounceCount == static_cast<unsigned>(parameters->int1Parameter);
+}
+
+int GameScript::NumImmuneToSpellLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumImmuneToSpellLevelCore(Sender, parameters);
+	return bounceCount > static_cast<unsigned>(parameters->int1Parameter);
+}
+
+int GameScript::NumImmuneToSpellLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	unsigned int bounceCount = NumImmuneToSpellLevelCore(Sender, parameters);
+	return bounceCount < static_cast<unsigned>(parameters->int1Parameter);
+}
 
 // Compares the number of ticks left of time stop to Number.
 int GameScript::TimeStopCounter(Scriptable* /*Sender*/, const Trigger* parameters)
@@ -3002,10 +4197,85 @@ int GameScript::TimeStopCounterLT(Scriptable* /*Sender*/, const Trigger* paramet
 	return core->GetGame()->RemainingTimestop() < parameters->int0Parameter;
 }
 
+// Returns true if the the target sprite specified by Object is the caster of time stop
+int GameScript::TimeStopObject(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar || tar->Type != ST_ACTOR) {
+		return 0;
+	}
 
+	return tar == core->GetGame()->GetTimestopOwner();
+}
 
+// Compares the number of spell traps remaining on the target creature specified
+// by Object at the power Level to Amount.
+static EffectRef fx_spelltrap = { "SpellTrap", -1 };
+int GameScript::NumTrappingSpellLevel(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
 
+	int bounceCount = 0;
+	const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_spelltrap, parameters->int0Parameter);
+	if (fx) {
+		bounceCount = fx->Parameter1;
+	}
 
+	return bounceCount == parameters->int1Parameter;
+}
+
+int GameScript::NumTrappingSpellLevelGT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int bounceCount = 0;
+	const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_spelltrap, parameters->int0Parameter);
+	if (fx) {
+		bounceCount = fx->Parameter1;
+	}
+
+	return bounceCount > parameters->int1Parameter;
+}
+
+int GameScript::NumTrappingSpellLevelLT(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int bounceCount = 0;
+	const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_spelltrap, parameters->int0Parameter);
+	if (fx) {
+		bounceCount = fx->Parameter1;
+	}
+
+	return bounceCount < parameters->int1Parameter;
+}
+
+// Returns true if the target creature specified by Object is dual-classed and
+// the original class matches Class.
+// was added to EEs
+int GameScript::OriginalClass(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	// we need to look up the bit mapping again
+	return actor->WasClass(parameters->int0Parameter);
+}
 
 // NOTE: HPLost, HPLostGT, HPLostLT are implemented above
 
@@ -3125,8 +4395,29 @@ int GameScript::WeaponCanDamage(Scriptable* Sender, const Trigger* parameters)
 }
 
 
+int GameScript::NumKilledByParty(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Actor* actor = core->GetGame()->GetPC(0, false);
+	if (!actor) return 0;
 
+	return int(actor->PCStats->KillsTotalCount) == parameters->int0Parameter;
+}
 
+int GameScript::NumKilledByPartyGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Actor* actor = core->GetGame()->GetPC(0, false);
+	if (!actor) return 0;
+
+	return int(actor->PCStats->KillsTotalCount) > parameters->int0Parameter;
+}
+
+int GameScript::NumKilledByPartyLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	const Actor* actor = core->GetGame()->GetPC(0, false);
+	if (!actor) return 0;
+
+	return int(actor->PCStats->KillsTotalCount) < parameters->int0Parameter;
+}
 
 int GameScript::CanTurn(Scriptable* Sender, const Trigger* parameters)
 {
@@ -3142,6 +4433,17 @@ int GameScript::CanTurn(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::CanEquipRanged(Scriptable* Sender, const Trigger* /*parameters*/)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) return 0;
+
+	// check all weapon slots to see if any ranged weapon can be switched to
+	// we need to check for presence of ammo as well
+	int damage = -1;
+	ieDword bestSlot;
+	return actor->inventory.CanEquipRanged(damage, bestSlot);
+}
 
 
 int GameScript::SecretDoorDetected(Scriptable* Sender, const Trigger* parameters)
@@ -3156,6 +4458,21 @@ int GameScript::SecretDoorDetected(Scriptable* Sender, const Trigger* parameters
 	return 0;
 }
 
+// is the specified button disabled? Values are from button.ids and match ACT_STEALTH ...
+// except ACT_QSLOT4 is their BATTLE_SONG and
+// ACT_DEFEND is SCREEN_INVENTORY, whatever that's supposed to mean
+int GameScript::ButtonDisabled(Scriptable* Sender, const Trigger* parameters)
+{
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) return 0;
+	if (parameters->int0Parameter == 10) {
+		return actor->GetStat(IE_DISABLEDBUTTON) & (1 << ACT_BARDSONG);
+	} else if (parameters->int0Parameter == 14) {
+		return 0;
+	} else {
+		return actor->GetStat(IE_DISABLEDBUTTON) & (1 << parameters->int0Parameter);
+	}
+}
 
 int GameScript::AreaCheckAllegiance(Scriptable* Sender, const Trigger* parameters)
 {

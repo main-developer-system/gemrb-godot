@@ -3,6 +3,25 @@
 // GemRB's EffectQueue.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "EffectQueue.h"
+#include "damages.h"
+#include "ie_feats.h"
+#include "ie_stats.h"
+#include "opcode_params.h"
+#include "overlays.h"
+#include "strrefs.h"
+#include "DisplayMessage.h"
+#include "Effect.h"
+#include "Game.h"
+#include "GameData.h"
+#include "Interface.h"
+#include "Map.h"
+#include "Region.h"
+#include "Spell.h" //needs for the source flags bitfield
+#include "TableMgr.h"
+#include "script/GSUtils.h" // for DiffCore
+#include "script/GameScript.h" // only for ID_Allegiance
+#include "Log.h"
+#include "Actor.h"
 
 #include "script/ScriptUnported.h"
 
@@ -13,34 +32,6 @@ void Globals::Init(bool clear)
 	ReportUnported("Globals::Init");
 }
 
-int EffectQueue::AddEffect(std::unique_ptr<Effect> fx, Scriptable* self, Actor* pretarget, const Point& dest) const
-{
-	ReportUnported("EffectQueue::AddEffect");
-	return {};
-}
-
-int EffectQueue::AddAllEffects(Actor* target, const Point& destination)
-{
-	ReportUnported("EffectQueue::AddAllEffects");
-	return {};
-}
-
-int EffectQueue::ApplyEffect(Actor* target, Effect* fx, ieDword first_apply, ieDword resistance) const
-{
-	ReportUnported("EffectQueue::ApplyEffect");
-	return {};
-}
-
-void EffectQueue::RemoveBonusMemorizations(const Effect& fx)
-{
-	ReportUnported("EffectQueue::RemoveBonusMemorizations");
-}
-
-void EffectQueue::RemoveAllEffects(const ResRef& removed)
-{
-	ReportUnported("EffectQueue::RemoveAllEffects");
-}
-
 void EffectQueue::RemoveLevelEffects(ieDword level, ieDword Flags, ieDword match, const Scriptable* target)
 {
 	ReportUnported("EffectQueue::RemoveLevelEffects");
@@ -49,29 +40,6 @@ void EffectQueue::RemoveLevelEffects(ieDword level, ieDword Flags, ieDword match
 void EffectQueue::AddWeaponEffects(EffectQueue* fxqueue, EffectRef& fx_ref, ieDword param2) const
 {
 	ReportUnported("EffectQueue::AddWeaponEffects");
-}
-
-void EffectQueue::HackColorEffects(const Actor* Owner, Effect* fx)
-{
-	ReportUnported("EffectQueue::HackColorEffects");
-}
-
-int EffectQueue::CheckImmunity(Actor* target) const
-{
-	ReportUnported("EffectQueue::CheckImmunity");
-	return {};
-}
-
-bool EffectQueue::HasHostileEffects() const
-{
-	ReportUnported("EffectQueue::HasHostileEffects");
-	return {};
-}
-
-bool EffectQueue::CheckIWDTargeting(const Scriptable* Owner, Actor* target, ieDword value, ieDword type, Effect* fx)
-{
-	ReportUnported("EffectQueue::CheckIWDTargeting");
-	return {};
 }
 
 void Globals::ResolveEffectRefImp(EffectRef& effectReference) const

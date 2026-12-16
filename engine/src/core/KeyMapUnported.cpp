@@ -3,6 +3,11 @@
 // GemRB's KeyMap.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "KeyMap.h"
+#include "Interface.h"
+#include "ScriptEngine.h"
+#include "TableMgr.h"
+#include "Log.h"
+#include "FileStream.h"
 
 #include "script/ScriptUnported.h"
 
@@ -11,18 +16,6 @@ namespace ie {
 bool KeyMap::InitializeKeyMap(const path_t& inifile, const ResRef& tablefile)
 {
 	ReportUnported("KeyMap::InitializeKeyMap");
-	return {};
-}
-
-bool KeyMap::ResolveKey(unsigned short key, int group) const
-{
-	ReportUnported("KeyMap::ResolveKey");
-	return {};
-}
-
-bool KeyMap::ResolveName(const StringView& name, int group) const
-{
-	ReportUnported("KeyMap::ResolveName");
 	return {};
 }
 

@@ -16,22 +16,6 @@
 namespace ie {
 
 
-// GemRB includes/ie_types.h
-enum class DiffMode {
-	NO_OPERATION = -1,
-	LESS_OR_EQUALS,
-	EQUALS,
-	LESS_THAN,
-	GREATER_THAN,
-	GREATER_OR_EQUALS,
-	NOT_EQUALS,
-	BINARY_LESS_OR_EQUALS, // (left has only bits in right)
-	BINARY_MORE_OR_EQUALS, // (left has equal or more bits than right)
-	BINARY_INTERSECT, // (left and right has at least one common bit)
-	BINARY_NOT_INTERSECT, // (no common bits)
-	BINARY_MORE, // left has more bits than right
-	BINARY_LESS // left has less bits than right
-};
 
 class SrcVector;
 struct MouseEvent;
@@ -62,7 +46,7 @@ enum class MNT {
 	FinalDistance = 2,
 };
 
-// deferred: int GetReaction(const Actor* target, const Scriptable* Sender);
+int GetReaction(const Actor* target, const Scriptable* Sender);
 ieWordSigned GetHappiness(const Scriptable* Sender, int reputation);
 int GetHPPercent(const Scriptable* Sender);
 // deferred: unsigned int StoreCountItems(const ResRef& storeName, const ResRef& itemName);
@@ -70,23 +54,23 @@ int GetHPPercent(const Scriptable* Sender);
 // deferred: bool RemoveStoreItem(const ResRef& storeName, const ResRef& itemName, ieDword count = 0);
 // deferred: bool HasItemCore(const Inventory* inventory, const ResRef& itemname, ieDword flags, ieDword itemFlags = 0, int negate = 0);
 // deferred: void ClickCore(Scriptable* Sender, const MouseEvent& me, int speed);
-// deferred: void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool onlyone);
+void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool onlyone);
 // deferred: void CreateVisualEffectCore(Actor* target, const ResRef& effect, int iterations);
 // deferred: void CreateVisualEffectCore(const Scriptable* Sender, const Point& position, const ResRef& effect, int iterations);
 void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool trap);
 // deferred: void BeginDialog(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 // deferred: void ChangeAnimationCore(Actor* src, const ResRef& replacement, bool effect);
-// deferred: void PolymorphCopyCore(const Actor* src, Actor* tar);
+void PolymorphCopyCore(const Actor* src, Actor* tar);
 // deferred: void CreateCreatureCore(Scriptable* Sender, Holder<Action> parameters, int flags);
 // deferred: MIC MoveItemCore(Scriptable* Sender, Scriptable* target, const ResRef& resref, int flags, int setflag, int count = 0);
-// deferred: void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword flags, bool untilsee);
+void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword flags, bool untilsee);
 // deferred: bool CreateItemCore(CREItem* item, const ResRef& resref, int a, int b, int c, ieWord expiry = 0);
 // deferred: void AttackCore(Scriptable* Sender, Scriptable* target, int flags);
 void HandleBitMod(ieDword& value1, ieDword value2, BitOp opcode);
-bool ResolveSpellName(ResRef& spellRes, const Holder<Action>& parameter);
+bool ResolveSpellName(ResRef& spellRes, const Holder<Action> parameter);
 void ResolveSpellName(ResRef& spellRes, ieDword number);
 ieDword ResolveSpellNumber(const ResRef& spellRef);
-// deferred: bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot);
+bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot);
 // deferred: void EscapeAreaCore(Scriptable* Sender, const Point& p, const ResRef& area, const Point& enter, EscapeArea flags, int wait);
 void GoNear(Scriptable* Sender, const Point& p);
 // deferred: void MoveNearerTo(Scriptable* Sender, const Scriptable* target, int distance, MNT flags = MNT::None);
@@ -98,7 +82,7 @@ void FreeSrc(const SrcVector* poi, const ResRef& key);
 SrcVector* LoadSrc(const ResRef& resname);
 void SetVariable(Scriptable* Sender, const StringParam& VarName, ieDword value, VarContext Context = {});
 void SetPointVariable(Scriptable* Sender, const StringParam& VarName, const Point& point, const VarContext& Context = {});
-// deferred: Point GetEntryPoint(const ResRef& areaname, const ResRef& entryname);
+Point GetEntryPoint(const ResRef& areaname, const ResRef& entryname);
 //these are used from other plugins
 int CanSee(const Scriptable* Sender, const Scriptable* target, bool range, int nodead, bool halveRange = false);
 int SeeCore(Scriptable* Sender, const Trigger* parameters, int extraFlags);
@@ -118,9 +102,9 @@ Holder<Trigger> GenerateTriggerCore(const char* src, const char* str, int trInde
 // deferred: void SpellPointCore(Scriptable* Sender, Holder<Action> parameters, int flags);
 Gem_Polygon* GetPolygon2DA(ieDword index);
 // deferred: void AddXPCore(const Holder<Action>& parameters, bool divide = false);
-// deferred: int NumItemsCore(Scriptable* Sender, const Trigger* parameters);
-// deferred: unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
-// deferred: unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
+int NumItemsCore(Scriptable* Sender, const Trigger* parameters);
+unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
+unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
 void RunAwayFromCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 // deferred: void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 int OverrideStatsIDS(int stat);

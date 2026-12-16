@@ -80,5 +80,12 @@ private:
 
 // Case-insensitive path resolution: GemRB ResolveCase / FileExists on case-sensitive FS.
 std::string ResolveCasePath(const std::string& base, const std::string& relative);
+// System/VFS.h PathJoin: base/relative, with the case GemRB's ResolveCase finds on disk
+inline std::string PathJoin(const std::string& base, const std::string& relative)
+{
+	std::string found = ResolveCasePath(base, relative);
+	if (!found.empty()) return found;
+	return base.empty() || base.back() == '/' ? base + relative : base + "/" + relative;
+}
 
 } // namespace ie

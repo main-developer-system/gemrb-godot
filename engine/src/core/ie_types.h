@@ -87,4 +87,20 @@ enum class ieStrRef : ieDword {
 	ROLL23 = 40975
 };
 
+enum class DiffMode {
+	NO_OPERATION = -1,
+	LESS_OR_EQUALS,
+	EQUALS,
+	LESS_THAN,
+	GREATER_THAN,
+	GREATER_OR_EQUALS,
+	NOT_EQUALS,
+	BINARY_LESS_OR_EQUALS, // (left has only bits in right)
+	BINARY_MORE_OR_EQUALS, // (left has equal or more bits than right)
+	BINARY_INTERSECT, // (left and right has at least one common bit)
+	BINARY_NOT_INTERSECT, // (no common bits)
+	BINARY_MORE, // left has more bits than right
+	BINARY_LESS // left has less bits than right
+};
+
 } // namespace ie

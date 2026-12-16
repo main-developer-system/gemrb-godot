@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+#include <cstring>
+#include "Variables.h"
+#include "DataStream.h"
+#include "ResourceSource.h"
+#include "SClassID.h"
+#include "TlkFile.h"
 
 #include "GameData.h"
 #include "Actor.h"
@@ -23,6 +29,11 @@ variables_t& Interface::GetDictionary()
 	return gamedata->vars;
 }
 
+const variables_t& Interface::GetDictionary() const
+{
+	return gamedata->vars;
+}
+
 void Interface::Init(GameData& gd)
 {
 	gamedata = &gd;
@@ -30,6 +41,8 @@ void Interface::Init(GameData& gd)
 		gameFlags[i] = gd.HasFeature(GameFlagNames[i]);
 	}
 	deathVarFormat = HasFeature(GFFlags::IWD2_DEATHVARFORMAT) ? "_DEAD{}" : "SPRITE_IS_DEAD{}";
+	// Interface::LoadGemRBINI
+	MaximumAbility = gd.GemRBIni().GetInt("resources", "MaximumAbility", 25);
 	features.startActive = gd.HasFeature("StartActive");
 	features.rules3ed = gd.HasFeature("3EdRules");
 	features.pstStateFlags = gd.HasFeature("PSTStateFlags");
@@ -51,17 +64,21 @@ void Interface::Init(GameData& gd)
 		Log(LogLevel::Error, "Core", "Cannot find defsound.2da.");
 	}
 	audioPlayback.defaultSounds = gd.defaultSounds;
+	InitItemTypes();
 	ReadRandomItems();
-
-	// Game::Game: loading master areas
-	game.mastarea.clear();
-	if (auto table = gamedata->LoadTable("mastarea")) {
-		auto i = table->GetRowCount();
-		game.mastarea.reserve(i);
-		while (i--) {
-			game.mastarea.push_back(ResRef(table->GetRowName(i)));
-		}
+	InitAbilityTables();
+	if (!ReadGameTimeTable()) {
+		throw CIE("Failed to read game time table...");
 	}
+	if (!ReadDamageTypeTable()) {
+		Log(LogLevel::Warning, "Core", "Reading damage type table...");
+	}
+
+	projServer = std::make_unique<ProjectileServer>();
+
+	// Interface::LoadGame (a new game): "game = new Game();"
+	delete game;
+	game = new Game();
 }
 
 } // namespace ie
@@ -95,11 +112,11 @@ Actor* Interface::GetFirstSelectedPC(bool forced)
 {
 	Actor* ret = nullptr;
 	int slot = 0;
-	int partySize = game.GetPartySize(false);
+	int partySize = game->GetPartySize(false);
 	if (!partySize) return nullptr;
 
 	for (int i = 0; i < partySize; i++) {
-		Actor* actor = game.GetPC(i, false);
+		Actor* actor = game->GetPC(i, false);
 		if (!actor->IsSelected()) continue;
 
 		if (actor->InParty < slot || !ret) {
@@ -109,15 +126,15 @@ Actor* Interface::GetFirstSelectedPC(bool forced)
 	}
 
 	if (forced && !ret) {
-		return game.FindPC(1u);
+		return game->FindPC(1u);
 	}
 	return ret;
 }
 
 Actor* Interface::GetFirstSelectedActor()
 {
-	if (!game.selected.empty()) {
-		return game.selected[0];
+	if (!game->selected.empty()) {
+		return game->selected[0];
 	}
 	return nullptr;
 }
@@ -125,6 +142,8 @@ Actor* Interface::GetFirstSelectedActor()
 void Interface::Shutdown()
 {
 	PathFinderScheduler::Stop();
+	delete game;
+	game = nullptr;
 }
 
 int Interface::LoadSymbol(const ResRef& name)
@@ -136,6 +155,90 @@ int Interface::LoadSymbol(const ResRef& name)
 	}
 	symbols.push_back(std::move(table));
 	return int(symbols.size()) - 1;
+}
+
+
+// GemRB Interface::GetString. GemRB keeps a second table (strings2, dialogf.tlk) for
+// the female protagonist's text; the BG2 demo has none, so ALTREF strings read the main one.
+std::string Interface::GetMBString(ieStrRef strref, STRING_FLAGS options) const
+{
+	STRING_FLAGS flags = STRING_FLAGS::NONE;
+	if (!(options & STRING_FLAGS::STRREFOFF)) {
+		flags = static_cast<STRING_FLAGS>(gamedata->vars.Get("Strref On", int32_t(0)));
+	}
+	if (HasFeature(GFFlags::ALL_STRINGS_TAGGED)) {
+		// tagged text, bg1 and iwd don't mark them specifically, all entries are tagged
+		options |= STRING_FLAGS::RESOLVE_TAGS;
+	}
+	if (!strings) return {};
+	return strings->GetString(uint32_t(strref), UnderType(flags | options));
+}
+
+String Interface::GetString(ieStrRef strref, STRING_FLAGS options) const
+{
+	return StringFromUtf8(GetMBString(strref, options));
+}
+
+
+bool Interface::IsAvailable(int filetype) const
+{
+	switch (filetype) {
+		case IE_ARE_CLASS_ID:
+		case IE_CRE_CLASS_ID:
+		case IE_WED_CLASS_ID:
+		case IE_ITM_CLASS_ID:
+		case IE_EFF_CLASS_ID:
+			return true;
+		default:
+			return false;
+	}
+}
+
+
+void Interface::LoadInitialValues(const ResRef& name, ieVarsMap& map) const
+{
+	// we only support PST's var.var for now
+	std::string nPath = ResolveCasePath(config.GamePath, "var.var");
+	auto fs = nPath.empty() ? nullptr : DataStream::OpenFile(nPath);
+	if (!fs) {
+		return;
+	}
+
+	char buffer[41];
+	ieDword value;
+	buffer[40] = 0;
+	ieVariable varname;
+
+	// first value is useless
+	if (!fs->Read(buffer, 40)) return;
+	if (fs->ReadDword(value) != 4) return;
+
+	while (fs->Tell() < fs->Size()) {
+		// read data
+		if (!fs->Read(buffer, 40)) return;
+		if (fs->ReadDword(value) != 4) return;
+		// is it the type we want? if not, skip
+		if (!name.BeginsWith(std::string_view(buffer, 6))) continue;
+		// copy variable (types got 2 extra spaces, and the name is padded too)
+		// (true = uppercase, needed for original engine save compat, see 315b8f2e)
+		std::string upper(MakeVariable(std::string_view(buffer + 8, strnlen(buffer + 8, 32))).view());
+		for (char& ch : upper) ch = char(std::toupper((unsigned char) ch));
+		varname = upper;
+		map[varname] = value;
+	}
+}
+
+
+String StringFromTLK(std::string_view tlkview)
+{
+	if (core && core->strings) {
+		return StringFromUtf8(core->strings->Decode(tlkview.data(), tlkview.size()));
+	}
+	// no table open: GemRB's default TLK encoding, ISO-8859-1, maps bytes to code points
+	String out;
+	out.reserve(tlkview.size());
+	for (char ch : tlkview) out.push_back(char16_t(static_cast<unsigned char>(ch)));
+	return out;
 }
 
 } // namespace ie

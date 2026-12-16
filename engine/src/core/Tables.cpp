@@ -110,28 +110,23 @@ const std::string& Table2DA::QueryField(index_t row, index_t column) const
 	return rows[row][column];
 }
 
-const std::string& Table2DA::QueryField(const std::string& row, const std::string& column) const
-{
-	return QueryField(GetRowIndex(row), GetColumnIndex(column));
-}
-
 int32_t Table2DA::QueryFieldSigned(index_t row, index_t column) const
 {
 	return ToSigned(QueryField(row, column).c_str());
 }
 
-Table2DA::index_t Table2DA::GetRowIndex(const std::string& key) const
+Table2DA::index_t Table2DA::GetRowIndex(const key_t& key) const
 {
 	for (index_t i = 0; i < rowNames.size(); ++i) {
-		if (EqualsNoCase(rowNames[i], key)) return i;
+		if (EqualsNoCase(rowNames[i], std::string(key))) return i;
 	}
 	return npos;
 }
 
-Table2DA::index_t Table2DA::GetColumnIndex(const std::string& key) const
+Table2DA::index_t Table2DA::GetColumnIndex(const key_t& key) const
 {
 	for (index_t i = 0; i < colNames.size(); ++i) {
-		if (EqualsNoCase(colNames[i], key)) return i;
+		if (EqualsNoCase(colNames[i], std::string(key))) return i;
 	}
 	return npos;
 }
@@ -152,10 +147,10 @@ Table2DA::index_t Table2DA::FindTableValue(index_t col, long val, index_t start)
 	return npos;
 }
 
-Table2DA::index_t Table2DA::FindTableValue(index_t col, const std::string& val, index_t start) const
+Table2DA::index_t Table2DA::FindTableValue(index_t col, const key_t& val, index_t start) const
 {
 	for (index_t row = start; row < GetRowCount(); ++row) {
-		if (EqualsNoCase(QueryField(row, col), val)) return row;
+		if (EqualsNoCase(QueryField(row, col), std::string(val))) return row;
 	}
 	return npos;
 }

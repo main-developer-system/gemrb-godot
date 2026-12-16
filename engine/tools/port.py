@@ -10,8 +10,11 @@ def convert(s: str) -> str:
     s = s.replace('GemRB::', 'ie::')
     s = re.sub(r'#include "exports.h"\n', '', s)
     s = re.sub(r'#include "fmt/format.h"\n', '#include <format>\n', s)
-    s = re.sub(r'\bGEM_EXPORT ', '', s)
+    s = re.sub(r'\bGEM_EXPORT(_T)? ', '', s)
     s = s.replace('fmt::format(', 'std::format(').replace('fmt::to_string(', 'std::to_string(')
+    for f in ('format_to_n', 'format_to', 'vformat', 'make_format_args', 'format_string', 'formatter'):
+        s = s.replace(f'fmt::{f}', f'std::{f}')
+    s = re.sub(r'\bFixedSizeString<', 'FixedString<', s)
     return s
 
 src, dst = sys.argv[1], sys.argv[2]

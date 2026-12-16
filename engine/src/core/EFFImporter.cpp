@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "Interface.h"
+#include "GameData.h"
 #include "EFFImporter.h"
 
 #include "Interface.h"

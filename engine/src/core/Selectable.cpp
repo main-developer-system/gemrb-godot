@@ -1,0 +1,88 @@
+// SPDX-FileCopyrightText: 2024 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include "Selectable.h"
+
+#include "Video.h"
+
+namespace ie {
+
+void Selectable::SetBBox(const Region& newBBox)
+{
+	BBox = newBBox;
+}
+
+// NOTE: still need to multiply by 4 or 3 to get full pixel radii
+int Selectable::CircleSize2Radius(int circleSize)
+{
+	// for size >= 2, radii are (size-1)*16, (size-1)*12
+	// for size == 1, radii are 12, 9
+	int adjustedSize = (circleSize - 1) * 4;
+	if (adjustedSize < 4) adjustedSize = 3;
+	return adjustedSize;
+}
+
+int Selectable::CircleSize2Radius() const
+{
+	return CircleSize2Radius(this->circleSize);
+}
+
+
+// Check if P is over our ground circle
+// we can be anywhere in our searchmap footprint, so check from the center
+bool Selectable::IsOver(const Point& P) const
+{
+	return IsOver(P, SMPos.ToNavmapCenter());
+}
+
+bool Selectable::IsOver(const Point& P, const Point& CenterPos) const
+{
+	return IsOverCircle(P, CenterPos, circleSize);
+}
+
+bool Selectable::IsOverCircle(const Point& P, const Point& CenterPos, int csize)
+{
+	if (csize < 2) {
+		Point d = P - CenterPos;
+		if (d.x <= -SEARCHMAP_TILE_WIDTH / 2 || d.x >= SEARCHMAP_TILE_WIDTH / 2) return false;
+		if (d.y <= -SEARCHMAP_TILE_HEIGHT / 2 || d.y >= SEARCHMAP_TILE_HEIGHT / 2) return false;
+		return true;
+	}
+	// TODO: make sure to match the actual blocking shape; use GetEllipseSize/GetEllipseOffset instead?
+	return P.IsWithinEllipse(csize - 1, CenterPos);
+}
+
+bool Selectable::IsSelected() const
+{
+	return Selected == 1;
+}
+
+void Selectable::SetOver(bool over)
+{
+	Over = over;
+}
+
+//don't call this function after rendering the cover and before the
+//blitting of the sprite or bad things will happen :)
+void Selectable::Select(int Value)
+{
+	if (Selected != 0x80 || Value != 1) {
+		Selected = (ieWord) Value;
+	}
+}
+
+void Selectable::SetCircle(int circlesize, float_t factor, const Color& color, Holder<Sprite2D> normal_circle, Holder<Sprite2D> selected_circle)
+{
+	circleSize = circlesize;
+	sizeFactor = factor;
+	selectedColor = color;
+	overColor.r = color.r >> 1;
+	overColor.g = color.g >> 1;
+	overColor.b = color.b >> 1;
+	overColor.a = color.a;
+	circleBitmap[0] = std::move(normal_circle);
+	circleBitmap[1] = std::move(selected_circle);
+}
+
+}

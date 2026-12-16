@@ -3,15 +3,15 @@
 // GemRB's View.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "View.h"
+#include "Debug.h"
+#include "Interface.h"
+#include "Sprite2D.h"
+#include "EventMgr.h"
+#include "Video.h"
 
 #include "script/ScriptUnported.h"
 
 namespace ie {
-
-void View::DrawBackground(const Region* rgn) const
-{
-	ReportUnported("View::DrawBackground");
-}
 
 void View::Draw()
 {
@@ -55,12 +55,6 @@ void View::SetTooltip(const String& string)
 void View::MouseWheelScroll(const Point& delta)
 {
 	ReportUnported("View::MouseWheelScroll");
-}
-
-bool View::OnControllerButtonDown(const ControllerEvent& ce)
-{
-	ReportUnported("View::OnControllerButtonDown");
-	return {};
 }
 
 const ViewScriptingRef* View::ReplaceScriptingRef(const ViewScriptingRef* old, ScriptingId id, const ScriptingGroup_t& group)

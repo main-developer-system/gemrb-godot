@@ -3,22 +3,17 @@
 // GemRB's DisplayMessage.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "DisplayMessage.h"
+#include "ie_stats.h" // can be removed once IE_* stats get converted to an enum class
+#include "Interface.h"
+#include "StringMgr.h"
+#include "TableMgr.h"
+#include "GameControl.h"
+#include "Log.h"
+#include "Actor.h"
 
 #include "script/ScriptUnported.h"
 
 namespace ie {
-
-String DisplayMessage::ResolveStringRef(ieStrRef stridx)
-{
-	ReportUnported("DisplayMessage::ResolveStringRef");
-	return {};
-}
-
-bool DisplayMessage::StrRefs::LoadTable(const std::string& name)
-{
-	ReportUnported("DisplayMessage::StrRefs::LoadTable");
-	return {};
-}
 
 void DisplayMessage::DisplayMarkupString(String Text) const
 {
@@ -36,25 +31,9 @@ Color DisplayMessage::GetSpeakerColor(String& name, const Scriptable* speaker) c
 	return {};
 }
 
-void DisplayMessage::DisplayConstantString(HCStrings stridx, GUIColors color, Scriptable* target) const
-{
-	ReportUnported("DisplayMessage::DisplayConstantString");
-}
-
-void DisplayMessage::DisplayString(ieStrRef stridx, const Color& color, STRING_FLAGS flags) const
-{
-	ReportUnported("DisplayMessage::DisplayString");
-}
-
 void DisplayMessage::DisplayString(String text, const Color& color, Scriptable* target) const
 {
 	ReportUnported("DisplayMessage::DisplayString");
-}
-
-std::map<GUIColors, std::string> DisplayMessage::GetAllColors() const
-{
-	ReportUnported("DisplayMessage::GetAllColors");
-	return {};
 }
 
 Color DisplayMessage::GetColor(GUIColors color) const
@@ -73,11 +52,6 @@ void DisplayMessage::DisplayConstantStringNameString(HCStrings stridx, GUIColors
 	ReportUnported("DisplayMessage::DisplayConstantStringNameString");
 }
 
-void DisplayMessage::DisplayConstantStringName(HCStrings stridx, const Color& color, const Scriptable* speaker) const
-{
-	ReportUnported("DisplayMessage::DisplayConstantStringName");
-}
-
 void DisplayMessage::DisplayConstantStringNameValue(HCStrings stridx, GUIColors color, const Scriptable* speaker, int value) const
 {
 	ReportUnported("DisplayMessage::DisplayConstantStringNameValue");
@@ -88,24 +62,9 @@ void DisplayMessage::DisplayConstantStringAction(HCStrings stridx, GUIColors col
 	ReportUnported("DisplayMessage::DisplayConstantStringAction");
 }
 
-void DisplayMessage::DisplayStringName(ieStrRef str, const Color& color, const Scriptable* speaker, STRING_FLAGS flags) const
-{
-	ReportUnported("DisplayMessage::DisplayStringName");
-}
-
 void DisplayMessage::DisplayStringName(String text, const Color& color, const Scriptable* speaker) const
 {
 	ReportUnported("DisplayMessage::DisplayStringName");
-}
-
-void DisplayMessage::DisplayMsgAtLocation(HCStrings strIdx, int type, Scriptable* owner, const Scriptable* trigger, GUIColors color) const
-{
-	ReportUnported("DisplayMessage::DisplayMsgAtLocation");
-}
-
-void DisplayMessage::DisplayMsgCentered(HCStrings strIdx, int type, GUIColors color) const
-{
-	ReportUnported("DisplayMessage::DisplayMsgCentered");
 }
 
 } // namespace ie

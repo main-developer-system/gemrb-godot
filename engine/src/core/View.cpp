@@ -6,8 +6,10 @@
 
 #include "Debug.h"
 #include "Interface.h"
+#include "Sprite2D.h"
 
 #include "EventMgr.h"
+#include "Video.h"
 
 #include <typeinfo>
 #include <utility>
@@ -197,6 +199,38 @@ bool View::HasBackground() const
 	return backgroundColor.a > 0 || background;
 }
 
+void View::DrawBackground(const Region* rgn) const
+{
+	if (backgroundColor.a > 0) {
+		if (rgn) {
+			Region r = ConvertRegionToWindow(*rgn);
+			VideoDriver->DrawRect(r, backgroundColor, true);
+		} else if (window) {
+			assert(superView);
+			Region r = superView->ConvertRegionToWindow(frame);
+			VideoDriver->DrawRect(r, backgroundColor, true);
+		} else {
+			// FIXME: this is a Window and we need this hack because Window::WillDraw() changed the coordinate system
+			VideoDriver->DrawRect(Region(Point(), Dimensions()), backgroundColor, true);
+		}
+	}
+
+	// NOTE: technically it's possible for the BG to be smaller than the view
+	// if this were to happen then the areas outside the BG wouldnt get redrawn
+	// you should make sure the background color is set to something suitable in those cases
+
+	if (background) {
+		if (rgn) {
+			Region intersect = rgn->Intersect(background->Frame);
+			Point screenPt = ConvertPointToWindow(intersect.origin);
+			Region toClip(screenPt, intersect.size);
+			VideoDriver->BlitSprite(background, intersect, toClip, BlitFlags::BLENDED);
+		} else {
+			Point dp = ConvertPointToWindow(Point(background->Frame.x, background->Frame.y));
+			VideoDriver->BlitSprite(background, dp);
+		}
+	}
+}
 
 
 Point View::ConvertPointToSuper(const Point& p) const
@@ -644,6 +678,34 @@ bool View::OnControllerAxis(const ControllerEvent& ce)
 	return OnMouseOver(me);
 }
 
+bool View::OnControllerButtonDown(const ControllerEvent& ce)
+{
+	if (ce.button == CONTROLLER_BUTTON_A || ce.button == CONTROLLER_BUTTON_B || ce.button == CONTROLLER_BUTTON_LEFTSTICK) {
+		MouseEvent me = MouseEventFromController(ce, true);
+		// TODO: we might want to add modifiers for "trigger" buttons
+		return OnMouseDown(me, 0);
+	}
+
+	if (ce.button == CONTROLLER_BUTTON_START) {
+		core->TogglePause();
+		return true;
+	}
+
+	if (ce.button == CONTROLLER_BUTTON_GUIDE) {
+		VideoDriver->StartTextInput();
+		return true;
+	}
+
+	// Right thumbstick press toggles ALT modifier (highlights interactable objects)
+	if (ce.button == CONTROLLER_BUTTON_RIGHTSTICK) {
+		EventMgr::SetModState(GEM_MOD_ALT, true);
+		return true;
+	}
+
+	// TODO: we might want to add modifiers for "trigger" buttons
+	KeyboardEvent ke = KeyEventFromController(ce);
+	return OnKeyPress(ke, 0);
+}
 
 bool View::OnControllerButtonUp(const ControllerEvent& ce)
 {

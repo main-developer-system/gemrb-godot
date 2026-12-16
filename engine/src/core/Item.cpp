@@ -8,7 +8,10 @@
 #include "Item.h"
 
 #include "Interface.h"
+#include "Projectile.h"
+#include "ProjectileServer.h"
 
+#include "Log.h"
 #include "Actor.h"
 
 namespace ie {
@@ -37,6 +40,70 @@ ieStrRef Item::GetItemDesc(bool identified) const
 	return ItemDescIdentified;
 }
 
+//-1 will return equipping feature block
+//otherwise returns the n'th feature block
+EffectQueue Item::GetEffectBlock(Scriptable* self, const Point& pos, int usage, ieDwordSigned invslot, ieDword pro) const
+{
+	auto it = equipping_features.begin();
+	auto end = equipping_features.end();
+
+	if (usage >= int(extHeaders.size())) {
+		return {};
+	}
+	if (usage >= 0) {
+		it = extHeaders[usage].features.begin();
+		end = extHeaders[usage].features.end();
+	}
+
+	//collecting all self affecting effects in a single queue, so the random value is rolled only once
+	EffectQueue fxqueue;
+	EffectQueue selfqueue;
+	Actor* target = Scriptable::As<Actor>(self);
+	static int casterLevel = core->gamedata->GetMiscRule("ITEM_CASTERLEVEL");
+
+	for (; it != end; ++it) {
+		Effect& fx = *it->get();
+		fx.InventorySlot = invslot;
+		fx.CasterLevel = casterLevel;
+		fx.CasterID = self->GetGlobalID();
+		if (usage >= 0) {
+			//this is not coming from the item header, but from the recharge flags
+			fx.SourceFlags = extHeaders[usage].RechargeFlags;
+		} else {
+			fx.SourceFlags = 0;
+		}
+
+		if (fx.Target != FX_TARGET_PRESET && EffectQueue::OverrideTarget(&fx)) {
+			fx.Target = FX_TARGET_PRESET;
+		}
+
+		if (fx.Target == FX_TARGET_SELF) {
+			fx.Projectile = 0;
+			fx.Pos = pos;
+			if (target) {
+				selfqueue.AddEffect(std::make_unique<Effect>(fx));
+			}
+		} else {
+			fx.Projectile = pro;
+			fxqueue.AddEffect(std::make_unique<Effect>(fx));
+		}
+	}
+	if (target && selfqueue.GetEffectsCount()) {
+		core->ApplyEffectQueue(&selfqueue, target, self);
+	}
+
+	//adding a pulse effect for weapons (PST)
+	//if it is an equipping effect block
+	if (usage == -1 && WieldColor != 0xffff && Flags & IE_ITEM_PULSATING) {
+		auto tmp = BuildGlowEffect(WieldColor);
+		if (tmp) {
+			tmp->InventorySlot = invslot;
+			tmp->Projectile = pro;
+			fxqueue.AddEffect(std::move(tmp));
+		}
+	}
+	return fxqueue;
+}
 
 /** returns the average damage this weapon would cause */
 // there might not be any target, so we can't consider also AltDiceThrown ...
@@ -138,6 +205,28 @@ int Item::UseCharge(std::array<ieWord, CHARGE_COUNTERS>& charges, int header, bo
 	return type;
 }
 
+//returns a projectile loaded with the effect queue
+std::unique_ptr<Projectile> Item::GetProjectile(Scriptable* self, int header, const Point& target, ieDwordSigned invslot, int miss) const
+{
+	const ITMExtHeader* eh = GetExtHeader(header);
+	if (!eh) {
+		return nullptr;
+	}
+	ieDword idx = eh->ProjectileAnimation;
+	auto pro = core->GetProjectileServer()->GetProjectileByIndex(idx);
+	int usage;
+	if (header >= 0) {
+		usage = header;
+	} else {
+		usage = GetWeaponHeaderNumber(header == -2);
+	}
+	if (!miss) {
+		pro->SetEffects(GetEffectBlock(self, target, usage, invslot, idx));
+	}
+	pro->Range = eh->Range;
+	pro->form = eh->AttackType;
+	return pro;
+}
 
 
 unsigned int Item::GetCastingDistance(int idx) const
@@ -151,6 +240,41 @@ unsigned int Item::GetCastingDistance(int idx) const
 	return (unsigned int) seh->Range;
 }
 
+// returns a vector with details about any extended headers containing fx_damage
+std::vector<DMGOpcodeInfo> Item::GetDamageOpcodesDetails(const ITMExtHeader* header) const
+{
+	static EffectRef fx_damage_ref = { "Damage", -1 };
+	ieDword damageOpcode = EffectQueue::ResolveEffect(fx_damage_ref);
+	std::multimap<ieDword, DamageInfoStruct>::iterator it;
+	std::vector<DMGOpcodeInfo> damage_opcodes;
+	if (!header) return damage_opcodes;
+	for (const auto& fx : header->features) {
+		if (fx->Opcode == damageOpcode) {
+			// damagetype is the same as in dmgtype.ids but GemRB uses those values
+			// shifted by two bytes
+			// 0-3 -> 0 (crushing)
+			// 2^16+[0-3] -> 1 (acid)
+			// 2^17+[0-3] -> 2 (cold)
+			// 2^18+[0-3] -> 4 (electricity)
+			// and so on. Should be fine up until DAMAGE_MAGICFIRE, where we may start making wrong lookups
+			ieDword damagetype = fx->Parameter2 >> 16;
+			it = core->DamageInfoMap.find(damagetype);
+			if (it == core->DamageInfoMap.end()) {
+				Log(LogLevel::Error, "Combat", "Unhandled damagetype: {}", damagetype);
+				continue;
+			}
+			DMGOpcodeInfo damage;
+			// it's lower case instead of title case, but let's see how long it takes for anyone to notice - 26.12.2012
+			damage.TypeName = core->GetString(it->second.strref, STRING_FLAGS::NONE);
+			damage.DiceThrown = fx->DiceThrown;
+			damage.DiceSides = fx->DiceSides;
+			damage.DiceBonus = fx->Parameter1;
+			damage.Chance = fx->ProbabilityRangeMax - fx->ProbabilityRangeMin;
+			damage_opcodes.push_back(std::move(damage));
+		}
+	}
+	return damage_opcodes;
+}
 
 
 }

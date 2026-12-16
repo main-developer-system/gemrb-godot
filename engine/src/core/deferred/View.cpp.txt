@@ -1,38 +1,4 @@
-// ---- deferred: use of undeclared identifier 'VideoDriver'
-void View::DrawBackground(const Region* rgn) const
-{
-	if (backgroundColor.a > 0) {
-		if (rgn) {
-			Region r = ConvertRegionToWindow(*rgn);
-			VideoDriver->DrawRect(r, backgroundColor, true);
-		} else if (window) {
-			assert(superView);
-			Region r = superView->ConvertRegionToWindow(frame);
-			VideoDriver->DrawRect(r, backgroundColor, true);
-		} else {
-			// FIXME: this is a Window and we need this hack because Window::WillDraw() changed the coordinate system
-			VideoDriver->DrawRect(Region(Point(), Dimensions()), backgroundColor, true);
-		}
-	}
-
-	// NOTE: technically it's possible for the BG to be smaller than the view
-	// if this were to happen then the areas outside the BG wouldnt get redrawn
-	// you should make sure the background color is set to something suitable in those cases
-
-	if (background) {
-		if (rgn) {
-			Region intersect = rgn->Intersect(background->Frame);
-			Point screenPt = ConvertPointToWindow(intersect.origin);
-			Region toClip(screenPt, intersect.size);
-			VideoDriver->BlitSprite(background, intersect, toClip, BlitFlags::BLENDED);
-		} else {
-			Point dp = ConvertPointToWindow(Point(background->Frame.x, background->Frame.y));
-			VideoDriver->BlitSprite(background, dp);
-		}
-	}
-}
-
-// ---- deferred: use of undeclared identifier 'ZoneScoped'
+// ---- deferred: no member named 'GetTextFont' in 'ie::Interface'
 void View::Draw()
 {
 	TRACY(ZoneScoped);
@@ -118,7 +84,7 @@ void View::AddedToView(View* view)
 	}
 }
 
-// ---- deferred: member access into incomplete type 'element_type' (aka 'ie::Sprite2D')
+// ---- deferred: no member named 'HasTransparency' in 'ie::Sprite2D'
 bool View::IsOpaque() const
 {
 	if (backgroundColor.a == 0xff) {
@@ -128,7 +94,7 @@ bool View::IsOpaque() const
 	return background && background->HasTransparency() == false;
 }
 
-// ---- deferred: member access into incomplete type 'element_type' (aka 'ie::Sprite2D')
+// ---- deferred: no member named 'IsPixelTransparent' in 'ie::Sprite2D'
 bool View::HitTest(const Point& p) const
 {
 	if (flags & (IgnoreEvents | Invisible)) {
@@ -209,36 +175,6 @@ void View::MouseWheelScroll(const Point& delta)
 	} else {
 		HandleEvent1(MouseWheelScroll, delta);
 	}
-}
-
-// ---- deferred: no member named 'TogglePause' in 'ie::Interface'
-bool View::OnControllerButtonDown(const ControllerEvent& ce)
-{
-	if (ce.button == CONTROLLER_BUTTON_A || ce.button == CONTROLLER_BUTTON_B || ce.button == CONTROLLER_BUTTON_LEFTSTICK) {
-		MouseEvent me = MouseEventFromController(ce, true);
-		// TODO: we might want to add modifiers for "trigger" buttons
-		return OnMouseDown(me, 0);
-	}
-
-	if (ce.button == CONTROLLER_BUTTON_START) {
-		core->TogglePause();
-		return true;
-	}
-
-	if (ce.button == CONTROLLER_BUTTON_GUIDE) {
-		VideoDriver->StartTextInput();
-		return true;
-	}
-
-	// Right thumbstick press toggles ALT modifier (highlights interactable objects)
-	if (ce.button == CONTROLLER_BUTTON_RIGHTSTICK) {
-		EventMgr::SetModState(GEM_MOD_ALT, true);
-		return true;
-	}
-
-	// TODO: we might want to add modifiers for "trigger" buttons
-	KeyboardEvent ke = KeyEventFromController(ce);
-	return OnKeyPress(ke, 0);
 }
 
 // ---- deferred: cannot initialize a parameter of type 'const ScriptingRefBase *' with an lvalue of type 'const ViewScriptingRef *'

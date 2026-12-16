@@ -163,6 +163,19 @@ AnimationFactory::AnimationFactory(std::string ref, std::unique_ptr<DataStream> 
 	if (ok) decoded.resize(bam.FrameCount());
 }
 
+AnimationFactory::AnimationFactory(const ResRef& ref, std::vector<Holder<Sprite2D>> frames_, std::vector<CycleEntry> cycles_, std::vector<index_t> FLTable_)
+	: resRef(ref.Str()), frames(std::move(frames_)), cycles(std::move(cycles_)), FLTable(std::move(FLTable_)), ok(true), fps(ANI_DEFAULT_FRAMERATE)
+{
+}
+
+AnimationFactory::AnimationFactory(AnimationFactory&& o) noexcept
+	: std::enable_shared_from_this<AnimationFactory>(), resRef(std::move(o.resRef)), frames(std::move(o.frames)), cycles(std::move(o.cycles)),
+	  FLTable(std::move(o.FLTable)), data(std::move(o.data)), bam(std::move(o.bam)), ok(o.ok), fps(o.fps)
+{
+	std::lock_guard<std::mutex> g(o.cacheLock);
+	decoded = std::move(o.decoded);
+}
+
 std::shared_ptr<Animation> AnimationFactory::GetCycle(index_t cycle) const
 {
 	if (cycle >= bam.CycleCount() || bam.CycleSize(cycle) == 0) return nullptr;

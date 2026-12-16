@@ -1,0 +1,403 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// This class handles VVC files of BG2/ToB and converts BAM files to the
+// common internal animation format on the fly.
+
+#include "ScriptedAnimation.h"
+
+#include "Game.h"
+#include "GameData.h"
+#include "Interface.h"
+#include "Sprite2D.h"
+
+#include "Log.h"
+
+namespace ie {
+
+enum CycleType {
+	Illegal = 0,
+	One = 1, // hold
+	Two = 2, // onset + hold
+	Three = 3, // onset + hold + release
+	Double = 4, // has twin (pst)
+	Five = 8, // five faces (orientation)
+	Nine = 16, // nine faces (orientation)
+	SevenEyes2 = 32, // special hack for seven eyes
+};
+
+static const std::array<CycleType, 16> cTypes = {
+	CycleType::Illegal,
+	CycleType::One,
+	CycleType::Two,
+	CycleType::Three,
+	CycleType::Two | CycleType::Double,
+	CycleType::One | CycleType::Five,
+	CycleType::Three | CycleType::Double,
+	CycleType::Illegal,
+	CycleType::SevenEyes2,
+	CycleType::One | CycleType::Nine,
+	CycleType::Two | CycleType::Five,
+	CycleType::Illegal,
+	CycleType::Illegal,
+	CycleType::Illegal,
+	CycleType::Illegal,
+	CycleType::Three | CycleType::Five,
+};
+
+static ieDword TranslucentShadows = 0;
+
+Holder<Animation> ScriptedAnimation::PrepareAnimation(const AnimationFactory& af, Animation::index_t cycle, Animation::index_t i, bool loop) const
+{
+	Animation::index_t c = cycle;
+
+	if (NumOrientations == 16 || OrientationFlags & IE_VVC_FACE_FIXED) {
+		if (af.GetCycleCount() > i) c = i;
+	} else if (NumOrientations == 5) {
+		c = SixteenToFive[i % MAX_ORIENT] + 5 * (i / MAX_ORIENT);
+	} else if (NumOrientations == 9) {
+		c = SixteenToNine[i % MAX_ORIENT] + 9 * (i / MAX_ORIENT);
+	}
+
+	auto anim = af.GetCycle(c);
+	if (anim) {
+		anim->MirrorAnimation(BlitFlags(Transparency) & (BlitFlags::MIRRORX | BlitFlags::MIRRORY));
+		//creature anims may start at random position, vvcs always start on 0
+		anim->frameIdx = 0;
+		//vvcs are always paused
+		anim->gameAnimation = true;
+		if (!loop) {
+			anim->flags |= S_ANI_PLAYONCE;
+		}
+		anim->fps = FrameRate;
+	}
+
+	return anim;
+}
+
+
+/* Creating animation from VVC */
+ScriptedAnimation::ScriptedAnimation(DataStream* stream)
+{
+	if (!stream) {
+		return;
+	}
+
+	char Signature[8];
+
+	stream->Read(Signature, 8);
+	if (strncmp(Signature, "VVC V1.0", 8) != 0) {
+		Log(LogLevel::Error, "ScriptedAnimation", "Not a valid VVC file!");
+		delete stream;
+		return;
+	}
+	ResRef Anim1ResRef;
+	stream->ReadResRef(Anim1ResRef);
+	// unused second resref; m_cShadowVidCellRef in the original
+	stream->Seek(8, GEM_CURRENT_POS);
+	stream->ReadDword(Transparency);
+	stream->Seek(4, GEM_CURRENT_POS); // unused in the original: m_bltInfo
+	stream->ReadDword(SequenceFlags);
+	stream->Seek(4, GEM_CURRENT_POS); // unused in the original: m_bltInfoExtra
+
+	ieDword tmp;
+	stream->ReadDword(tmp);
+	XOffset = int(tmp);
+	stream->ReadDword(tmp); //this affects visibility
+	YOffset = int(tmp);
+	stream->Seek(4, GEM_CURRENT_POS); // (offset) position flags in the original, "use orientation" on IESDP
+	stream->ReadDword(FrameRate);
+
+	if (!FrameRate)
+		FrameRate = ANI_DEFAULT_FRAMERATE;
+	else if (FrameRate > 30)
+		FrameRate = 30;
+
+	stream->ReadDword(NumOrientations);
+	stream->ReadDword(tmp);
+	Orientation = ClampToOrientation(tmp);
+	stream->ReadDword(OrientationFlags);
+	stream->Seek(8, GEM_CURRENT_POS); // CResRef m_cNewPaletteRef in the original
+
+	stream->ReadDword(tmp); //this doesn't affect visibility
+	ZOffset = int(tmp);
+
+	stream->ReadDword(LightX); // and Lighting effect radius / width / glow
+	stream->ReadDword(LightY);
+	stream->ReadDword(LightZ); // glow intensity / brightness
+	stream->ReadDword(Duration);
+	// m_cVVCResRes in the original, supposedly a self-reference
+	stream->Seek(8, GEM_CURRENT_POS);
+
+	stream->ReadDword(tmp); // 1 indexed, m_nStartSequence
+	int seq1 = ((signed) tmp) - 1;
+	stream->ReadDword(tmp); // 1 indexed; 0 or less for none, m_nLoopSequence
+	int seq2 = ((signed) tmp) - 1;
+	// original
+	//   LONG    m_nCurrentSequence; //1 indexed
+	//   DWORD   m_sequenceFlags; // only bit0 for continuous playback known
+	stream->Seek(8, GEM_CURRENT_POS);
+	stream->ReadResRef(sounds[P_ONSET]);
+	stream->ReadResRef(sounds[P_HOLD]);
+
+	// original: CResRef   m_cAlphaBamRef;
+	stream->Seek(8, GEM_CURRENT_POS);
+	stream->ReadDword(tmp); // m_nEndSequence
+	int seq3 = ((signed) tmp) - 1;
+	stream->ReadResRef(sounds[P_RELEASE]);
+	// original bg2 has 4*84 of reserved space here
+
+	//if there are no separate phases, then fill the p_hold fields
+	if (seq2 < 0 && seq3 < 0) {
+		seq2 = std::max(seq1, 0);
+		seq1 = -1;
+	} else if (seq3 >= 0) {
+		// some files (like e.g. SPBLDTOP.VVC in BG2) are 0-indexed instead, sigh
+		while (seq1 < 0 || seq2 < 0) {
+			seq1++;
+			seq2++;
+			seq3++;
+		}
+	}
+
+	if (sounds[P_HOLD].IsEmpty() && sounds[P_RELEASE].IsEmpty() && (SequenceFlags & IE_VVC_LOOP)) {
+		sounds[P_HOLD] = sounds[P_ONSET];
+		sounds[P_ONSET].Reset();
+	}
+
+	if (SequenceFlags & IE_VVC_BAM) {
+		auto af = core->gamedata->GetFactoryResourceAs<const AnimationFactory>(Anim1ResRef, IE_BAM_CLASS_ID);
+		if (!af) {
+			Log(LogLevel::Error, "ScriptedAnimation", "Failed to load animation: {}!", Anim1ResRef);
+			return;
+		}
+		for (AnimationFactory::index_t i = 0; i < MAX_ORIENT; i++) {
+			AnimationFactory::index_t phaseHold = static_cast<AnimationFactory::index_t>(P_HOLD * MAX_ORIENT) + i;
+
+			if (seq1 >= 0) {
+				AnimationFactory::index_t phaseOnset = static_cast<AnimationFactory::index_t>(P_ONSET * MAX_ORIENT) + i;
+				anims[phaseOnset] = PrepareAnimation(*af, static_cast<Animation::index_t>(seq1), i);
+			}
+
+			anims[phaseHold] = PrepareAnimation(*af, static_cast<Animation::index_t>(seq2), i, SequenceFlags & IE_VVC_LOOP);
+
+			if (seq3 >= 0) {
+				AnimationFactory::index_t phaseRelease = static_cast<AnimationFactory::index_t>(P_RELEASE * MAX_ORIENT) + i;
+				anims[phaseRelease] = PrepareAnimation(*af, static_cast<Animation::index_t>(seq3), i);
+			}
+		}
+	}
+
+	SetPhase(P_ONSET);
+	TranslucentShadows = core->GetDictionary().Get("Translucent Shadows", 0);
+
+	delete stream;
+}
+
+ScriptedAnimation::~ScriptedAnimation(void)
+{
+	StopSound();
+}
+
+void ScriptedAnimation::SetPhase(int arg)
+{
+	if (arg >= P_ONSET && arg <= P_RELEASE) {
+		Phase = arg;
+		SoundPhase = arg;
+	}
+
+	StopSound();
+
+	if (twin) {
+		twin->SetPhase(Phase);
+	}
+}
+
+void ScriptedAnimation::SetSound(int arg, const ResRef& sound)
+{
+	if (arg >= P_ONSET && arg <= P_RELEASE) {
+		sounds[arg] = sound;
+	}
+	//no need to call the twin
+}
+
+void ScriptedAnimation::PlayOnce()
+{
+	SequenceFlags &= ~IE_VVC_LOOP;
+	for (const auto& anim : anims) {
+		if (anim) {
+			anim->flags |= S_ANI_PLAYONCE;
+		}
+	}
+	if (twin) {
+		twin->PlayOnce();
+	}
+}
+
+void ScriptedAnimation::SetFullPalette(const ResRef& PaletteResRef)
+{
+	palette = core->gamedata->GetPalette(PaletteResRef);
+	if (twin) {
+		twin->SetFullPalette(PaletteResRef);
+	}
+}
+
+void ScriptedAnimation::SetFullPalette(int idx)
+{
+	ResRef PaletteResRef;
+	PaletteResRef.Format("{:.7}{}", ResName, idx);
+	SetFullPalette(PaletteResRef);
+	//no need to call twin
+}
+
+
+Animation::index_t ScriptedAnimation::GetCurrentFrame() const
+{
+	const auto& anim = anims[P_HOLD * MAX_ORIENT];
+	if (anim) {
+		return anim->GetCurrentFrameIndex();
+	}
+	return 0;
+}
+
+ieDword ScriptedAnimation::GetSequenceDuration(ieDword multiplier) const
+{
+	//P_HOLD * MAX_ORIENT == MAX_ORIENT
+	const auto& anim = anims[P_HOLD * MAX_ORIENT];
+	if (anim) {
+		return anim->GetFrameCount() * multiplier / FrameRate;
+	}
+	return 0;
+}
+
+void ScriptedAnimation::SetDelay(ieDword delay)
+{
+	Delay = delay;
+	if (twin) {
+		twin->Delay = delay;
+	}
+}
+
+void ScriptedAnimation::SetDefaultDuration(ieDword duration)
+{
+	if (!(SequenceFlags & (IE_VVC_LOOP | IE_VVC_FREEZE))) return;
+	if (Duration == 0xffffffff) {
+		Duration = duration;
+	}
+	if (twin) {
+		twin->Duration = Duration;
+	}
+}
+
+void ScriptedAnimation::SetOrientation(orient_t orientation)
+{
+	if (NumOrientations > 1) {
+		Orientation = orientation;
+	} else {
+		Orientation = S;
+	}
+	if (twin) {
+		twin->Orientation = Orientation;
+	}
+}
+
+
+
+
+
+bool ScriptedAnimation::UpdateDrawingState(orient_t orientation)
+{
+	if (!(OrientationFlags & IE_VVC_FACE_FIXED)) {
+		SetOrientation(orientation);
+	}
+
+	if (twin) {
+		twin->UpdateDrawingState(orientation);
+	}
+
+	if (UpdatePhase()) {
+		//expired
+		return true;
+	}
+
+	//delayed
+	if (justCreated) {
+		return false;
+	}
+
+	UpdateSound();
+
+	return false;
+}
+
+
+Region ScriptedAnimation::DrawingRegion() const
+{
+	Region r = twin ? twin->DrawingRegion() : Region(Pos, Size());
+
+	const auto& anim = anims[Phase * MAX_ORIENT + Orientation];
+	if (anim) {
+		Region animArea = anim->animArea;
+		animArea.x += XOffset + Pos.x;
+		animArea.y += (YOffset - ZOffset) + Pos.y;
+		r.ExpandToRegion(animArea);
+	}
+
+	if (light) {
+		Region lightArea = light->Frame;
+		lightArea.x = XOffset - light->Frame.x + Pos.x;
+		lightArea.y = YOffset - ZOffset - light->Frame.y + Pos.y;
+		r.ExpandToRegion(lightArea);
+	}
+
+	return r;
+}
+
+void ScriptedAnimation::SetPos(const Point& pos)
+{
+	Pos = pos;
+	if (twin) {
+		twin->Pos = pos;
+	}
+}
+
+void ScriptedAnimation::SetEffectOwned(bool flag)
+{
+	effect_owned = flag;
+	if (twin) {
+		twin->effect_owned = flag;
+	}
+}
+
+void ScriptedAnimation::SetBlend()
+{
+	Transparency |= IE_VVC_BLENDED;
+	if (twin) {
+		twin->SetBlend();
+	}
+}
+
+void ScriptedAnimation::SetFade(ieByte initial, int speed)
+{
+	Tint = Color(255, 255, 255, initial);
+	Fade = speed;
+	Transparency |= BlitFlags::COLOR_MOD;
+}
+
+
+
+std::unique_ptr<ScriptedAnimation> ScriptedAnimation::DetachTwin()
+{
+	if (!twin) {
+		return nullptr;
+	}
+	std::unique_ptr<ScriptedAnimation> ret = std::move(twin);
+	//ret->Frame.y+=ret->ZPos+1;
+	if (ret->ZOffset >= 0) {
+		ret->ZOffset = -1;
+	}
+	return ret;
+}
+
+}

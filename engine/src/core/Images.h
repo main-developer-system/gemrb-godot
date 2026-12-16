@@ -8,6 +8,7 @@
 #pragma once
 
 #include "DataStream.h"
+#include "RGBAColor.h"
 
 #include <algorithm>
 #include <array>
@@ -17,21 +18,30 @@
 
 namespace ie {
 
-struct Color {
-	uint8_t r = 0, g = 0, b = 0, a = 0;
-	constexpr Color() noexcept = default;
-	constexpr Color(uint8_t r_, uint8_t g_, uint8_t b_, uint8_t a_) noexcept : r(r_), g(g_), b(b_), a(a_) {}
-	bool operator==(const Color& o) const { return r == o.r && g == o.g && b == o.b && a == o.a; }
-};
-constexpr Color ColorGreen { 0, 0xff, 0, 0xff }; // GemRB ColorGreen, the classic IE key
-constexpr Color ColorBlack { 0, 0, 0, 0xff };
+// Color and the named colors: GemRB RGBAColor.h, copied whole
 
 // GemRB core/Palette. GemRB compares palettes by a hash of their colors; we compare
 // the colors. `version` grows on every change so GPU copies know when to re-upload.
+// GemRB Palette.h
+struct RGBModifier {
+	Color rgb;
+	int speed = 0;
+	int phase = 0;
+	enum Type {
+		NONE,
+		ADD,
+		TINT,
+		BRIGHTEN
+	} type = NONE;
+	bool locked = false;
+};
+
 struct Palette {
 	using Colors = std::array<Color, 256>;
 	Colors colors {};
 	uint32_t version = 0;
+	bool named = false; // GemRB Palette: true if the palette comes from a bmp and cached
+	bool IsNamed() const { return named; }
 
 	bool operator==(const Palette& o) const noexcept { return colors == o.colors; }
 	bool operator!=(const Palette& o) const noexcept { return !(*this == o); }

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GameData.h"
 
+#include "ActorMgr.h"
+#include "Spell.h"
+#include "SpellMgr.h"
+#include "SClassID.h"
+
 #include "ITMImporter.h"
 #include "Item.h"
 #include "Log.h"
@@ -118,19 +123,52 @@ std::shared_ptr<const AnimationFactory> GameData::GetFactory(const ResRef& ref, 
 	return f;
 }
 
+// GemRB's image importers by preference (ResourceManager tries them in this order):
+// the size comes from each format's header, the pixels are Godot's (IEResources)
+ResourceHolder<ImageMgr> GameData::ImageHolder(const ResRef& name) const
+{
+	if (auto s = rm.Get(name, IE_BMP_CLASS_ID)) {
+		// BITMAPFILEHEADER (14) then BITMAPINFOHEADER: width at 18, height at 22 (negative: top-down)
+		int32_t w = 0, h = 0;
+		if (s->Seek(18) && s->ReadScalar(w) > 0 && s->ReadScalar(h) > 0) {
+			return std::make_shared<ImageMgr>(Size(w, h < 0 ? -h : h));
+		}
+		return nullptr;
+	}
+	if (auto s = rm.Get(name, IE_MOS_CLASS_ID)) {
+		MosFile mos;
+		if (mos.Open(*s)) return std::make_shared<ImageMgr>(Size(mos.Width(), mos.Height()));
+		return nullptr;
+	}
+	if (auto s = rm.Get(name, IE_PNG_CLASS_ID)) {
+		// IHDR follows the 8-byte signature and the chunk's length and type: big-endian width, height
+		uint8_t b[8];
+		if (s->Seek(16) && s->Read(b, 8)) {
+			int w = (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+			int h = (b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7];
+			return std::make_shared<ImageMgr>(Size(w, h));
+		}
+	}
+	return nullptr;
+}
+
 bool GameData::Exists(const ResRef& ref, uint16_t type, bool) const { return rm.Exists(ref, type); }
 
-std::shared_ptr<const Palette> GameData::GetPalette(const ResRef& ref)
+std::shared_ptr<Palette> GameData::GetPalette(const ResRef& ref)
 {
 	std::lock_guard<std::mutex> g(lock);
 	auto it = paletteCache.find(ref.Key());
 	if (it != paletteCache.end()) return it->second;
-	std::shared_ptr<const Palette> pal;
+	std::shared_ptr<Palette> pal;
 	if (auto s = rm.Get(ref, RES_BMP)) {
 		BmpFile bmp;
 		if (bmp.Open(*s)) {
 			Image img = bmp.GetImage();
-			if (img.paletted && img.palette) pal = img.palette;
+			if (img.paletted && img.palette) {
+				auto named = std::make_shared<Palette>(*img.palette);
+				named->named = true;
+				pal = named;
+			}
 		}
 	}
 	paletteCache[ref.Key()] = pal;
@@ -154,6 +192,65 @@ float GameData::GetAnimationFPS(const ResRef& anim)
 int GameData::GetVar(const std::string& name, int def) const
 {
 	return vars.Get(name, def);
+}
+
+DataStream* GameData::GetResourceStream(const ResRef& name, uint16_t type, bool silent) const
+{
+	auto str = rm.Get(name, type);
+	if (!str && !silent) {
+		Log(LogLevel::Error, "ResourceManager", "Couldn't find '{}' (type {:#x}).", name, type);
+	}
+	// GemRB KEYImporter::GetResource: a resource's stream is named resref.ext wherever it
+	// came from
+	if (str) {
+		const char* ext = TypeExt(type);
+		str->filename = std::string(name.c_str()) + "." + (ext ? ext : "");
+	}
+	return str.release();
+}
+
+// GemRB GameData::GetCreature
+Actor* GameData::GetCreature(const ResRef& creature, unsigned int PartySlot)
+{
+	DataStream* ds = GetResourceStream(creature, IE_CRE_CLASS_ID);
+	auto actormgr = GetImporter<ActorMgr>(IE_CRE_CLASS_ID, ds);
+	if (!actormgr) {
+		return 0;
+	}
+	Actor* actor = actormgr->GetActor(PartySlot);
+	return actor;
+}
+
+// GemRB GameData::GetSpell, cached the way GetItem is here
+const Spell* GameData::GetSpell(const ResRef& resname, bool silent)
+{
+	if (resname.IsEmpty()) {
+		return nullptr;
+	}
+	{
+		std::lock_guard<std::mutex> g(lock);
+		auto found = spellCache.find(resname.Key());
+		if (found != spellCache.end()) {
+			return found->second.get();
+		}
+	}
+	DataStream* str = GetResourceStream(resname, IE_SPL_CLASS_ID, silent);
+	PluginHolder<SpellMgr> sm = MakePluginHolder<SpellMgr>(IE_SPL_CLASS_ID);
+	if (!sm) {
+		delete str;
+		return nullptr;
+	}
+	if (!sm->Open(str)) {
+		return nullptr;
+	}
+
+	auto newSpell = std::make_unique<Spell>();
+	newSpell->Name = resname;
+	sm->GetSpell(newSpell.get(), silent);
+	std::lock_guard<std::mutex> g(lock);
+	auto& slot = spellCache[resname.Key()];
+	if (!slot) slot = std::move(newSpell);
+	return slot.get();
 }
 
 GameData::~GameData() = default;

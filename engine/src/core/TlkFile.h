@@ -49,8 +49,10 @@ public:
 	void SetTokenResolver(TokenResolver r) { resolver = std::move(r); }
 	std::unordered_map<std::string, std::string>& Tokens() { return tokens; } // SetToken dictionary
 
-private:
+	// text in the table's encoding to UTF-8 (GemRB StringFromTLK uses the same encoding)
 	std::string Decode(const char* data, size_t len) const;
+
+private:
 	std::unique_ptr<DataStream> str;
 	std::string encoding;
 	uint16_t language = 0;

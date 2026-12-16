@@ -9,12 +9,15 @@
 #include "ScriptUnported.h"
 
 #include "../Actor.h"
+#include "../Container.h"
 #include "../Door.h"
+#include "../InfoPoint.h"
 #include "../Game.h"
 #include "../GameData.h"
 #include "../Geometry.h"
 #include "../Interface.h"
 #include "../Map.h"
+#include "../SClassID.h"
 #include "../Tables.h"
 #include "../TileMap.h"
 #include "../ie_stats.h"
@@ -25,6 +28,36 @@ namespace ie {
 
 Gem_Polygon** polygons;
 
+int GetReaction(const Actor* target, const Scriptable* Sender)
+{
+	int reaction = 10;
+
+	auto repModTable = core->gamedata->LoadTable("rmodrep", true);
+	if (repModTable) {
+		int rep;
+		if (target->GetStat(IE_EA) == EA_PC) {
+			rep = core->GetGame()->Reputation / 10 - 1;
+		} else {
+			rep = target->GetStat(IE_REPUTATION) / 10 - 1;
+		}
+		rep = Clamp<int>(rep, 0, repModTable->GetColumnCount() - 1);
+		reaction += repModTable->QueryFieldSigned<int>(0, rep);
+	}
+
+	auto chrModTable = core->gamedata->LoadTable("rmodchr", true);
+	if (chrModTable) {
+		int chr = Clamp<int>(0, target->GetStat(IE_CHR) - 1, 24);
+		reaction += chrModTable->QueryFieldSigned<int>(0, chr);
+	}
+
+	// add -4 penalty when dealing with racial enemies
+	const Actor* scr = Scriptable::As<Actor>(Sender);
+	if (scr && core->HasFeature(GFFlags::RULES_3ED) && target->GetRangerLevel()) {
+		reaction -= target->GetRacialEnemyBonus(scr);
+	}
+
+	return reaction;
+}
 
 ieWordSigned GetHappiness(const Scriptable* Sender, int reputation)
 {
@@ -75,6 +108,23 @@ void HandleBitMod(ieDword& value1, ieDword value2, BitOp opcode)
 //                                              0       1       2       3       4
 static const StringView spell_suffices[] = { "SPIT", "SPPR", "SPWI", "SPIN", "SPCL" };
 
+//this function handles the polymorphism of Spell[RES] actions
+//it returns spellres
+bool ResolveSpellName(ResRef& spellRes, const Holder<Action>parameters)
+{
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		spellRes = parameters->resref0Parameter;
+	} else {
+		//resolve spell
+		int type = parameters->int0Parameter / 1000;
+		int spellid = parameters->int0Parameter % 1000;
+		if (type > 4) {
+			return false;
+		}
+		spellRes.Format("{}{:03d}", spell_suffices[type], spellid);
+	}
+	return core->gamedata->Exists(spellRes, IE_SPL_CLASS_ID);
+}
 
 void ResolveSpellName(ResRef& spellRes, ieDword number)
 {
@@ -104,12 +154,98 @@ ieDword ResolveSpellNumber(const ResRef& spellRef)
 	return 0xffffffff;
 }
 
+bool ResolveItemName(ResRef& itemres, const Actor* act, ieDword Slot)
+{
+	const CREItem* itm = act->inventory.GetSlotItem(Slot);
+	if (itm) {
+		itemres = itm->ItemResRef;
+		return core->gamedata->Exists(itemres, IE_ITM_CLASS_ID);
+	}
+	return false;
+}
 
 
 
 
 
+void PlaySequenceCore(Scriptable* Sender, const Holder<Action>parameters, Animation::index_t value)
+{
+	Scriptable* tar;
 
+	if (parameters->objects[1]) {
+		tar = GetScriptableFromObject(Sender, parameters);
+		if (!tar) {
+			//could be an animation
+			AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->objects[1]->objectNameVar);
+			if (anim) {
+				//set animation's cycle to parameters->int0Parameter;
+				anim->sequence = value;
+				anim->frame = 0;
+				anim->animation.clear();
+				anim->InitAnimation();
+			}
+			return;
+		}
+
+	} else {
+		tar = Sender;
+	}
+
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return;
+	}
+
+	// WTF, as if AWAKE (adjective, not verb, the normal stance) and EMERGE are reversed in iwd2!?
+	// it's visible even with party members: PlaySequence(Player2,AWAKE)
+	// will have him stand up, while EMERGE will only glitch for a tick or two
+	if (value == IE_ANI_AWAKE) {
+		value = IE_ANI_EMERGE;
+	} else if (value == IE_ANI_EMERGE) {
+		value = IE_ANI_AWAKE;
+	}
+
+	// it should play out the sequence once and stop
+	// does not reset the stance back once done; if the stance doesn't autotransition,
+	// the actor will remain in the same one (eg. IE_ANI_DIE, IE_ANI_TWITCH, 17/IE_ANI_GET_UP)
+	actor->SetStance(value);
+
+	// return at least until we fix the extra stance ids
+	if (core->HasFeature(GFFlags::ONE_BYTE_ANIMID)) return;
+
+	// it's a blocking action family, but the original didn't actually block
+	// give some time for 1 cycle of the new stance animation to play out
+	// interestingly 16==our sleep crashes; seq.ids has sleep at our IE_ANI_GET_UP though
+	CharAnimations* ca = actor->GetAnims();
+	if (!ca) return;
+	orient_t face = actor->GetOrientation();
+	// nullptr if the stance's BAM is missing (already logged), so don't wait
+	const auto* stanceAnims = ca->GetAnimation(value, face);
+	if (!stanceAnims) return;
+	const Animation* stanceAnim = stanceAnims->at(0).get();
+
+	int duration = stanceAnim->GetFrameCount() * core->Time.defaultTicksPerSec / stanceAnim->fps;
+	// 0x7F06 djinnis don't have any twitch frames, but it doesn't matter for the (only?) use in 61cefsum
+	actor->SetWait(duration);
+}
+
+void TransformItemCore(Actor* actor, const Holder<Action>& parameters, bool onlyone)
+{
+	int i = actor->inventory.GetSlotCount();
+	while (i--) {
+		const CREItem* item = actor->inventory.GetSlotItem(i);
+		if (!item) {
+			continue;
+		}
+		if (item->ItemResRef != parameters->resref0Parameter) {
+			continue;
+		}
+		actor->inventory.SetSlotItemRes(parameters->resref1Parameter, i, parameters->int0Parameter, parameters->int1Parameter, parameters->int2Parameter);
+		if (onlyone) {
+			break;
+		}
+	}
+}
 
 
 
@@ -199,6 +335,19 @@ int SeeCore(Scriptable* Sender, const Trigger* parameters, int extraFlags)
 }
 
 
+void PolymorphCopyCore(const Actor* src, Actor* tar)
+{
+	tar->SetBase(IE_ANIMATION_ID, src->GetStat(IE_ANIMATION_ID));
+
+	tar->SetBase(IE_ARMOR_TYPE, src->GetStat(IE_ARMOR_TYPE));
+	for (int i = 0; i < 7; i++) {
+		tar->SetBase(IE_COLORS + i, src->GetStat(IE_COLORS + i));
+	}
+
+	tar->SetName(src->GetShortName(), 0);
+	tar->SetName(src->GetName(), 1);
+	//add more attribute copying
+}
 
 static bool InspectEdges(Point& walkableStartPoint, const Region& vp, int currentStep, int offset)
 {
@@ -249,6 +398,11 @@ static bool InspectEdges(Point& walkableStartPoint, const Region& vp, int curren
 
 
 
+// check for searchmap travel regions, which should be identical to accessible map borders in practice
+static bool NearEdge(const Scriptable* escapee)
+{
+	return bool(escapee->GetCurrentArea()->GetBlockedTile(escapee->SMPos) & PathMapFlags::TRAVEL);
+}
 
 
 static void GetTalkPositionFromScriptable(Scriptable* scr, Point& position)
@@ -317,9 +471,73 @@ void GetPositionFromScriptable(const Scriptable* scr, Point& position, bool dest
 }
 
 
+static EffectRef fx_movetoarea_ref = { "MoveToArea", -1 };
 
 
 
+//repeat movement, until goal isn't reached
+//if int0parameter is !=0, then it will try only x times
+// for this family of actions, familiars cannot walk through a transition (that's flagged to allow NPCs to pass)
+// ... but we don't check areas/chasing here anyway
+void MoveToObjectCore(Scriptable* Sender, Holder<Action> parameters, ieDword flags, bool untilsee)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	const Scriptable* target = GetStoredActorFromObject(Sender, parameters);
+	if (!target) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// avoid repeated expensive pathfinding; eg. the fighter2 bg1 script will keep the actor close to the protagonist
+	if (target->GetCurrentArea() != Sender->GetCurrentArea()) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	Point dest = target->Pos + parameters->pointParameter; // MoveToObjectOffset adds an offset
+	if (target->Type == ST_TRIGGER && static_cast<const InfoPoint*>(target)->GetUsePoint()) {
+		dest = static_cast<const InfoPoint*>(target)->UsePoint;
+	}
+	if (untilsee && CanSee(actor, target, true, 0, true)) {
+		Sender->objects.LastSeen = target->GetGlobalID();
+		Sender->ReleaseCurrentAction();
+		actor->ClearPath(true);
+		return;
+	} else {
+		if (PersonalDistance(actor, target) < MAX_OPERATING_DISTANCE) {
+			if (flags & IF_NOINT) {
+				actor->Interrupt();
+			}
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+	}
+	if (!actor->InMove() || actor->Destination != dest) {
+		actor->WalkTo(dest, flags);
+	}
+
+	//hopefully this hack will prevent lockups
+	if (!actor->InMove()) {
+		if (flags & IF_NOINT) {
+			actor->Interrupt();
+		}
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// try just a few times (unused in original data)
+	if (parameters->int0Parameter) {
+		parameters->int0Parameter--;
+		if (!parameters->int0Parameter) {
+			actor->Interrupt();
+			Sender->ReleaseCurrentAction();
+		}
+	}
+}
 
 
 
@@ -577,6 +795,17 @@ Actor* GetNearestOf(const Map* map, const Actor* origin, int whoseeswho)
 	return ac;
 }
 
+Point GetEntryPoint(const ResRef& areaname, const ResRef& entryname)
+{
+	auto tab = core->gamedata->LoadTable("entries");
+	if (!tab) {
+		return {};
+	}
+	const char* tmpstr = tab->QueryField(areaname, entryname).c_str();
+	Point p;
+	sscanf(tmpstr, "%d.%d", &p.x, &p.y);
+	return p;
+}
 
 
 
@@ -684,8 +913,71 @@ Gem_Polygon* GetPolygon2DA(ieDword index)
 
 
 
+int NumItemsCore(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	if (!target) {
+		return 0;
+	}
 
+	const Inventory* inventory = nullptr;
+	if (target->Type == ST_ACTOR) {
+		inventory = &(static_cast<const Actor*>(target)->inventory);
+	} else if (target->Type == ST_CONTAINER) {
+		inventory = &(static_cast<const Container*>(target)->inventory);
+	}
+	if (!inventory) {
+		return 0;
+	}
 
+	return inventory->CountItems(parameters->resref0Parameter, true);
+}
+
+static EffectRef fx_level_bounce_ref = { "Bounce:SpellLevel", -1 };
+static EffectRef fx_level_bounce_dec_ref = { "Bounce:SpellLevelDec", -1 };
+unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(target);
+	if (!actor) {
+		return 0;
+	}
+
+	unsigned int bounceCount = 0;
+	if (actor->fxqueue.HasEffectWithPower(fx_level_bounce_ref, parameters->int0Parameter)) {
+		bounceCount = 0xFFFFFFFF;
+	} else {
+		const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_level_bounce_dec_ref, parameters->int0Parameter);
+		if (fx) {
+			bounceCount = fx->Parameter1;
+		}
+	}
+
+	return bounceCount;
+}
+
+static EffectRef fx_level_immunity_ref = { "Protection:Spelllevel", -1 };
+static EffectRef fx_level_immunity_dec_ref = { "Protection:SpellLevelDec", -1 };
+unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(target);
+	if (!actor) {
+		return 0;
+	}
+
+	unsigned int bounceCount = 0;
+	if (actor->fxqueue.HasEffectWithPower(fx_level_immunity_ref, parameters->int0Parameter)) {
+		bounceCount = 0xFFFFFFFF;
+	} else {
+		const Effect* fx = actor->fxqueue.HasEffectWithPower(fx_level_immunity_dec_ref, parameters->int0Parameter);
+		if (fx) {
+			bounceCount = fx->Parameter1;
+		}
+	}
+
+	return bounceCount;
+}
 
 void RunAwayFromCore(Scriptable* Sender, const Holder<Action>& parameters, int flags)
 {

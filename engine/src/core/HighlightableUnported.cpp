@@ -3,15 +3,16 @@
 // GemRB's Highlightable.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "Highlightable.h"
+#include "defsounds.h"
+#include "ie_stats.h"
+#include "Interface.h"
+#include "Map.h"
+#include "GameControl.h"
+#include "script/GSUtils.h"
 
 #include "script/ScriptUnported.h"
 
 namespace ie {
-
-void Highlightable::DrawOutline(Point origin) const
-{
-	ReportUnported("Highlightable::DrawOutline");
-}
 
 bool Highlightable::TryUnlock(Actor* actor, bool removeKey) const
 {
@@ -34,11 +35,6 @@ bool Highlightable::TryPickLock(Actor* actor, ieWord lockDifficulty, ieStrRef cu
 void Highlightable::DetectTrap(int skill, ieDword actorID)
 {
 	ReportUnported("Highlightable::DetectTrap");
-}
-
-void Highlightable::SetTrapDetected(int detected)
-{
-	ReportUnported("Highlightable::SetTrapDetected");
 }
 
 void Highlightable::TryDisarm(Actor* actor)

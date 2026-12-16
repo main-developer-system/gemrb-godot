@@ -1,0 +1,14 @@
+# the game state Interface keeps: cutscenes, pausing, spells and effects applied by the engine
+const std::unique_ptr<ProjectileServer>& Interface::GetProjectileServer()
+ieStrRef Interface::UpdateString(
+bool Interface::IsFreezed()
+void Interface::SetCutSceneMode(
+bool Interface::InCutSceneMode(
+void Interface::ApplySpell(
+void Interface::ApplySpellPoint(
+int Interface::ApplyEffect(
+int Interface::ApplyEffectQueue(EffectQueue* fxqueue, Actor* actor, Scriptable* caster) const
+int Interface::ApplyEffectQueue(EffectQueue* fxqueue, Actor* actor, Scriptable* caster, Point p) const
+PauseState Interface::TogglePause(
+bool Interface::SetPause(
+bool Interface::Autopause(

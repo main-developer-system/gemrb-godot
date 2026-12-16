@@ -3,46 +3,19 @@
 // GemRB's GlobalTimer.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "GlobalTimer.h"
+#include "Game.h"
+#include "Interface.h"
+#include "Map.h"
+#include "RNG.h"
+#include "GameControl.h"
 
 #include "script/ScriptUnported.h"
 
 namespace ie {
 
-void GlobalTimer::Freeze()
-{
-	ReportUnported("GlobalTimer::Freeze");
-}
-
-void GlobalTimer::SetMoveViewPort(Point p, int spd, bool center)
-{
-	ReportUnported("GlobalTimer::SetMoveViewPort");
-}
-
 void GlobalTimer::DoStep(int count)
 {
 	ReportUnported("GlobalTimer::DoStep");
-}
-
-bool GlobalTimer::UpdateViewport(tick_t thisTime)
-{
-	ReportUnported("GlobalTimer::UpdateViewport");
-	return {};
-}
-
-bool GlobalTimer::Update()
-{
-	ReportUnported("GlobalTimer::Update");
-	return {};
-}
-
-void GlobalTimer::SetFadeToColor(tick_t Count, unsigned short factor)
-{
-	ReportUnported("GlobalTimer::SetFadeToColor");
-}
-
-void GlobalTimer::SetScreenShake(const Point& shake, int count)
-{
-	ReportUnported("GlobalTimer::SetScreenShake");
 }
 
 void GlobalTimer::DoFadeStep(ieDword count)

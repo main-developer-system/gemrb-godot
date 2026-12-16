@@ -26,7 +26,10 @@ for a, b in (('#include "PluginMgr.h"\n', '#include "Plugin.h"\n#include "SClass
              ('#include "TableMgr.h" //needed for autotable\n', '#include "Tables.h"\n'),
              ('#include "TableMgr.h"\n', '#include "Tables.h"\n'),
              ('#include "Logging/Logging.h"\n', '#include "Log.h"\n'),
-             ('#include "Streams/', '#include "'), ('#include "Scriptable/', '#include "'),
+             ('#include "Audio/Playback.h"', '#include "Audio.h"'), ('#include "Plugins/', '#include "'),
+             ('#include "Audio/', '#include "'), ('#include "Video/', '#include "'), ('#include "GUI/', '#include "'),
+             ('#include "Streams/', '#include "'), ('#include "Logging/Logging.h"', '#include "Log.h"'),
+             ('#include "Strings/', '#include "'), ('#include "System/', '#include "'), ('#include "Scriptable/', '#include "'),
              ('#include "GameScript/', '#include "script/')):
     c = c.replace(a, b)
 
@@ -38,7 +41,8 @@ def _exists(m):
 
 c = re.sub(r'#include "([^"]+)"[^\n]*\n', _exists, c)
 if 'core->' in c or 'gamedata->' in c:
-    c = c.replace('#include', '#include "Interface.h"\n#include', 1)
+    # GemRB's Interface.h brings GameData.h; ours declares it only
+    c = c.replace('#include', '#include "Interface.h"\n#include "GameData.h"\n#include', 1)
 c = re.sub(r'\bAutoTable\b', 'auto', c)
 c = re.sub(r'(?<![>.\w])gamedata->', 'core->gamedata->', c)
 for lvl, o in (('WARNING', 'Warning'), ('ERROR', 'Error'), ('DEBUG', 'Debug'), ('MESSAGE', 'Message'), ('FATAL', 'Error')):
@@ -46,6 +50,9 @@ for lvl, o in (('WARNING', 'Warning'), ('ERROR', 'Error'), ('DEBUG', 'Debug'), (
 # our additions that replace GemRB's plugin registration (MakePluginHolder specialisations)
 if os.path.exists(extra):
     c += '\n' + open(extra).read()
+sys.path.insert(0, here)
+import port_replace
+c = port_replace.apply(name, c)
 open(dst, 'w').write(c)
 deferred = os.path.join(root, 'src', 'core', 'deferred', name + '.cpp.txt')
 if os.path.exists(deferred):

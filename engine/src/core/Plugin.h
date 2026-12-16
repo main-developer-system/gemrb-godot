@@ -43,4 +43,26 @@ public:
 template<class T>
 PluginHolder<T> MakePluginHolder(int classID);
 
+// PluginMgr.h GetImporter: a fresh importer for the class id, opened on str when given
+// (GemRB's ImporterPlugin::GetImporter; the importer then owns str, and str is deleted
+// when there is no importer or it fails to open it).
+template<typename T>
+PluginHolder<T> GetImporter(int classID)
+{
+	return MakePluginHolder<T>(classID);
+}
+
+template<typename T>
+PluginHolder<T> GetImporter(int classID, DataStream* str)
+{
+	if (!str) return nullptr;
+	auto plugin = MakePluginHolder<T>(classID);
+	if (!plugin) {
+		delete str;
+		return nullptr;
+	}
+	if (!plugin->Open(str)) return nullptr;
+	return plugin;
+}
+
 } // namespace ie

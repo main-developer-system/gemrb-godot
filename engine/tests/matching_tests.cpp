@@ -10,7 +10,8 @@
 #include "../src/core/Map.h"
 #include "../src/core/ResourceManager.h"
 #include "../src/core/Tables.h"
-#include "../src/core/WedFile.h"
+#include "../src/core/SClassID.h"
+#include "../src/core/TileMapMgr.h"
 #include "../src/core/ie_stats.h"
 #include "../src/core/script/Matching.h"
 #include "../src/core/script/GSUtils.h"
@@ -53,13 +54,27 @@ int main(int argc, char** argv)
 	} stopScheduler;
 	if (!InitializeIEScript(gd)) return 1;
 
-	WedFile w;
-	if (!w.Open(rm.Get(ResRef("ar0602"), RES_WED))) return 1;
-	auto props = MakeTileProps(gd, ResRef("ar0602"), Size(w.Overlays()[0].width * 64, w.Overlays()[0].height * 64), true);
+	// the area's tile map and search map as GemRB's AREImporter makes them, without its
+	// creatures, so only the test's own actors are on it
+	auto tmm = GetImporter<TileMapMgr>(IE_WED_CLASS_ID, gd.GetResourceStream(ResRef("ar0602"), RES_WED));
+	if (!tmm) return 1;
+	TileMap* tm = tmm->GetTileMap(nullptr);
+	if (!tm) return 1;
+	auto props = MakeAreaTileProps(gd, ResRef("ar0602"), tm->GetMapSize(), true);
 	if (!props) return 1;
-	Map map(std::move(*props));
+	// the game owns its maps (Game::~Game deletes them), as an area loaded by Game::LoadMap
+	Map& map = *new Map(tm, std::move(*props), nullptr);
+	map.SetScriptName(ieVariable("AR0602"));
+	core->GetGame()->AddMap(&map);
 
-	Actor pc, enemy, neutral, farEnemy;
+	// the party member belongs to the game once it joins (Game::~Game deletes the party)
+	// creatures as GemRB makes them (an Actor always comes from a CRE): a guard of the
+	// demo, renamed and re-allied for each role
+	auto cre = [&]() -> Actor& { return *gd.GetCreature(ResRef("ddguard1")); };
+	Actor& pc = cre();
+	Actor& enemy = cre();
+	Actor& neutral = cre();
+	Actor& farEnemy = cre();
 	pc.SetScriptName("hero");
 	enemy.SetScriptName("goblin");
 	neutral.SetScriptName("villager");
@@ -73,13 +88,17 @@ int main(int argc, char** argv)
 		a->appearance = 0xffffff;
 		a->BaseStats = a->Modified;
 	}
-	core->GetGame()->PCs = { &pc };
-	pc.InParty = 1;
+	core->GetGame()->JoinParty(&pc, JP_JOIN);
 	// open floor in the Irenicus dungeon's entry room
-	map.AddActor(&pc, Point(1600, 1200));
-	map.AddActor(&enemy, Point(1700, 1200));
-	map.AddActor(&neutral, Point(1500, 1250));
-	map.AddActor(&farEnemy, Point(200, 200)); // far outside visual range
+	auto place = [&](Actor& a, Point p) {
+		a.SetPos(p);
+		map.AddActor(&a, true); // GemRB: init sets the actor's map
+	};
+	place(pc, Point(1600, 1200));
+	place(enemy, Point(1700, 1200));
+	place(neutral, Point(1500, 1250));
+	place(farEnemy, Point(200, 200)); // far outside visual range
+	map.UpdateFog(); // what the party sees (GemRB runs this every tick in Map::UpdateScripts)
 
 	std::printf("object matching on AR0602 (%d actors)\n", map.GetActorCount(true));
 	Check(GetScriptableFromObject(&pc, Obj(0, nullptr, "goblin").get()) == &enemy, "by script name");
@@ -112,7 +131,6 @@ int main(int argc, char** argv)
 
 	// triggers, through the compiled form a BCS uses
 	std::printf("triggers\n");
-	map.SetAreaRef("ar0602");
 	auto Tr = [&](const char* text, Scriptable* who) {
 		Holder<Trigger> t = GenerateTrigger(text);
 		return t && t->Evaluate(who) != 0;
@@ -135,7 +153,6 @@ int main(int argc, char** argv)
 	Check(Tr("True()", &pc) && !Tr("False()", &pc), "True and False");
 
 	for (Actor* a : { &pc, &enemy, &neutral, &farEnemy }) map.RemoveActor(a);
-	core->GetGame()->PCs.clear();
 	std::printf("%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);
 	core->Shutdown();
 	return failures ? 1 : 0;

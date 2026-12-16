@@ -130,7 +130,7 @@ public:
 	{
 		if (EnableRollFeedback()) {
 			String fmt = ResolveStringRef(stridx);
-			String formatted = std::format(fmt, std::forward<ARGS>(args)...);
+			String formatted = FormatString(fmt, args...);
 			DisplayStringName(std::move(formatted), color, speaker);
 		}
 	}

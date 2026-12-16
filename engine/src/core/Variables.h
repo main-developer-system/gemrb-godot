@@ -53,6 +53,11 @@ inline ieVariable MakeVariable(std::string_view sv)
 	return ieVariable(out);
 }
 
+inline ieVariable MakeVariable(const ieVariable& v)
+{
+	return MakeVariable(v.view());
+}
+
 // needs to be insertion ordered (saved games write variables in creation order)
 class ieVarsMap {
 	using map_t = std::unordered_map<ieVariable, ieDword, VariableHashCI>;

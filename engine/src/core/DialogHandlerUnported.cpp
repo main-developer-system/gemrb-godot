@@ -3,6 +3,15 @@
 // GemRB's DialogHandler.cpp that wait for classes not ported yet. Rerun port_core_unit.py when
 // they arrive; this file then shrinks or disappears.
 #include "DialogHandler.h"
+#include "DisplayMessage.h"
+#include "Game.h"
+#include "GameData.h"
+#include "Interface.h"
+#include "Map.h"
+#include "ScriptEngine.h"
+#include "TableMgr.h"
+#include "GameControl.h"
+#include "script/GameScript.h"
 
 #include "script/ScriptUnported.h"
 
@@ -22,11 +31,6 @@ bool DialogHandler::InitDialog(Scriptable* spk, Scriptable* tgt, const ResRef& d
 void DialogHandler::EndDialog(bool try_to_break)
 {
 	ReportUnported("DialogHandler::EndDialog");
-}
-
-void DialogHandler::DialogChooseInitial(Scriptable* target, Actor* tgta) const
-{
-	ReportUnported("DialogHandler::DialogChooseInitial");
 }
 
 int DialogHandler::DialogChooseTransition(unsigned int choose, Scriptable*& target, Actor*& tgta, Actor* speaker)

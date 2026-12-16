@@ -4,6 +4,8 @@
 
 #include "CharAnimations.h"
 
+#include "Interface.h"
+
 #include "Log.h"
 
 #include <mutex>
@@ -689,6 +691,10 @@ void CharAnimations::DropAnims()
 {
 	Anims.fill({});
 }
+
+CharAnimations::CharAnimations(unsigned int AnimID, ieDword ArmourLevel)
+	: CharAnimations(*core->gamedata, AnimID, ArmourLevel)
+{}
 
 CharAnimations::~CharAnimations(void)
 {

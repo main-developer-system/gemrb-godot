@@ -1,0 +1,327 @@
+// ---- deferred: no matching function for call to 'format'
+void Scriptable::DisplaySpellCastMessage(ieDword tgt, const Spell* spl) const
+{
+	if (!core->HasFeedback(FT_CASTING)) return;
+
+	// caster - Casts spellname : target OR
+	// caster - spellname : target (repeating spells)
+	const Scriptable* target = nullptr;
+	if (tgt) {
+		target = area->GetActorByGlobalID(tgt);
+		if (!target) {
+			target = core->GetGame()->GetActorByGlobalID(tgt);
+		}
+	}
+
+	const String& spell = core->GetString(spl->SpellName);
+	if (!spell.empty() && Type == ST_ACTOR) {
+		String str;
+		if (target) {
+			// no "Casts " prefix for special powers (the originals erroneously left the space in)
+			if (spl->SpellType == IE_SPL_INNATE) {
+				str = std::format(u"{} : {}", spell, target->GetName());
+			} else {
+				const String msg = core->GetString(HCStrings::ActionCast, STRING_FLAGS::NONE);
+				str = std::format(u"{} {} : {}", msg, spell, target->GetName());
+			}
+		} else {
+			str = std::format(u"{} : {}", spell, GetName());
+		}
+		displaymsg->DisplayStringName(std::move(str), GUIColors::WHITE, this);
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'GetSpellDistance'
+void Scriptable::CastSpellEnd(int level, bool keepStance)
+{
+	const Spell* spl = core->gamedata->GetSpell(SpellResRef); // this was checked before we got here
+	if (!spl) {
+		return;
+	}
+	int nSpellType = spl->SpellType;
+	core->gamedata->FreeSpell(spl, SpellResRef, false);
+
+	Actor* caster = Scriptable::As<Actor>(this);
+	if (caster && !keepStance) {
+		caster->SetStance(IE_ANI_CONJURE);
+	}
+	if (level == 0) {
+		if (caster) {
+			level = caster->GetCasterLevel(nSpellType);
+		} else {
+			//default caster level is 1
+			level = 1;
+		}
+	}
+
+	if (SpellHeader == -1) {
+		objects.LastSpellTarget = 0;
+		return;
+	}
+	if (!objects.LastSpellTarget) {
+		SpellHeader = -1;
+		return;
+	}
+	if (!SpellResRef[0]) {
+		return;
+	}
+	if (!area) {
+		Log(LogLevel::Error, "Scriptable", "CastSpellEnd: lost area, skipping {}!", SpellResRef);
+		ResetCastingState(caster);
+		return;
+	}
+
+	if (caster && caster->PCStats && !keepStance) {
+		caster->PCStats->RegisterFavourite(SpellResRef, Favourite::Spell);
+	}
+
+	if (!keepStance) {
+		core->GetAudioPlayback().Play(spl->CompletionSound, AudioPreset::Spatial, SFXChannel::Missile, Pos);
+	}
+
+	//if the projectile doesn't need to follow the target, then use the target position
+	CreateProjectile(SpellResRef, objects.LastSpellTarget, level, GetSpellDistance(SpellResRef, this) == 0x7fffffff);
+
+	// the original engine saves lasttrigger only in case of SpellCast, so we have to differentiate
+	ieDword oldLastTrigger = objects.LastTrigger;
+	// NOTE: unused in iwd2, so the fact that it has no stored spelltype is of no consequence
+	ieDword spellID = ResolveSpellNumber(SpellResRef);
+	switch (nSpellType) {
+		case 1:
+			SendTriggerToAll(TriggerEntry(trigger_spellcast, GetGlobalID(), spellID));
+			break;
+		case 2:
+			SendTriggerToAll(TriggerEntry(trigger_spellcastpriest, GetGlobalID(), spellID));
+			break;
+		default:
+			SendTriggerToAll(TriggerEntry(trigger_spellcastinnate, GetGlobalID(), spellID));
+			break;
+	}
+
+	Scriptable* target = area->GetScriptableByGlobalID(objects.LastSpellTarget);
+	if (target) {
+		target->AddTrigger(TriggerEntry(trigger_spellcastonme, GetGlobalID(), spellID));
+		target->objects.LastSpellOnMe = spellID;
+	}
+	// restore LastTrigger as bg2 otygrate.bcs relies on it; mangles trigger_spellcast for the caster
+	objects.LastTrigger = oldLastTrigger;
+
+	ResetCastingState(caster);
+}
+
+// ---- deferred: cannot initialize a parameter of type 'ieStrRef' with an rvalue of type 'ie::HCStrings'
+// checks if a party-friendly actor is nearby and if so, if it recognizes the spell
+// this enemy just started casting
+void Scriptable::SpellcraftCheck(const Actor* caster, const ResRef& spellRef)
+{
+	if (!third || !caster || caster->GetStat(IE_EA) <= EA_CONTROLLABLE || !area) {
+		return;
+	}
+
+	const Spell* spl = core->gamedata->GetSpell(spellRef);
+	assert(spl); // only a bad surge could make this fail and we want to catch it
+	int AdjustedSpellLevel = spl->SpellLevel + 15;
+	std::vector<Actor*> neighbours = area->GetAllActorsInRadius(caster->Pos, GA_NO_DEAD | GA_NO_ENEMY | GA_NO_SELF | GA_NO_UNSCHEDULED, caster->GetVisualRange(), this);
+	for (const auto& detective : neighbours) {
+		// disallow neutrals from helping the party
+		if (detective->GetStat(IE_EA) > EA_CONTROLLABLE) {
+			continue;
+		}
+		if (detective->GetSkill(IE_SPELLCRAFT) <= 0) {
+			continue;
+		}
+
+		// ~Spellcraft check (d20 roll + Spellcraft level + int mod) %d vs. (spell level + 15)  = %d.   (Int mod = %d)~
+		int Spellcraft = core->Roll(1, 20, 0) + detective->GetStat(IE_SPELLCRAFT);
+		int IntMod = detective->GetAbilityBonus(IE_INT);
+
+		if ((Spellcraft + IntMod) > AdjustedSpellLevel) {
+			// eg. .:Casts Word of Recall:.
+			const String castmsg = core->GetString(HCStrings::Casts);
+			const String spellname = core->GetString(spl->SpellName);
+			overHead.SetText(std::format(u".:{} {}:.", castmsg, spellname));
+			displaymsg->DisplayRollStringName(ieStrRef::ROLL15, GUIColors::LIGHTGREY, detective, Spellcraft + IntMod, AdjustedSpellLevel, IntMod);
+			break;
+		}
+	}
+	core->gamedata->FreeSpell(spl, spellRef, false);
+}
+
+// ---- deferred: cannot initialize a parameter of type 'ieStrRef' with an rvalue of type 'ie::HCStrings'
+// returns 1 if wild surge substitution failed, 0 otherwise (surged or not)
+int Scriptable::CheckWildSurge()
+{
+	//no need to check for 3rd ed rules, because surgemod or forcesurge need to be nonzero to get a surge
+	if (Type != ST_ACTOR) {
+		return 0;
+	}
+	if (core->InCutSceneMode()) {
+		return 0;
+	}
+
+	Actor* caster = (Actor*) this;
+
+	int roll = core->Roll(1, 100, 0);
+	if (!((roll <= 5 && caster->Modified[IE_SURGEMOD]) || caster->Modified[IE_FORCESURGE])) {
+		return 0;
+	}
+
+	ResRef oldSpellResRef;
+	oldSpellResRef = SpellResRef;
+	const Spell* spl = core->gamedata->GetSpell(oldSpellResRef); // this was checked before we got here
+	// ignore non-magic "spells"
+	if (spl->Flags & (SF_HLA | SF_TRIGGER)) {
+		core->gamedata->FreeSpell(spl, oldSpellResRef, false);
+		return 0;
+	}
+
+	// some effects, if present, disable wild surges for the whole spell
+	if (spl->ContainsTamingOpcode()) {
+		return 0;
+	}
+
+	int check = roll + caster->Modified[IE_SURGEMOD];
+	if (caster->Modified[IE_FORCESURGE] != 7) {
+		// skip the caster level bonus if we're already in a complicated surge
+		check += caster->GetCasterLevel(spl->SpellType);
+	}
+	if (caster->Modified[IE_CHAOSSHIELD]) {
+		// avert the surge and decrease the chaos shield counter
+		check = 0;
+		caster->fxqueue.DecreaseParam1OfEffect(fx_chaosshield_ref, 1);
+		displaymsg->DisplayConstantStringName(HCStrings::ChaosShield, GUIColors::LIGHTGREY, caster);
+	}
+
+	// hundred or more means a normal cast; same for negative values (for absurd antisurge modifiers)
+	if ((check > 0) && (check < 100)) {
+		// display feedback: Wild Surge: bla bla
+		// look up the spell in the "check" row of wildmag.2da
+		const SurgeSpell& surgeSpell = core->gamedata->GetSurgeSpell(check - 1);
+		const String s1 = core->GetString(HCStrings::WildSurge, STRING_FLAGS::NONE);
+		const String s2 = core->GetString(surgeSpell.message, STRING_FLAGS::NONE);
+		displaymsg->DisplayStringName(s1 + u" " + s2, GUIColors::WHITE, this);
+
+		if (!core->gamedata->Exists(surgeSpell.spell, IE_SPL_CLASS_ID)) {
+			// handle the hardcoded cases - they'll also fail here
+			if (!HandleHardcodedSurge(surgeSpell.spell, spl, caster)) {
+				// free the spell handle because we need to return
+				core->gamedata->FreeSpell(spl, oldSpellResRef, false);
+				return 1;
+			}
+		} else {
+			// finally change the spell
+			// the hardcoded bunch does it on its own when needed
+			SpellResRef = surgeSpell.spell;
+		}
+	}
+
+	core->gamedata->FreeSpell(spl, oldSpellResRef, false);
+	return 0;
+}
+
+// ---- deferred: 'Explode' does not refer to a template
+bool Scriptable::HandleHardcodedSurge(const ResRef& surgeSpell, const Spell* spl, Actor* caster)
+{
+	// format: ID or ID.param1 or +SPELLREF
+	int types = caster->spellbook.GetTypes();
+	int lvl = spl->SpellLevel - 1;
+	int count, i, tmp, tmp3;
+	Scriptable* target = NULL;
+	Point targetpos(-1, -1);
+	ResRef newSpell;
+	auto parts = Explode<ResRef, ResRef>(surgeSpell, '.', 2);
+
+	int level = caster->GetCasterLevel(spl->SpellType);
+	switch (surgeSpell[0]) {
+		case '+': // cast normally, but also cast SPELLREF first
+			core->ApplySpell(SubStr(surgeSpell, 1), caster, caster, level);
+			break;
+		case '0': // cast spell param1 times
+			count = strtosigned<int>(parts[1].c_str());
+			caster->wildSurgeMods.num_castings = count;
+			break;
+		case '1': // change projectile (id) to param1
+			count = strtosigned<int>(parts[1].c_str());
+			caster->wildSurgeMods.projectile_id = count;
+			break;
+		case '2': // also target target type param1
+			count = strtosigned<int>(parts[1].c_str());
+			caster->wildSurgeMods.target_type = count;
+			caster->wildSurgeMods.target_change_type = WSTC_ADDTYPE;
+			break;
+		case '3': // (wild surge) roll param1 more times
+			count = strtosigned<int>(parts[1].c_str());
+			// force surge and then cast
+			// force the surge roll to be < 100, so we cast a spell from the surge table
+			tmp = caster->Modified[IE_FORCESURGE];
+			tmp3 = caster->WMLevelMod; // also save caster level; the original didn't reroll the bonus
+			caster->Modified[IE_FORCESURGE] = 7;
+			if (objects.LastSpellTarget) {
+				target = area->GetActorByGlobalID(objects.LastSpellTarget);
+				if (!target) {
+					target = core->GetGame()->GetActorByGlobalID(objects.LastSpellTarget);
+				}
+			}
+			if (objects.LastTargetPos.IsInvalid()) {
+				targetpos = objects.LastTargetPos;
+			} else if (target) {
+				targetpos = target->Pos;
+			}
+			// SpellResRef still contains the original spell and we need to keep it that way
+			// as any of the rerolls could result in a "spell cast normally" (non-surge)
+			for (i = 0; i < count; i++) {
+				if (target) {
+					caster->CastSpell(target, false, true, false, level);
+					newSpell = SpellResRef;
+					caster->WMLevelMod = tmp3;
+					caster->CastSpellEnd(level, true);
+				} else {
+					caster->CastSpellPoint(targetpos, false, true, false, level);
+					newSpell = SpellResRef;
+					caster->WMLevelMod = tmp3;
+					caster->CastSpellPointEnd(level, true);
+				}
+				// reset the ref, since CastSpell*End destroyed it
+				SpellResRef = newSpell;
+			}
+			caster->Modified[IE_FORCESURGE] = tmp;
+			break;
+		case '4': // change the target type to param1
+			count = strtosigned<int>(parts[1].c_str());
+			caster->wildSurgeMods.target_type = count;
+			caster->wildSurgeMods.target_change_type = WSTC_SETTYPE;
+			break;
+		case '5': // change the target to a random actor
+			caster->wildSurgeMods.target_change_type = WSTC_RANDOMIZE;
+			break;
+		case '6': // change saving throw (+param1)
+			count = strtosigned<int>(parts[1].c_str());
+			caster->wildSurgeMods.saving_throw_mod = count;
+			break;
+		case '7': // random spell of the same level
+			// change this if we ever want the surges to respect the original type
+			for (i = 0; i < types; i++) {
+				unsigned int spellCount = caster->spellbook.GetKnownSpellsCount(i, lvl);
+				if (!spellCount) continue;
+				int id = core->Roll(1, spellCount, -1);
+				auto ck = caster->spellbook.GetKnownSpell(i, lvl, id);
+				if (ck) {
+					SpellResRef = ck->SpellResRef;
+					break;
+				}
+			}
+			break;
+		case '8': // set projectile speed to param1 %
+			count = strtosigned<int>(parts[1].c_str());
+			caster->wildSurgeMods.projectile_speed_mod = count;
+			break;
+		default:
+			SpellHeader = -1;
+			SpellResRef.Reset();
+			Log(LogLevel::Error, "Scriptable", "New spell not found, aborting cast mid-surge!");
+			caster->SetStance(IE_ANI_READY);
+			return false;
+	}
+	return true;
+}
+

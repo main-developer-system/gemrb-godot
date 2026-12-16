@@ -4,14 +4,26 @@
 // code reads the same.
 #pragma once
 
+#include "errors.h"
+
+#include <strings.h>
+// GemRB Strings/CString.h (non-Windows)
+#ifndef strnicmp
+#define strnicmp strncasecmp
+#define stricmp  strcasecmp
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <format>
+#include <stdexcept>
 #include <limits>
 #include <random>
 #include <string>
@@ -20,10 +32,17 @@
 
 #include "EnumFlags.h"
 #include "Platform.h"
-#include "EnumIndex.h"
 #include "Region.h"
 
+// includes/Platform.h: the Tracy profiler hooks; profiling is off in the port
+#define TRACY(x)
+
 namespace ie {
+
+// Interface.cpp's fatal core exception (GemRB CIE: "core initialisation error")
+struct CIE : std::runtime_error {
+	using std::runtime_error::runtime_error;
+};
 
 // ---- time (GemRB globals.h) -------------------------------------------------
 using tick_t = unsigned long; // milliseconds
@@ -32,6 +51,17 @@ using tick_t = unsigned long; // milliseconds
 
 // Strings/String.h
 using String = std::u16string;
+
+// GemRB Strings/StringConversion.h: UTF-8 to and from the engine's UTF-16 String
+String StringFromUtf8(std::string_view s);
+std::string MBStringFromString(const String& s);
+// fmt::format with a String format chosen at run time (std::format has no char16_t):
+// formats in UTF-8 and converts back
+template<typename... ARGS>
+String FormatString(const String& fmt, ARGS&&... args)
+{
+	return StringFromUtf8(std::vformat(MBStringFromString(fmt), std::make_format_args(args...)));
+}
 // GemRB reads the steady clock directly; the Godot layer may install its own source
 // (for deterministic tests and screenshots).
 tick_t GetMilliseconds();
@@ -138,7 +168,10 @@ inline T CeilDiv(T dividend, T divisor)
 	return (dividend - divisor - 1) / divisor;
 }
 
+} // namespace ie
 // EnumArray, EnumIterator, EnumBitset, EnumIndex: GemRB EnumIndex.h, copied whole
+#include "EnumIndex.h"
+namespace ie {
 
 // ---- FixedSizeString (GemRB Strings/StringView + FixedSizeString) -------------
 // Case-preserving, compares case-insensitively, silently truncates to N chars.
@@ -182,6 +215,12 @@ public:
 	FixedString(const char* s) { Assign(s ? std::string_view(s) : std::string_view()); } // NOLINT
 	template<size_t M>
 	FixedString(const FixedString<M>& o) { Assign(o.view()); } // NOLINT
+	// CString.h FixedSizeString: true when not empty
+	explicit operator bool() const noexcept { return buf[0] != 0; }
+	// GemRB's FixedSizeString takes any of its string types; ResRef is one of them there
+	template<typename S>
+		requires requires(const S& s) { { s.c_str() } -> std::convertible_to<const char*>; } && (!std::is_convertible_v<const S&, std::string_view>)
+	FixedString(const S& s) { Assign(std::string_view(s.c_str())); } // NOLINT
 
 	void Assign(std::string_view s)
 	{
@@ -275,5 +314,61 @@ struct std::formatter<std::array<T, N>> : std::formatter<std::string_view> {
 		}
 		s += "]";
 		return std::formatter<std::string_view>::format(s, ctx);
+	}
+};
+
+// fmt formats a scoped enum as its underlying number (GemRB relies on that, e.g. Verbal
+// in Actor's logs); std::format needs to be told
+template<typename E>
+	requires std::is_enum_v<E>
+struct std::formatter<E> : std::formatter<std::underlying_type_t<E>> {
+	auto format(E e, std::format_context& ctx) const
+	{
+		return std::formatter<std::underlying_type_t<E>>::format(std::underlying_type_t<E>(e), ctx);
+	}
+};
+
+// fmt formats GemRB's UTF-16 String; std::format writes it as UTF-8
+template<>
+struct std::formatter<std::u16string> : std::formatter<std::string_view> {
+	auto format(const std::u16string& s, std::format_context& ctx) const
+	{
+		return std::formatter<std::string_view>::format(ie::MBStringFromString(s), ctx);
+	}
+};
+
+// fmt prints an exception as its what() (GemRB logs caught exceptions that way)
+template<typename E>
+	requires std::is_base_of_v<std::exception, E>
+struct std::formatter<E> : std::formatter<std::string_view> {
+	auto format(const E& e, std::format_context& ctx) const
+	{
+		return std::formatter<std::string_view>::format(e.what(), ctx);
+	}
+};
+
+// GemRB Strings/StringConversion.h: fmt::WideToChar logs a String as multibyte text
+namespace fmt {
+
+struct WideToChar {
+	const ie::String& string;
+};
+
+// fmt::println, as GemRB's dumps print (std::println arrives with C++23)
+template<typename... ARGS>
+void println(std::format_string<ARGS...> f, ARGS&&... args)
+{
+	std::string s = std::format(f, std::forward<ARGS>(args)...);
+	s += '\n';
+	std::fputs(s.c_str(), stdout);
+}
+
+}
+
+template<>
+struct std::formatter<fmt::WideToChar> : std::formatter<std::string_view> {
+	auto format(const fmt::WideToChar& wstr, std::format_context& ctx) const
+	{
+		return std::formatter<std::string_view>::format(ie::MBStringFromString(wstr.string), ctx);
 	}
 };

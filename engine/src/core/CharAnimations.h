@@ -146,13 +146,6 @@ struct EquipResRefData;
 using AnimRef = FixedString<2>;
 
 // GemRB core/Palette.h
-struct RGBModifier {
-	Color rgb;
-	int speed = 0;
-	int phase = 0;
-	enum Type { NONE, ADD, TINT, BRIGHTEN } type = NONE;
-	bool locked = false;
-};
 
 class CharAnimations {
 public:
@@ -181,6 +174,7 @@ public:
 	bool lockPalette = false;
 
 	CharAnimations(GameData& gd, unsigned int AnimID, ieDword ArmourLevel);
+	CharAnimations(unsigned int AnimID, ieDword ArmourLevel); // GemRB's: the engine's game data
 	CharAnimations(const CharAnimations&) = delete;
 	~CharAnimations();
 	CharAnimations& operator=(const CharAnimations&) = delete;

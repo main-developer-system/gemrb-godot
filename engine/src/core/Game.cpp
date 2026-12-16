@@ -1,33 +1,221 @@
+// SPDX-FileCopyrightText: 2004 Contributors to the GemRB project <https://gemrb.org>
+//
 // SPDX-License-Identifier: GPL-2.0-or-later
+
+// This class represents the .gam (savegame) file in the engine
+
 #include "Game.h"
 
-#include "Actor.h"
-#include "Map.h"
-#include "PathFinderScheduler.h"
+#include "defsounds.h"
 #include "ie_stats.h"
+#include "strrefs.h"
+
+#include "DisplayMessage.h"
+#include "GameData.h"
+#include "Interface.h"
+#include "Map.h"
+#include "MapMgr.h"
+#include "MusicMgr.h"
+#include "Particles.h"
+#include "ScriptEngine.h"
+#include "Spell.h"
+#include "TableMgr.h"
+
+#include "GameControl.h"
+#include "script/GSUtils.h"
+#include "script/GameScript.h"
+#include "DataStream.h"
 
 #include <algorithm>
+#include <iterator>
+#include <utility>
+#include <vector>
+#include "MapMgr.h"
+#include "SClassID.h"
 
 namespace ie {
 
-Actor* Game::FindPC(const ieVariable& scriptingName) const
-{
-	for (auto pc : PCs) {
-		if (pc->GetScriptName() == scriptingName) return pc;
+struct HealingResource {
+	ResRef resRef;
+	Actor* caster = nullptr;
+	int amounthealed = 0;
+	int amount = 0;
+	HealingResource(const ResRef& ref, Actor* cha, ieWord ah, ieWord a)
+		: resRef(ref), caster(cha), amounthealed(ah), amount(a) {}
+	HealingResource() noexcept = default;
+	bool operator<(const HealingResource& str) const
+	{
+		return (amounthealed < str.amounthealed);
 	}
-	return nullptr;
+};
+
+struct Injured {
+	int hpneeded;
+	Actor* character;
+	Injured(int hps, Actor* cha)
+		: hpneeded(hps), character(cha)
+	{
+		// already done
+	}
+	bool operator<(const Injured& str) const
+	{
+		return (hpneeded < str.hpneeded);
+	}
+};
+
+#define MAX_MAPS_LOADED 1
+
+Game::Game(void)
+	: Scriptable(ST_GLOBAL)
+{
+	SetScript(core->GlobalScript, 0);
+	weather = std::make_unique<Particles>(200);
+	weather->SetRegion(0, 0, core->config.Width, core->config.Height);
+
+	//loading master areas
+	AutoTable table = core->gamedata->LoadTable("mastarea");
+	if (table) {
+		TableMgr::index_t i = table->GetRowCount();
+		mastarea.reserve(i);
+		while (i--) {
+			mastarea.push_back(ResRef(table->GetRowName(i)));
+		}
+	}
+
+	//loading rest/daylight switching movies (only bg2 has them)
+	std::fill(std::begin(restmovies), std::end(restmovies), ResRef("********"));
+	std::fill(std::begin(daymovies), std::end(daymovies), ResRef("********"));
+	std::fill(std::begin(nightmovies), std::end(nightmovies), ResRef("********"));
+	table = core->gamedata->LoadTable("restmov");
+	if (table) {
+		for (int i = 0; i < 8; i++) {
+			restmovies[i] = table->QueryField(i, 0);
+			daymovies[i] = table->QueryField(i, 1);
+			nightmovies[i] = table->QueryField(i, 2);
+		}
+	}
+
+	//loading npc starting levels
+	ResRef tn = "npclevel";
+	if (Expansion == GAME_TOB) {
+		tn = "npclvl25";
+	}
+	table = core->gamedata->LoadTable(tn);
+	if (table) {
+		TableMgr::index_t cols = table->GetColumnCount();
+		TableMgr::index_t rows = table->GetRowCount();
+		npclevels.reserve(rows);
+		for (TableMgr::index_t i = 0; i < rows; i++) {
+			npclevels.emplace_back(cols + 1);
+			npclevels[i][0] = table->GetRowName(i);
+			for (TableMgr::index_t j = 0; j < cols; j++) {
+				npclevels[i][j + 1] = table->QueryField(i, j);
+			}
+		}
+	}
+
+	LoadCRTable();
+
+	//FIXME:i'm not sure in this...
+	NoInterrupt();
+}
+
+Game::~Game(void)
+{
+	for (auto map : Maps) {
+		delete map;
+	}
+	for (const auto& pc : PCs) {
+		delete pc;
+	}
+	for (const auto& npc : NPCs) {
+		delete npc;
+	}
+
+	if (crtable) {
+		delete[] crtable;
+	}
+
+	if (mazedata) {
+		free(mazedata);
+	}
 }
 
 static bool IsAlive(const Actor* pc)
 {
-	return !(pc->GetStat(IE_STATE_ID) & STATE_DEAD);
+	if (pc->GetStat(IE_STATE_ID) & STATE_DEAD) {
+		return false;
+	}
+	return true;
 }
 
-// PCs is kept in party order, so the party slot is the index + 1
+void Game::ReversePCs() const
+{
+	for (const auto& pc : PCs) {
+		pc->InParty = static_cast<ieByte>(PCs.size()) - pc->InParty + 1;
+	}
+	core->SetEventFlag(EF_PORTRAIT | EF_SELECTION);
+}
+
+int Game::FindPlayer(unsigned int partyID) const
+{
+	for (unsigned int slot = 0; slot < PCs.size(); slot++) {
+		if (PCs[slot]->InParty == partyID) {
+			return slot;
+		}
+	}
+	return -1;
+}
+
 Actor* Game::FindPC(unsigned int partyID) const
 {
-	if (partyID == 0 || partyID > PCs.size()) return nullptr;
-	return PCs[partyID - 1];
+	for (const auto& pc : PCs) {
+		if (pc->InParty == partyID) return pc;
+	}
+	return nullptr;
+}
+
+Actor* Game::FindPC(const ieVariable& scriptingName) const
+{
+	for (const auto& pc : PCs) {
+		if (pc->GetScriptName() == scriptingName) {
+			return pc;
+		}
+	}
+	return nullptr;
+}
+
+Actor* Game::FindNPC(unsigned int partyID) const
+{
+	for (const auto& npc : NPCs) {
+		if (npc->InParty == partyID) return npc;
+	}
+	return nullptr;
+}
+
+Actor* Game::FindNPC(const ieVariable& scriptingName) const
+{
+	for (const auto& npc : NPCs) {
+		if (npc->GetScriptName() == scriptingName) {
+			return npc;
+		}
+	}
+	return nullptr;
+}
+
+Actor* Game::GetGlobalActorByGlobalID(ieDword globalID) const
+{
+	for (const auto& pc : PCs) {
+		if (pc->GetGlobalID() == globalID) {
+			return pc;
+		}
+	}
+	for (const auto& npc : NPCs) {
+		if (npc->GetGlobalID() == globalID) {
+			return npc;
+		}
+	}
+	return nullptr;
 }
 
 Actor* Game::GetPC(size_t slot, bool onlyAlive) const
@@ -37,8 +225,12 @@ Actor* Game::GetPC(size_t slot, bool onlyAlive) const
 	}
 	if (onlyAlive) {
 		for (const auto& pc : PCs) {
-			if (!IsAlive(pc)) continue;
-			if (!slot) return pc;
+			if (!IsAlive(pc)) {
+				continue;
+			}
+			if (!slot) {
+				return pc;
+			}
 			--slot;
 		}
 		return nullptr;
@@ -46,83 +238,362 @@ Actor* Game::GetPC(size_t slot, bool onlyAlive) const
 	return PCs[slot];
 }
 
+int Game::InStore(const Actor* pc) const
+{
+	for (unsigned int i = 0; i < NPCs.size(); i++) {
+		if (NPCs[i] == pc) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+int Game::InParty(const Actor* pc) const
+{
+	for (unsigned int i = 0; i < PCs.size(); i++) {
+		if (PCs[i] == pc) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+int Game::DelPC(unsigned int slot, bool autoFree)
+{
+	if (slot >= PCs.size()) {
+		return -1;
+	}
+	if (!PCs[slot]) {
+		return -1;
+	}
+	SelectActor(PCs[slot], false, SELECT_NORMAL);
+	if (autoFree) {
+		delete (PCs[slot]);
+	}
+	std::vector<Actor*>::iterator m = PCs.begin() + slot;
+	PCs.erase(m);
+	return 0;
+}
+
+int Game::DelNPC(unsigned int slot, bool autoFree)
+{
+	if (slot >= NPCs.size()) {
+		return -1;
+	}
+	if (!NPCs[slot]) {
+		return -1;
+	}
+	if (autoFree) {
+		delete (NPCs[slot]);
+	}
+	std::vector<Actor*>::iterator m = NPCs.begin() + slot;
+	NPCs.erase(m);
+	return 0;
+}
+
+void Game::ResolveItemExpiry() const
+{
+	const ieDword hour = GameTime / core->Time.hour_size;
+	for (const Actor* pc : PCs) {
+		pc->inventory.ResolveItemExpiry(hour);
+	}
+	for (const Actor* npc : NPCs) {
+		npc->inventory.ResolveItemExpiry(hour);
+	}
+}
+
+//i'm sure this could be faster
+void Game::ConsolidateParty() const
+{
+	int max = (int) PCs.size();
+	for (int i = 1; i <= max;) {
+		if (FindPlayer(i) != -1) {
+			i++;
+			continue;
+		}
+
+		for (const auto& pc : PCs) {
+			if (pc->InParty > i) {
+				pc->InParty--;
+			}
+		}
+	}
+	for (const auto& pc : PCs) {
+		pc->RefreshEffects();
+
+		// restore modal spell, including the main bardsong
+		// but iwds offer multiple bardsongs to choose from, stored as the first quickspell
+		const ResRef& spellRef = pc->PCStats->QuickSpells[0];
+		const Spell* spell = core->gamedata->GetSpell(spellRef);
+		if (spell && spell->SpellType == IE_SPL_SONG) {
+			pc->SetModalSpell(pc->Modal.State, spell->Name);
+			core->gamedata->FreeSpell(spell, spellRef, false);
+		} else {
+			pc->SetModalSpell(pc->Modal.State, {});
+		}
+	}
+}
+
+
+#define PMODE_COUNT 3
+
+void Game::InitActorPos(Actor* actor) const
+{
+	unsigned int ip = (unsigned int) (actor->InParty - 1);
+	AutoTable start = core->gamedata->LoadTable("start");
+	AutoTable strta = core->gamedata->LoadTable("startpos");
+
+	if (!start || !strta) {
+		error("Game", "Game is missing character start data.");
+	}
+	// 0 - single player, 1 - tutorial, 2 - expansion
+	ieDword playmode = core->GetDictionary().Get("PlayMode", 0);
+
+	//Sometimes playmode is set to -1 (in pregenerate)
+	//normally execution shouldn't ever come here, but it actually does
+	//preventing problems by defaulting to the regular entry points
+	if (playmode >= PMODE_COUNT) {
+		playmode = 0;
+	}
+
+	//start.2da row labels
+	static const std::string mode[PMODE_COUNT] = { "NORMAL", "TUTORIAL", "EXPANSION" };
+	const auto& xpos = start->QueryField(mode[playmode], "XPOS");
+	const auto& ypos = start->QueryField(mode[playmode], "YPOS");
+	const auto& area = start->QueryField(mode[playmode], "AREA");
+	const auto& rot = start->QueryField(mode[playmode], "ROT");
+
+	actor->Destination.x = strta->QueryFieldSigned<int>(strta->GetRowIndex(xpos), ip);
+	actor->Destination.y = strta->QueryFieldSigned<int>(strta->GetRowIndex(ypos), ip);
+	actor->SetPos(actor->Destination);
+	actor->HomeLocation = actor->Pos;
+	actor->SetOrientation(ClampToOrientation(strta->QueryFieldSigned<int>(strta->GetRowIndex(rot), ip)), false);
+
+	strta = core->gamedata->LoadTable("startare");
+	if (strta) {
+		actor->AreaName = strta->QueryField(strta->GetRowIndex(area), 0);
+	} else {
+		actor->AreaName = CurrentArea;
+	}
+}
+
+int Game::JoinParty(Actor* actor, int join)
+{
+	core->SetEventFlag(EF_PORTRAIT);
+	actor->CreateStats(); //create stats if they didn't exist yet
+	actor->InitButtons(actor->GetActiveClass(), false); // init actor's action bar
+	actor->SetBase(IE_EXPLORE, 1);
+	if (join & JP_INITPOS) {
+		InitActorPos(actor);
+	}
+	int slot = InParty(actor);
+	if (slot != -1) {
+		return slot;
+	}
+	size_t size = PCs.size();
+
+	if (join & JP_JOIN) {
+		//update kit abilities of actor
+		ieDword baseclass = 0;
+		if (core->HasFeature(GFFlags::LEVELSLOT_PER_CLASS)) {
+			// get the class for iwd2; luckily there are no NPCs, everyone joins at level 1, so multi-kit annoyances can be ignored
+			baseclass = actor->GetBase(IE_CLASS);
+		}
+		actor->ApplyKit(false, baseclass);
+		//update the quickslots
+		actor->ReinitQuickSlots();
+		//set the joining date
+		actor->PCStats->JoinDate = GameTime;
+		//if the protagonist has the same portrait replace it
+		const Actor* prot = GetPC(0, false);
+		if (prot && (actor->SmallPortrait == prot->SmallPortrait || actor->LargePortrait == prot->LargePortrait)) {
+			AutoTable ptab = core->gamedata->LoadTable("portrait");
+			if (ptab) {
+				actor->SmallPortrait = ptab->QueryField(actor->SmallPortrait, "REPLACEMENT");
+				actor->LargePortrait = ptab->QueryField(actor->LargePortrait, "REPLACEMENT");
+			}
+		}
+
+		if (!size) {
+			Reputation = actor->GetStat(IE_REPUTATION);
+		}
+		AddTrigger(TriggerEntry(trigger_joins, actor->GetGlobalID()));
+	}
+
+	if (join & JP_OVERRIDE) {
+		Actor* actor2 = nullptr;
+		// FindNPC but also checks it's not us
+		for (const auto& npc : NPCs) {
+			if (npc != actor && npc->GetScriptName() == actor->GetScriptName()) {
+				actor2 = npc;
+			}
+		}
+		if (actor2) {
+			int slot2 = InStore(actor2);
+			DelNPC(slot2);
+			actor2->SetPersistent(-1);
+		}
+	}
+
+	slot = InStore(actor);
+	if (slot >= 0) {
+		std::vector<Actor*>::iterator m = NPCs.begin() + slot;
+		NPCs.erase(m);
+	}
+
+	PCs.push_back(actor);
+	if (!actor->InParty) {
+		actor->InParty = (ieByte) (size + 1);
+	}
+
+	if (join & (JP_INITPOS | JP_SELECT)) {
+		actor->Selected = 0; // don't confuse SelectActor!
+		SelectActor(actor, true, SELECT_NORMAL | SELECT_QUIET);
+	}
+
+	return (int) size;
+}
+
 int Game::GetPartySize(bool onlyAlive) const
 {
 	if (onlyAlive) {
 		int count = 0;
 		for (const auto& pc : PCs) {
-			if (IsAlive(pc)) count++;
+			if (!IsAlive(pc)) {
+				continue;
+			}
+			count++;
 		}
 		return count;
 	}
-	return int(PCs.size());
+	return (int) PCs.size();
 }
 
-Actor* Game::FindNPC(const ieVariable& scriptingName) const
+/* sends the hotkey trigger to all selected actors */
+void Game::SendHotKey(unsigned long key) const
 {
-	for (auto npc : NPCs) {
-		if (npc->GetScriptName() == scriptingName) return npc;
+	for (auto actor : selected) {
+		if (actor->IsSelected()) {
+			actor->AddTrigger(TriggerEntry(trigger_hotkey, (ieDword) key));
+		}
 	}
-	return nullptr;
 }
 
-Actor* Game::GetGlobalActorByGlobalID(ieDword globalID) const
+bool Game::SelectPCSingle(int index)
 {
-	for (auto pc : PCs) {
-		if (pc->GetGlobalID() == globalID) return pc;
-	}
-	for (auto npc : NPCs) {
-		if (npc->GetGlobalID() == globalID) return npc;
-	}
-	return nullptr;
+	const Actor* actor = FindPC(index);
+	if (!actor)
+		return false;
+
+	SelectedSingle = index;
+	core->SetEventFlag(EF_SELECTION);
+
+	return true;
 }
 
-Actor* Game::GetActorByGlobalID(ieDword globalID) const
+int Game::GetSelectedPCSingle() const
 {
-	for (auto map : Maps) {
-		if (Actor* actor = map->GetActorByGlobalID(globalID)) return actor;
-	}
-	return GetGlobalActorByGlobalID(globalID);
+	return SelectedSingle;
 }
 
-int Game::InParty(const Actor* pc) const
+Actor* Game::GetSelectedPCSingle(bool onlyAlive) const
 {
-	for (size_t i = 0; i < PCs.size(); ++i) {
-		if (PCs[i] == pc) return int(i);
+	Actor* pc = FindPC(SelectedSingle);
+	if (!pc) return nullptr;
+
+	if (onlyAlive && !IsAlive(pc)) {
+		return nullptr;
 	}
-	return -1;
+	return pc;
 }
 
-void Game::AddMap(Map* map)
+/*
+ * SelectActor() - handle (de)selecting actors.
+ * If selection was changed, runs "SelectionChanged" handler
+ *
+ * actor - either specific actor, or NULL for all
+ * select - whether actor(s) should be selected or deselected
+ * flags:
+ * SELECT_REPLACE - if true, deselect all other actors when selecting one
+ * SELECT_QUIET   - do not run handler if selection was changed. Used for
+ * nested calls to SelectActor()
+ */
+
+bool Game::SelectActor(Actor* actor, bool select, unsigned flags)
 {
-	if (std::find(Maps.begin(), Maps.end(), map) == Maps.end()) Maps.push_back(map);
-	// the viewer has one area at a time, and the party is in it
-	MapIndex = int(Maps.size()) - 1;
-}
+	// actor was not specified, which means all selectables should be (de)selected
+	if (!actor) {
+		for (auto selectee : selected) {
+			selectee->Select(false);
+			selectee->SetOver(false);
+		}
+		selected.clear();
 
-// runs all area scripts
-void Game::UpdateScripts()
-{
-	++Ticks; // GemRB advances Ticks once per game update (Game::AdvanceTime)
-	// the global script (Game::Update) arrives with the saved game, stage 11
+		if (select) {
+			area->SelectActors();
+		}
 
-	// Collect paths the workers finished since the last Sync(), so an actor waiting on one can
-	// claim it in this tick instead of the next.
-	// Must precede Map::UpdateScripts() below, which is where DoStep() consumes foundPaths.
-	PathFinderScheduler::DrainCompletedPathsEarly();
-
-	for (size_t idx = 0; idx < Maps.size(); idx++) {
-		Maps[idx]->Tick();
+		if (!(flags & SELECT_QUIET)) {
+			core->SetEventFlag(EF_SELECTION);
+		}
+		Infravision();
+		return true;
 	}
 
-	// combat music and the party-attack counter come with combat (stage 9)
-	if (StateOverrideTime)
-		StateOverrideTime--;
+	// actor was specified, so we will work with him
+	if (select) {
+		if (!actor->ValidTarget(GA_SELECT | GA_NO_DEAD))
+			return false;
 
-	// sync PathFinderScheduler after all scripts were updated and all unwanted maps deleted
-	PathFinderScheduler::Sync(Maps);
+		// deselect all actors first when exclusive
+		if (flags & SELECT_REPLACE) {
+			if (selected.size() == 1 && actor->IsSelected()) {
+				assert(selected[0] == actor);
+				// already the only selected actor
+				return true;
+			}
+			SelectActor(nullptr, false, SELECT_QUIET);
+		} else if (actor->IsSelected()) {
+			// already selected
+			return true;
+		}
+
+		actor->Select(true);
+		assert(actor->IsSelected());
+		selected.push_back(actor);
+		// potentially update npc area index
+		const Actor* areaViewer = FindPC(NPCAreaViewed - 1);
+		if (areaViewer && !areaViewer->Selected) {
+			NPCAreaViewed = actor->InParty - 1;
+		}
+
+		if (!(flags & SELECT_QUIET) && selected.size() == 1) {
+			actor->PlaySelectionSound();
+		}
+	} else {
+		if (!actor->IsSelected()) {
+			// already not selected
+			return true;
+		}
+		for (auto m = selected.begin(); m != selected.end(); ++m) {
+			if ((*m) == actor) {
+				selected.erase(m);
+				break;
+			}
+		}
+		actor->Select(false);
+		assert(!actor->IsSelected());
+	}
+
+	if (!(flags & SELECT_QUIET)) {
+		core->SetEventFlag(EF_SELECTION);
+	}
+	Infravision();
+	return true;
 }
 
+// Gets sum of party level, if onlyAlive is true, then counts only living PCs
+// If you need average party level, divide this with GetPartySize
 int Game::GetTotalPartyLevel(bool onlyAlive) const
 {
 	int amount = 0;
@@ -137,19 +608,1491 @@ int Game::GetTotalPartyLevel(bool onlyAlive) const
 	return amount;
 }
 
+// Returns map structure (ARE) if it is already loaded in memory
 int Game::FindMap(const ResRef& resRef) const
 {
-	for (size_t i = 0; i < Maps.size(); ++i) {
-		if (resRef == Maps[i]->GetScriptRef()) return int(i);
+	int index = (int) Maps.size();
+	while (index--) {
+		const Map* map = Maps[index];
+		if (resRef == map->GetScriptRef()) {
+			return index;
+		}
 	}
 	return -1;
 }
 
-void Game::RemoveMap(Map* map)
+Map* Game::GetMap(unsigned int index) const
 {
-	PathFinderScheduler::OnMapDeletion(map);
-	std::erase(Maps, map);
-	MapIndex = Maps.empty() ? -1 : int(Maps.size()) - 1;
+	if (index >= Maps.size()) {
+		return nullptr;
+	}
+	return Maps[index];
 }
 
-} // namespace ie
+// ---- ours (tools/port_replace.py, deferred/Game.port-replace.cpp)
+
+// replaces: int Game::LoadMap(
+// GemRB Game::LoadMap without the parts that belong to the Godot side: the load screen
+// (GUI script LoadScreen), the saved-game ARE extraction (saving comes with stage 12) and
+// the reverb (audio, stage 13). Everything else is GemRB's, in its order.
+int Game::LoadMap(const ResRef& resRef, bool /*loadscreen*/)
+{
+	int index = FindMap(resRef);
+	if (index >= 0) {
+		return index;
+	}
+
+	DataStream* ds = core->gamedata->GetResourceStream(resRef, IE_ARE_CLASS_ID);
+	auto mM = GetImporter<MapMgr>(IE_ARE_CLASS_ID, ds);
+	if (!mM) {
+		core->LoadProgress(100);
+		return GEM_ERROR;
+	}
+
+	Map* newMap = mM->GetMap(resRef, IsDay());
+	if (!newMap) {
+		core->LoadProgress(100);
+		return GEM_ERROR;
+	}
+
+	int ret = AddMap(newMap);
+
+	// spawn creatures on a map already in the game
+	for (auto pc : PCs) {
+		if (pc->AreaName == resRef) {
+			newMap->AddActor(pc, false);
+		}
+	}
+
+	PlacePersistents(newMap, resRef);
+	newMap->InitActors();
+
+	//this feature exists in all blackisle games but not in bioware games
+	// make sure to do it after other actors, so UpdateFog can run and
+	// the ignore_can_see key actually filters spawns
+	if (core->HasFeature(GFFlags::SPAWN_INI)) {
+		newMap->UpdateFog();
+		newMap->LoadIniSpawn();
+	}
+
+	core->LoadProgress(100);
+	return ret;
+}
+
+// replaces: Map* Game::GetMap(const ResRef& areaName, bool change)
+// GemRB Game::GetMap. PST's area customization runs the GUI script Maze.CustomizeArea;
+// the GUI scripts are ported to C++ in the GUI stage, which calls it from here.
+Map* Game::GetMap(const ResRef& areaName, bool change)
+{
+	int index = LoadMap(areaName, change);
+	if (index < 0) {
+		return nullptr;
+	}
+
+	if (!change) {
+		return GetMap(index);
+	}
+
+	MapIndex = index;
+	area = GetMap(index);
+	CurrentArea = areaName;
+	if (area->MasterArea) LastMasterArea = areaName;
+	// change the tileset if needed
+	area->ChangeMap(IsDay());
+	area->SetupAmbients();
+	ChangeSong(false, true);
+	Infravision();
+
+	return area;
+}
+// ---- end of ours
+
+bool Game::MasterArea(const ResRef& area) const
+{
+	for (const auto& ma : mastarea) {
+		if (ma == area) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void Game::SetMasterArea(const ResRef& area)
+{
+	if (MasterArea(area)) return;
+	mastarea.push_back(area);
+}
+
+int Game::AddMap(Map* map)
+{
+	if (MasterArea(map->GetScriptRef())) {
+		Maps.insert(Maps.begin(), 1, map);
+		MapIndex++;
+		return 0;
+	}
+	unsigned int i = (unsigned int) Maps.size();
+	Maps.push_back(map);
+	return i;
+}
+
+
+void Game::PlacePersistents(Map* newMap, const ResRef& resRef)
+{
+	// count the number of replaced actors, so we don't need to recheck them
+	// if their max level is still lower than ours, each check would also result in a substitution
+	size_t last = NPCs.size() - 1;
+	for (size_t i = 0; i < NPCs.size(); i++) {
+		if (NPCs[i]->AreaName == resRef) {
+			if (i <= last && CheckForReplacementActor(i)) {
+				i--;
+				last--;
+				continue;
+			}
+			newMap->AddActor(NPCs[i], false);
+			NPCs[i]->SetMap(newMap);
+		}
+	}
+}
+
+/* Loads an area */
+
+
+int Game::AddNPC(Actor* npc)
+{
+	int slot = InStore(npc); //already an npc
+	if (slot != -1) {
+		return slot;
+	}
+	slot = InParty(npc);
+	if (slot != -1) {
+		return -1;
+	} //can't add as npc already in party
+
+	if (core->HasFeature(GFFlags::RULES_3ED) && core->config.SaveAsOriginal) {
+		// iwd2 gimped all this code
+		return -1;
+	}
+	npc->SetPersistent(0);
+	NPCs.push_back(npc);
+
+	if (npc->Selected) {
+		npc->Selected = 0; // don't confuse SelectActor!
+		SelectActor(npc, true, SELECT_NORMAL);
+	}
+
+	return (int) NPCs.size() - 1;
+}
+
+Actor* Game::GetNPC(unsigned int index) const
+{
+	if (index >= NPCs.size()) {
+		return nullptr;
+	}
+	return NPCs[index];
+}
+
+void Game::SwapPCs(unsigned int pc1, unsigned int pc2) const
+{
+	int idx1 = FindPlayer(pc1);
+	int idx2 = FindPlayer(pc2);
+	if (idx1 < 0 || idx2 < 0) {
+		return;
+	}
+
+	ieByte tmp = PCs[idx1]->InParty;
+	PCs[idx1]->InParty = PCs[idx2]->InParty;
+	PCs[idx2]->InParty = tmp;
+	//signal a change of the portrait window
+	core->SetEventFlag(EF_PORTRAIT | EF_SELECTION);
+
+	if (idx1 == 0 || idx2 == 0) {
+		//leader changed
+		FindPC(1)->VerbalConstant(Verbal::Leader, core->gamedata->GetVBData("SPECIAL_COUNT"));
+	}
+}
+
+void Game::DeleteJournalEntry(ieStrRef strRef)
+{
+	size_t i = Journals.size();
+	while (i--) {
+		if (Journals[i]->Text == strRef || strRef == ieStrRef(-1)) {
+			Journals.erase(Journals.begin() + i);
+		}
+	}
+}
+
+void Game::DeleteJournalGroup(ieByte group)
+{
+	size_t i = Journals.size();
+	while (i--) {
+		if (Journals[i]->Group == group) {
+			Journals.erase(Journals.begin() + i);
+		}
+	}
+}
+
+void Game::AddJournalEntry(std::unique_ptr<GAMJournalEntry> entry)
+{
+	Journals.push_back(std::move(entry));
+}
+
+unsigned int Game::GetJournalCount() const
+{
+	return (unsigned int) Journals.size();
+}
+
+GAMJournalEntry* Game::FindJournalEntry(ieStrRef strRef) const
+{
+	for (auto& entry : Journals) {
+		if (entry->Text == strRef) {
+			return entry.get();
+		}
+	}
+
+	return nullptr;
+}
+
+GAMJournalEntry* Game::GetJournalEntry(unsigned int index) const
+{
+	if (index >= Journals.size()) {
+		return nullptr;
+	}
+	return Journals[index].get();
+}
+
+unsigned int Game::GetSavedLocationCount() const
+{
+	return (unsigned int) savedpositions.size();
+}
+
+void Game::ClearSavedLocations()
+{
+	savedpositions.clear();
+}
+
+GAMLocationEntry* Game::GetSavedLocationEntry(unsigned int i)
+{
+	size_t current = savedpositions.size();
+	if (i >= current) {
+		if (i > PCs.size()) {
+			return nullptr;
+		}
+		savedpositions.resize(i + 1);
+		while (current <= i) {
+			savedpositions[current++] = std::make_unique<GAMLocationEntry>();
+		}
+	}
+	return savedpositions[i].get();
+}
+
+unsigned int Game::GetPlaneLocationCount() const
+{
+	return (unsigned int) planepositions.size();
+}
+
+void Game::ClearPlaneLocations()
+{
+	planepositions.clear();
+}
+
+GAMLocationEntry* Game::GetPlaneLocationEntry(unsigned int i)
+{
+	size_t current = planepositions.size();
+	if (i >= current) {
+		if (i > PCs.size()) {
+			return nullptr;
+		}
+		planepositions.resize(i + 1);
+		while (current <= i) {
+			planepositions[current++] = std::make_unique<GAMLocationEntry>();
+		}
+	}
+	return planepositions[i].get();
+}
+
+const ResRef& Game::GetFamiliar(size_t index) const
+{
+	return Familiars[index];
+}
+
+void Game::SetFamiliar(const ResRef& familiar, size_t index)
+{
+	Familiars[index] = familiar;
+}
+
+//reading the challenge rating table for iwd2 (only when needed)
+void Game::LoadCRTable()
+{
+	AutoTable table = core->gamedata->LoadTable("moncrate", true);
+	if (table) {
+		TableMgr::index_t maxrow = table->GetRowCount() - 1;
+		crtable = new CRRow[MAX_LEVEL];
+		for (TableMgr::index_t i = 0; i < MAX_LEVEL; ++i) {
+			//row shouldn't be larger than maxrow
+			TableMgr::index_t row = i < maxrow ? i : maxrow;
+			TableMgr::index_t maxcol = table->GetColumnCount(row) - 1;
+			for (TableMgr::index_t j = 0; j < MAX_CRLEVEL; ++j) {
+				//col shouldn't be larger than maxcol
+				TableMgr::index_t col = j < maxcol ? j : maxcol;
+				crtable[i][j] = table->QueryFieldSigned<int>(row, col);
+			}
+		}
+	}
+}
+
+int Game::GetXPFromCR(int cr) const
+{
+	if (!crtable) {
+		Log(LogLevel::Error, "Game", "Cannot find moncrate.2da!");
+		return 0;
+	}
+
+	int size = GetPartySize(true);
+	if (!size) return 0; // everyone just died anyway
+	// NOTE: this is an average of averages; if it turns out to be wrong,
+	// compute the party average directly
+	int level = GetTotalPartyLevel(true) / size;
+	cr = Clamp(cr, 1, MAX_CRLEVEL);
+	Log(LogLevel::Message, "Game", "Challenge Rating: {}, party level: {}", cr, level);
+	// it also has a column for cr 0.25 and 0.5, so let's treat cr as a 1-based index
+	// the original halved too, perhaps just a quick final rebalancing tweak
+	return crtable[level - 1][cr - 1] / 2;
+}
+
+
+bool Game::EveryoneStopped() const
+{
+	for (const auto& pc : PCs) {
+		if (pc->InMove()) return false;
+	}
+	return true;
+}
+
+//canmove=true: if some PC can't move (or hostile), then this returns false
+bool Game::EveryoneNearPoint(const Map* area, const Point& p, int flags) const
+{
+	auto NearPoint = [area, &p, flags](const Actor* pc) {
+		if (flags & ENP::OnlySelect && !pc->Selected) {
+			return true;
+		}
+		if (pc->GetStat(IE_STATE_ID) & STATE_DEAD) {
+			return true;
+		}
+
+		if (flags & ENP::CanMove) {
+			// someone is uncontrollable, can't move
+			if (pc->GetStat(IE_EA) > EA_GOODCUTOFF) {
+				return false;
+			}
+
+			if (pc->GetStat(IE_STATE_ID) & STATE_CANTMOVE) {
+				return false;
+			}
+		}
+
+		const Map* map = pc->GetCurrentArea();
+		if (!map) return true; // ok for familiars
+		if (map != area) {
+			return false;
+		}
+		if (Distance(p, pc) > MAX_TRAVELING_DISTANCE) {
+			Log(LogLevel::Message, "Game", "Actor {} is not near!", fmt::WideToChar { pc->GetName() });
+			return false;
+		}
+		return true;
+	};
+
+	for (const auto& pc : PCs) {
+		if (!NearPoint(pc)) return false;
+	}
+
+	if (flags & ENP::Familars) {
+		for (const auto& npc : NPCs) {
+			if (npc->GetBase(IE_EA) == EA_FAMILIAR && !NearPoint(npc)) {
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+static bool HasSpecialDeathReaction(const ieVariable& scriptName, const ieVariable& deadName)
+{
+	AutoTable tm = core->gamedata->LoadTable("death", true);
+	if (!tm) return false;
+	const std::string& value = tm->QueryField(scriptName, deadName);
+	return value[0] != '0';
+}
+
+//called when someone died
+void Game::PartyMemberDied(const Actor* actor) const
+{
+	//this could be null, in some extreme cases...
+	const Map* area = actor->GetCurrentArea();
+
+	size_t size = PCs.size();
+	Actor* react = nullptr;
+	size_t offset = RAND<size_t>(1, size);
+	for (size_t idx = offset; idx < offset + size; idx++) {
+		Actor* pc = PCs[idx % size];
+		if (pc == actor) {
+			continue;
+		}
+		if (pc->GetStat(IE_STATE_ID) & STATE_DEAD) {
+			continue;
+		}
+		if (pc->GetStat(IE_MC_FLAGS) & MC_EXPORTABLE) {
+			continue;
+		}
+		if (pc->GetCurrentArea() != area) {
+			continue;
+		}
+		if (HasSpecialDeathReaction(pc->GetScriptName(), actor->GetScriptName())) {
+			react = pc;
+			break;
+		} else if (react == nullptr) {
+			react = pc;
+		}
+	}
+
+	if (react) {
+		tick_t len = react->ReactToDeath(actor->GetScriptName());
+		tick_t counter = (core->Time.defaultTicksPerSec * len) / 1000;
+		if (counter > react->GetWait()) { // don't nullify it in case we're waiting already
+			react->SetWait(counter);
+		}
+	}
+}
+
+void Game::IncrementChapter()
+{
+	// chapter first set to 0 (prologue), increment it only if it exists
+	// this initial part is handled by GAMImporter::LoadGame already
+	locals.IncrementOrCreate("CHAPTER", 1, core->HasFeature(GFFlags::NO_NEW_VARIABLES));
+
+	//clear statistics
+	for (const auto& pc : PCs) {
+		//all PCs must have this!
+		pc->PCStats->IncrementChapter();
+	}
+}
+
+void Game::SetReputation(ieDword r, ieDword min)
+{
+	r = Clamp<ieDword>(r, min, 200);
+	if (Reputation > r && core->HasFeedback(FT_MISC)) {
+		displaymsg->DisplayConstantStringValue(HCStrings::LostRep, GUIColors::GOLD, (Reputation - r) / 10);
+	} else if (Reputation < r && core->HasFeedback(FT_MISC)) {
+		displaymsg->DisplayConstantStringValue(HCStrings::GotRep, GUIColors::GOLD, (r - Reputation) / 10);
+	}
+	Reputation = r;
+	for (const auto& pc : PCs) {
+		pc->SetBase(IE_REPUTATION, Reputation);
+	}
+}
+
+bool Game::SetControlStatus(unsigned int value, BitOp mode)
+{
+	if (SetBits(ControlStatus, value, mode)) {
+		core->SetEventFlag(EF_CONTROL);
+		return true;
+	}
+	return false;
+}
+
+void Game::AddGold(int add)
+{
+	if (!add) {
+		return;
+	}
+	ieDword old = PartyGold;
+	PartyGold = std::max(0, signed(PartyGold) + add);
+	if (old < PartyGold) {
+		displaymsg->DisplayConstantStringValue(HCStrings::GotGold, GUIColors::GOLD, PartyGold - old);
+	} else {
+		displaymsg->DisplayConstantStringValue(HCStrings::LostGold, GUIColors::GOLD, old - PartyGold);
+	}
+}
+
+
+//returns true if there are excess players in the team
+bool Game::PartyOverflow() const
+{
+	const GameControl* gc = core->GetGameControl();
+	if (!gc) {
+		return false;
+	}
+	//don't start this screen when the gui is busy
+	if (gc->GetDialogueFlags() & (DF_IN_DIALOG | DF_IN_CONTAINER | DF_FREEZE_SCRIPTS)) {
+		return false;
+	}
+	if (!partysize) {
+		return false;
+	}
+	return (PCs.size() > partysize);
+}
+
+bool Game::AnyPCInCombat() const
+{
+	if (!CombatCounter) {
+		return false;
+	}
+
+	return true;
+}
+
+
+// determine if we should start some music
+static bool ShouldChangeSong(bool combatChange)
+{
+	bool doChangeSong = false;
+	if (combatChange) {
+		doChangeSong = true;
+	} else if (!core->GetMusicMgr()->IsPlaying()) {
+		// perhaps a StartMusic action stopped the area music?
+		// (we should probably find a less silly way to handle this,
+		// because nothing can ever stop area music now...)
+
+		// Call ChangeSong only once per round in order to prevent spam
+		// calls every tick in areas without music.
+		static unsigned int ticks = 0;
+		ticks++;
+		doChangeSong = ticks >= core->Time.round_size;
+		if (doChangeSong) {
+			ticks = 0;
+		}
+	} // else nothing to change
+	return doChangeSong;
+}
+
+// runs all area scripts
+void Game::UpdateScripts()
+{
+	Update();
+
+	// Collect paths the workers finished since the last Sync(), so an actor waiting on one can
+	// claim it in this tick instead of the next.
+	// Must precede Map::UpdateScripts() below, which is where DoStep() consumes foundPaths.
+	// The global script `Update()` above neither steps actors nor reads results, and running
+	// after it gives the workers a little more time to publish.
+	PathFinderScheduler::DrainCompletedPathsEarly();
+
+	PartyAttack = false;
+
+	for (size_t idx = 0; idx < Maps.size(); idx++) {
+		Maps[idx]->UpdateScripts();
+	}
+
+	bool combatEnded = false;
+	if (PartyAttack) {
+		//ChangeSong will set the battlesong only if CombatCounter is nonzero
+		CombatCounter = 150;
+	} else if (CombatCounter) {
+		CombatCounter--;
+		if (!CombatCounter) combatEnded = true;
+	}
+
+	// change song if we got attacked, combat stopped or perhaps if nothing is playing
+	// hard switch only at combat start
+	if (ShouldChangeSong(PartyAttack || combatEnded)) {
+		ChangeSong(false, PartyAttack);
+	}
+
+	if (StateOverrideTime)
+		StateOverrideTime--;
+	if (BanterBlockTime)
+		BanterBlockTime--;
+
+	if (Maps.size() > MAX_MAPS_LOADED) {
+		size_t idx = Maps.size();
+
+		//starting from 0, so we see the most recent master area first
+		for (unsigned int i = 0; i < idx; i++) {
+			DelMap(i, false);
+		}
+	}
+
+	// sync PathFinderScheduler after all scripts were updated and all unwanted maps deleted
+	PathFinderScheduler::Sync(Maps);
+
+	//this is used only for the death delay so far
+	if (eventHandler) {
+		if (!eventTimer) {
+			keepTimedEvent = false;
+			eventHandler();
+			eventHandler = nullptr;
+		}
+		eventTimer--;
+	}
+
+	if (EveryoneDead()) {
+		//don't check it any more
+		protagonist = ProtagonistMode::No;
+		core->GetGUIScriptEngine()->RunFunction("GUIWORLD", "DeathWindow");
+		// That's for BG as the action bars to the left and right remain visible.
+		core->ToggleViewsEnabled(false, "NOT_DLG");
+		return;
+	}
+
+	if (PartyOverflow()) {
+		partysize = 0;
+		core->GetGUIScriptEngine()->RunFunction("PartyReform", "OpenReformPartyWindow");
+		return;
+	}
+}
+
+void Game::SetTimedEvent(EventHandler func, int count, bool keep)
+{
+	// a kept event (eg. the one opening the death window) can't be replaced
+	if (TimedEventKept()) {
+		Log(LogLevel::Warning, "Game", "A kept timed event is pending, ignoring the new one.");
+		return;
+	}
+	eventTimer = count;
+	eventHandler = std::move(func);
+	keepTimedEvent = keep;
+}
+
+bool Game::TimedEventKept() const
+{
+	return keepTimedEvent && eventHandler;
+}
+
+void Game::SetProtagonistMode(ProtagonistMode mode)
+{
+	protagonist = mode;
+}
+
+void Game::SetPartySize(int size)
+{
+	// 0 size means no party size control
+	if (size < 0) {
+		return;
+	}
+	partysize = (size_t) size;
+}
+
+//Get the area dependent rest movie
+ResRef* Game::GetDream(Map* area)
+{
+	//select dream based on area
+	int daynight = IsDay();
+	if (!area->Dream[daynight].IsEmpty()) {
+		return area->Dream + daynight;
+	}
+	int dream = (area->AreaType & (AT_FOREST | AT_CITY | AT_DUNGEON)) >> 3;
+	return restmovies + dream;
+}
+
+//Start dream cutscenes for player1
+void Game::PlayerDream() const
+{
+	Scriptable* Sender = GetPC(0, true);
+	if (!Sender) return;
+
+	auto gs = MakeHolder<GameScript>(ResRef("player1d"), Sender, 0, false);
+	gs->Update();
+}
+
+//Start a TextScreen dream for the protagonist
+void Game::TextDream()
+{
+	ieDword chapter = GetGlobal("CHAPTER", 0);
+	ieDword dream = GetGlobal("DREAM", 1);
+	TextScreen.Format("drmtxt{}", dream + 1);
+
+	if ((chapter > dream) && (core->Roll(1, 100, 0) <= 33) && core->gamedata->Exists(TextScreen, IE_2DA_CLASS_ID)) {
+		// give innate spell to protagonist
+		AutoTable drm = core->gamedata->LoadTable(TextScreen);
+		if (drm) {
+			TableMgr::index_t row = TableMgr::npos;
+			if (Reputation >= 100)
+				row = drm->GetRowIndex("GOOD_POWER");
+			else
+				row = drm->GetRowIndex("BAD_POWER");
+
+			if (row != TableMgr::npos) {
+				Actor* actor = GetPC(0, false);
+				actor->LearnSpell(drm->QueryField(row, 0), LS_MEMO | LS_LEARN);
+			}
+		}
+
+		locals["DREAM"] = dream + 1;
+		core->SetEventFlag(EF_TEXTSCREEN);
+	}
+}
+
+// drmtxt2.2da is missing in some game data (the demo, total conversions)
+static bool HasTextDreams()
+{
+	std::unique_ptr<DataStream> textDreams { core->gamedata->GetResourceStream("drmtxt2", IE_2DA_CLASS_ID, true) };
+	return textDreams && textDreams->Size() > 0;
+}
+
+static EffectRef fx_disable_rest_ref = { "DisableRest", -1 };
+bool Game::CanPartyRest(RestChecks checks, ieStrRef* err) const
+{
+	if (checks == RestChecks::NoCheck) return true;
+
+	if (!err) {
+		static ieStrRef noerr = ieStrRef::INVALID;
+		err = &noerr;
+	}
+
+	// check the EE no resting/saving opcode
+	const Effect* fx;
+	for (const auto& pc : PCs) {
+		fx = pc->fxqueue.HasEffect(fx_disable_rest_ref);
+		if (fx && fx->Parameter2 != 1) {
+			*err = ieStrRef(fx->Parameter1);
+			return false;
+		}
+	}
+
+	if (checks & RestChecks::InControl) {
+		for (const auto& pc : PCs) {
+			if (pc->GetStat(IE_STATE_ID) & STATE_MINDLESS || pc->GetStat(IE_CHECKFORBERSERK)) {
+				// You cannot rest at this time because you do not have control of all your party members
+				*err = DisplayMessage::GetStringReference(HCStrings::CantRestNoControl);
+				return false;
+			}
+		}
+	}
+
+	const Actor* leader = GetPC(0, true);
+	if (!leader) return false;
+	const Map* area = leader->GetCurrentArea();
+	//we let them rest if someone is paralyzed, but the others gather around
+	if (checks & RestChecks::Scattered) {
+		if (!EveryoneNearPoint(area, leader->Pos, 0)) {
+			//party too scattered
+			*err = DisplayMessage::GetStringReference(HCStrings::Scattered);
+			return false;
+		}
+	}
+
+	if (checks & RestChecks::Enemies) {
+		//don't allow resting while in combat
+		if (AnyPCInCombat()) {
+			*err = DisplayMessage::GetStringReference(HCStrings::CantRestMonsters);
+			return false;
+		}
+		//don't allow resting if hostiles are nearby
+		if (area->AnyEnemyNearPoint(leader->Pos)) {
+			*err = DisplayMessage::GetStringReference(HCStrings::CantRestMonsters);
+			return false;
+		}
+	}
+
+	//rest check, if PartyRested should be set, area should return true
+	if (checks & RestChecks::Area) {
+		//you cannot rest here
+		if (area->AreaFlags & AF_NOSAVE) {
+			*err = DisplayMessage::GetStringReference(HCStrings::MayNotRest);
+			return false;
+		}
+
+		if (core->HasFeature(GFFlags::AREA_OVERRIDE)) {
+			// pst doesn't care about area types (see comments near AF_NOSAVE definition)
+			// and repurposes these area flags!
+			if ((area->AreaFlags & (AF_TUTORIAL | AF_DEADMAGIC)) == (AF_TUTORIAL | AF_DEADMAGIC)) {
+				// you must obtain permission
+				*err = ieStrRef::PST_REST_PERM;
+				return false;
+			} else if (area->AreaFlags & AF_TUTORIAL) {
+				// you cannot rest in this area
+				*err = ieStrRef::PST_REST_NOT_HERE;
+				return false;
+			} else if (area->AreaFlags & AF_DEADMAGIC) {
+				// you cannot rest right now
+				*err = DisplayMessage::GetStringReference(HCStrings::MayNotRest);
+				return false;
+			}
+		} else {
+			// you may not rest here, find an inn
+			if (!(area->AreaType & (AT_FOREST | AT_DUNGEON | AT_CAN_REST_INDOORS))) {
+				// at least in iwd1, the outdoor bit is not enough
+				if (area->AreaType & AT_OUTDOOR && !core->HasFeature(GFFlags::AREA_VISITED_VAR)) {
+					return true;
+				}
+				*err = DisplayMessage::GetStringReference(HCStrings::MayNotRest);
+				return false;
+			}
+		}
+
+		// disallowed if a familiar is in an incompatible area
+		for (const auto& npc : NPCs) {
+			if (npc->GetBase(IE_EA) != EA_FAMILIAR) continue;
+			const Map* map = npc->GetCurrentArea();
+			if (map && !(map->AreaType & (AT_OUTDOOR | AT_DUNGEON | AT_CAN_REST_INDOORS))) {
+				*err = DisplayMessage::GetStringReference(HCStrings::MayNotRest);
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+// this is the internal core rest function for the party
+bool Game::RestPartyInternal(RestChecks checks, int hp, int& hours)
+{
+	int hoursLeft = 0;
+
+	if (checks & RestChecks::Area) {
+		// area encounters
+		// also advances gametime (so partial rest is possible)
+		const Actor* leader = GetPC(0, true);
+		Trigger parameters;
+		parameters.int0Parameter = 0; // TIMEOFDAY_DAY, with a slight preference for daytime interrupts
+		hoursLeft = area->CheckRestInterruptsAndPassTime(leader->Pos, hours, GameScript::TimeOfDay(nullptr, &parameters));
+
+		if (hoursLeft) {
+			// partial rest only, so adjust the parameters for the loop below
+			if (hp) {
+				// 0 means full heal, so we need to cancel it if we rounded to 0
+				hp = std::max(1, hp * (hours - hoursLeft) / hours);
+			}
+			hours -= hoursLeft;
+			// the interruption occurred before any resting could be done, so just bail out
+			if (!hours) {
+				return false;
+			}
+		}
+	} else {
+		AdvanceTime(hours * core->Time.hour_size);
+	}
+
+	bool needToRepeat = false;
+	int i = GetPartySize(true); // party size, only alive
+	while (i--) {
+		Actor* tar = GetPC(i, true);
+		tar->ClearPath();
+		tar->SetModal(Modal::None, false);
+		// if hp = 0, then healing will be complete
+		tar->Heal(hp);
+		// auto-cast memorized healing spells if requested and available
+		// run it only once, since it loops itself to save time
+		if (i + 1 == GetPartySize(true)) {
+			needToRepeat = CastOnRest();
+		}
+		// removes fatigue, recharges spells
+		tar->Rest(hours);
+		if (!hoursLeft) tar->PartyRested();
+	}
+
+	// also let familiars rest
+	for (auto tar : NPCs) {
+		if (tar->GetBase(IE_EA) == EA_FAMILIAR) {
+			tar->ClearPath();
+			tar->SetModal(Modal::None, false);
+			tar->Heal(hp);
+			tar->Rest(hours);
+			if (!hoursLeft) tar->PartyRested();
+		}
+	}
+
+	// abort the partial rest; we got what we wanted
+	if (hoursLeft) {
+		return false;
+	}
+	return needToRepeat;
+}
+
+
+// calculate an estimate of spell's healing power
+inline static int CastOnRestHealingAmount(const Actor* caster, const SpecialSpellType& specialSpell)
+{
+	int healing = specialSpell.amount;
+	if (specialSpell.bonus_limit > 0) {
+		// cheating a bit, but the whole function is a heuristic anyway
+		int bonusLevel = caster->GetAnyActiveCasterLevel();
+		if (bonusLevel > specialSpell.bonus_limit) bonusLevel = specialSpell.bonus_limit;
+		healing += bonusLevel; // 1 HP per level, usually corresponding to the die bonus
+	}
+	return healing;
+}
+
+// heal on rest and similar
+bool Game::CastOnRest() const
+{
+	using RestSpells = std::vector<HealingResource>;
+	using RestTargets = std::vector<Injured>;
+
+	const auto& special_spells = core->gamedata->GetSpecialSpells();
+	size_t specialCount = special_spells.size();
+	if (!specialCount) {
+		return false;
+	}
+
+	RestTargets wholeparty;
+	int ps = GetPartySize(true);
+	int ps2 = ps;
+	for (int idx = 1; idx <= ps; idx++) {
+		Actor* tar = FindPC(idx);
+		if (tar) {
+			int hpneeded = static_cast<int>(tar->GetStat(IE_MAXHITPOINTS) - tar->GetStat(IE_HITPOINTS));
+			wholeparty.push_back(Injured(hpneeded, tar));
+		}
+	}
+	// Following algorithm works thus:
+	// - If at any point there are no more injured party members, stop
+	// (amount of healing done is an estimation)
+	// - cast party members' all heal-all spells
+	// - repeat:
+	//       cast the most potent healing spell on the most injured member
+	std::sort(wholeparty.begin(), wholeparty.end());
+	RestSpells healingspells;
+	RestSpells nonhealingspells;
+	while (specialCount--) {
+		const SpecialSpellType& specialSpell = special_spells[specialCount];
+		// Cast multi-target healing spells
+		if ((specialSpell.flags & (SpecialSpell::Rest | SpecialSpell::HealAll)) == (SpecialSpell::Rest | SpecialSpell::HealAll)) {
+			while (ps-- && wholeparty.back().hpneeded > 0) {
+				Actor* tar = GetPC(ps, true);
+				while (tar && tar->spellbook.HaveSpell(specialSpell.resref, 0) && wholeparty.back().hpneeded > 0) {
+					tar->DirectlyCastSpell(tar, specialSpell.resref, 0, true, true);
+					for (auto& injuree : wholeparty) {
+						injuree.hpneeded -= CastOnRestHealingAmount(tar, specialSpell);
+					}
+				}
+				std::sort(wholeparty.begin(), wholeparty.end());
+			}
+			ps = ps2;
+			// Gather rest of the spells
+		} else if (specialSpell.flags & SpecialSpell::Rest) {
+			while (ps--) {
+				Actor* tar = GetPC(ps, true);
+				if (tar && tar->spellbook.HaveSpell(specialSpell.resref, 0)) {
+					HealingResource resource;
+					resource.caster = tar;
+					resource.resRef = specialSpell.resref;
+					resource.amount = 0;
+					resource.amounthealed = CastOnRestHealingAmount(tar, specialSpell);
+					// guess the booktype; one will definitely match due to HaveSpell above
+					int booktype = 0;
+					while (resource.amount == 0 && booktype < tar->spellbook.GetTypes()) {
+						resource.amount = tar->spellbook.CountSpells(specialSpell.resref, booktype, 0);
+						booktype++;
+					}
+					if (resource.amount == 0) continue;
+					if (resource.amounthealed > 0) {
+						healingspells.push_back(resource);
+					} else {
+						nonhealingspells.push_back(resource);
+					}
+				}
+			}
+			ps = ps2;
+		}
+	}
+	std::sort(wholeparty.begin(), wholeparty.end());
+	std::sort(healingspells.begin(), healingspells.end());
+	// Heal who's still injured
+	while (!healingspells.empty() && wholeparty.back().hpneeded > 0) {
+		Injured& mostInjured = wholeparty.back();
+		HealingResource& mostHealing = healingspells.back();
+		// dream cutscenes prefer if the healing is delayed, so there's no gfx and sfx from the spells
+		mostHealing.caster->DirectlyCastSpell(mostInjured.character, mostHealing.resRef, 0, true, true);
+		//core->ApplySpell(mostHealing.resRef, mostInjured.character, mostHealing.caster, mostHealing.caster->GetAnyActiveCasterLevel());
+		mostHealing.amount--;
+		mostInjured.hpneeded -= mostHealing.amounthealed;
+		std::sort(wholeparty.begin(), wholeparty.end());
+		if (mostHealing.amount == 0) {
+			healingspells.pop_back();
+		}
+	}
+	// Other rest-time spells
+	// Everybody gets something while stocks last!
+	// In other words a better priorization of targets is needed
+	ieWord spelltarget = 0;
+	while (!nonhealingspells.empty()) {
+		HealingResource& restingSpell = nonhealingspells.back();
+		restingSpell.caster->DirectlyCastSpell(wholeparty.at(spelltarget).character, restingSpell.resRef, 0, true, true);
+		restingSpell.amount--;
+		if (restingSpell.amount == 0) {
+			nonhealingspells.pop_back();
+		}
+		spelltarget++;
+		if (spelltarget == wholeparty.size()) {
+			spelltarget = 0;
+		}
+	}
+
+	std::sort(wholeparty.begin(), wholeparty.end());
+	return wholeparty.back().hpneeded > 0;
+}
+
+//timestop effect
+void Game::TimeStop(Actor* owner, ieDword end)
+{
+	timestopper = owner;
+	timestopEnd = end;
+}
+
+// check if the passed actor is a victim of timestop
+bool Game::TimeStoppedFor(const Actor* target) const
+{
+	if (!timestopper) {
+		return false;
+	}
+	if (target == timestopper || target->GetStat(IE_DISABLETIMESTOP)) {
+		return false;
+	}
+	return true;
+}
+
+//recalculate the party's infravision state
+void Game::Infravision()
+{
+	hasInfra = false;
+	const Map* map = GetCurrentArea();
+	if (!map) return;
+
+	ieDword tmp = core->GetDictionary().Get("infravision", 0);
+
+	bool someoneWithInfravision = false;
+	bool allSelectedWithInfravision = true;
+	bool someoneSelected = false;
+
+	for (const auto& actor : PCs) {
+		if (!IsAlive(actor)) continue;
+		if (actor->GetCurrentArea() != map) continue;
+
+		bool hasInfravision = actor->GetStat(IE_STATE_ID) & STATE_INFRA;
+		// sigh, racial infravision wasn't stored as the state bit
+		hasInfravision |= core->gamedata->HasInfravision(actor->GetRaceName());
+		someoneWithInfravision |= hasInfravision;
+
+		someoneSelected |= actor->Selected;
+		if (actor->Selected) {
+			allSelectedWithInfravision &= hasInfravision;
+		}
+
+		if ((someoneWithInfravision && tmp) || (!tmp && !allSelectedWithInfravision)) {
+			break;
+		}
+	}
+
+	hasInfra = (tmp && someoneWithInfravision) || (allSelectedWithInfravision && someoneSelected);
+}
+
+//returns the colour which should be applied onto the whole game area viewport
+//this is based on timestop, dream area, weather, daytime
+
+static const Color DreamTint(0xf0, 0xe0, 0xd0, 0x10); //light brown scale
+static const Color NightTint(0x80, 0x80, 0xe0, 0x40); //dark, bluish
+static const Color DuskTint(0xe0, 0x80, 0x80, 0x40); //dark, reddish
+
+const Color* Game::GetGlobalTint() const
+{
+	const Map* map = GetCurrentArea();
+	if (!map) return nullptr;
+	if (map->AreaFlags & AF_DREAM) {
+		return &DreamTint;
+	}
+	bool pstDayNight = map->AreaType & AT_PST_DAYNIGHT && core->HasFeature(GFFlags::PST_STATE_FLAGS);
+	if ((map->AreaType & (AT_OUTDOOR | AT_DAYNIGHT | AT_EXTENDED_NIGHT)) == (AT_OUTDOOR | AT_DAYNIGHT) || pstDayNight) {
+		//get daytime colour
+		ieDword daynight = core->Time.GetHour(GameTime);
+		if (daynight < 2 || daynight > 22) {
+			return &NightTint;
+		}
+		if (daynight > 20 || daynight < 4) {
+			return &DuskTint;
+		}
+	}
+	if ((map->AreaType & (AT_OUTDOOR | AT_WEATHER)) == (AT_OUTDOOR | AT_WEATHER)) {
+		//get weather tint
+		// bg1 and bg2 rain don't have one, but perhaps snow does?
+		if (WeatherBits & WB_RAIN) {
+			return nullptr;
+		}
+	}
+
+	return nullptr;
+}
+
+// applies the global tint, if any
+void Game::ApplyGlobalTint(Color& tint, BlitFlags& flags) const
+{
+	const Color* globalTint = GetGlobalTint();
+	if (globalTint) {
+		if (flags & BlitFlags::COLOR_MOD) {
+			ShaderTint(*globalTint, tint);
+		} else {
+			flags |= BlitFlags::COLOR_MOD;
+			tint = *globalTint;
+			tint.a = 255;
+		}
+	}
+}
+
+bool Game::IsDay(int hour) const
+{
+	int daynight = hour == -1 ? core->Time.GetHour(GameTime) : (hour % 24);
+	// matches GameScript::TimeOfDay and splprot.2da by including dawn
+	if (daynight < 6 || daynight > 20) {
+		return false;
+	}
+	return true;
+}
+
+void Game::ChangeSong(bool always, bool force) const
+{
+	AreaSong song;
+	static int BattleSong = 0;
+
+	if (!area) return;
+
+	if (CombatCounter) {
+		//battlesong
+		song = AreaSong::Battle;
+		BattleSong++;
+	} else {
+		song = AreaSong::Invalid; // will select AreaSong::Day or AreaSong::Night
+		BattleSong = 0;
+	}
+	//area may override the song played (stick in battlemusic)
+	//always transition gracefully with ChangeSong
+	//force just means, we schedule the song for later, if currently
+	//is playing
+	// make sure we only start one battle song at a time, since we're called once per party member
+	if (BattleSong < 2) {
+		area->PlayAreaSong(song, always, force);
+	}
+}
+
+// this method redraws weather. If update is false,
+// then the weather particles won't change (game paused)
+void Game::DrawWeather(const Region& viewport, bool update)
+{
+	if (!weather) {
+		return;
+	}
+	if (!area->HasWeather()) {
+		return;
+	}
+
+	weather->SetRegion(0, 0, viewport.w, viewport.h);
+	// weather just needs to occur on screen. it doesn't actually require coordinates like a spell effect would.
+	weather->Draw(Point());
+	if (!update) {
+		return;
+	}
+
+	if (!(WeatherBits & (WB_RAIN | WB_SNOW))) {
+		if (weather->GetPhase() == P_GROW) {
+			weather->SetPhase(P_FADE);
+		}
+	}
+	int drawn = weather->Update();
+	if (drawn) {
+		WeatherBits &= ~WB_INCREASESTORM;
+	}
+
+	if (WeatherBits & WB_HASWEATHER) {
+		return;
+	}
+	StartRainOrSnow(true, area->GetWeather());
+}
+
+/* sets the weather type */
+void Game::StartRainOrSnow(bool conditional, ieWord w)
+{
+	if (conditional && (w & (WB_RAIN | WB_SNOW))) {
+		if (WeatherBits & (WB_RAIN | WB_SNOW))
+			return;
+	}
+
+	auto& playback = core->GetAudioPlayback();
+	// whatever was responsible for calling this, we now have some set weather
+	WeatherBits = w | WB_HASWEATHER;
+	if (w & WB_LIGHTNINGMASK) {
+		if (WeatherBits & WB_INCREASESTORM) {
+			//already raining
+			if (GameTime & 1) {
+				playback.PlayDefaultSound(DS_LIGHTNING1, SFXChannel::MainAmbient);
+			} else {
+				playback.PlayDefaultSound(DS_LIGHTNING2, SFXChannel::MainAmbient);
+			}
+		} else {
+			//start raining (far)
+			playback.PlayDefaultSound(DS_LIGHTNING3, SFXChannel::MainAmbient);
+		}
+	}
+	if (w & WB_SNOW) {
+		playback.PlayDefaultSound(DS_SNOW, SFXChannel::MainAmbient);
+		weather->SetType(SP_TYPE_POINT, SP_PATH_FLIT, SP_SPAWN_SOME);
+		weather->SetPhase(P_GROW);
+		weather->SetColorIndex(SPARK_COLOR_WHITE);
+		return;
+	}
+	if (w & WB_RAIN) {
+		playback.PlayDefaultSound(DS_RAIN, SFXChannel::MainAmbient);
+		weather->SetType(SP_TYPE_LINE, SP_PATH_RAIN, SP_SPAWN_SOME);
+		weather->SetPhase(P_GROW);
+		// colors re-d from iwd2
+		// during lightning it's pure white
+		Color rainColor(110, 110, 110, 0xff); // default and day, 7-20
+		int hour = core->Time.GetHour(GameTime);
+		if (hour == 6 || hour == 21) { // same for dusk and dawn
+			rainColor = Color(90, 90, 100, 0xff);
+		} else if (hour < 6 || hour > 21) {
+			rainColor = Color(70, 70, 90, 0xff);
+		}
+		weather->SetColor(rainColor);
+		return;
+	}
+	weather->SetPhase(P_FADE);
+}
+
+void Game::SetExpansion(ieDword value)
+{
+	if (value) {
+		if (Expansion >= value) {
+			return;
+		}
+		Expansion = value;
+	}
+
+	core->SetEventFlag(EF_EXPANSION);
+	switch (value) {
+		default:
+			break;
+		//TODO: move this hardcoded hack to the scripts
+		case 0:
+			core->GetDictionary().Set("PlayMode", 2);
+
+			int i = GetPartySize(false);
+			while (i--) {
+				Actor* actor = GetPC(i, false);
+				InitActorPos(actor);
+			}
+	}
+}
+
+std::string Game::dump() const
+{
+	std::string buffer("Currently loaded areas:\n");
+
+	for (const auto& map : Maps) {
+		AppendFormat(buffer, "{}\n", map->GetScriptName());
+	}
+	AppendFormat(buffer, "Current area: {}   Worldmap area: {}\n\n", CurrentArea, WorldMapArea);
+	if (Scripts[0]) {
+		AppendFormat(buffer, "Global script: {}\n", Scripts[0]->GetName());
+	}
+	int hours = GameTime / core->Time.hour_size;
+	AppendFormat(buffer, "Game time: {} ({} days, {} hours)\n", GameTime.load(), hours / 24, hours % 24);
+	AppendFormat(buffer, "CombatCounter: {}\n", CombatCounter);
+
+	AppendFormat(buffer, "Party size: {}\n", PCs.size());
+	for (const auto& actor : PCs) {
+		AppendFormat(buffer, "Name: {} Order {} {}\n", fmt::WideToChar { actor->GetShortName() }, actor->InParty, actor->Selected ? "x" : "-");
+	}
+
+	AppendFormat(buffer, "\nNPC count: {}\n", NPCs.size());
+	for (const auto& actor : NPCs) {
+		AppendFormat(buffer, "Name: {}\tSelected: {}\n", fmt::WideToChar { actor->GetShortName() }, actor->Selected ? "x " : "-");
+	}
+
+	return buffer;
+}
+
+Actor* Game::GetActorByGlobalID(ieDword globalID) const
+{
+	for (const auto& map : Maps) {
+		Actor* actor = map->GetActorByGlobalID(globalID);
+		if (actor) return actor;
+	}
+	return GetGlobalActorByGlobalID(globalID);
+}
+
+ieByte* Game::AllocateMazeData()
+{
+	if (mazedata) {
+		free(mazedata);
+	}
+	mazedata = (ieByte*) malloc(MAZE_DATA_SIZE);
+	return mazedata;
+}
+
+int Game::RemainingTimestop() const
+{
+	int remaining = timestopEnd - GameTime;
+	return remaining > 0 ? remaining : 0;
+}
+
+bool Game::IsTimestopActive() const
+{
+	return timestopEnd > GameTime;
+}
+
+bool Game::RandomEncounter(ResRef& BaseArea) const
+{
+	AutoTable table = core->gamedata->LoadTable("bntychnc");
+	if (!table) return false;
+
+	ieDword rep = Reputation / 10;
+	if (rep >= table->GetRowCount()) return false;
+	if (RAND(1, 100) > table->QueryFieldSigned<int>(rep, 0)) return false;
+	// there are non-encounter areas matching the pattern, but they are
+	// not reachable via the worldmap
+	BaseArea.Format("{:.4}10", BaseArea);
+	return core->gamedata->Exists(BaseArea, IE_ARE_CLASS_ID);
+}
+
+void Game::ResetPartyCommentTimes() const
+{
+	for (const auto& pc : PCs) {
+		pc->ResetCommentTime();
+	}
+}
+
+// drop the bored one liner if there was no action for some time
+// this function is deliberately called only for normal passage of time
+void Game::CheckBored()
+{
+	static int boredTimeout = core->GetDictionary().Get("Bored Timeout", 3000);
+	if (!boredTimeout) return;
+	if (core->InCutSceneMode()) return;
+
+	nextBored++;
+	if (nextBored < boredTimeout / 2) return; // likely stored in original double ticks
+
+	// randomly pick a pc, make sure he's "orderable"
+	bool complained = false;
+	size_t size = PCs.size();
+	size_t offset = RAND<size_t>(1, size);
+	for (size_t idx = offset; idx < offset + size; idx++) {
+		const Actor* pc = PCs[idx % size];
+		if (!pc->ValidTarget(GA_SELECT)) continue;
+
+		pc->VerbalConstant(Verbal::Bored, core->gamedata->GetVBData("SPECIAL_COUNT"));
+		complained = true;
+		break;
+	}
+
+	// reset, otherwise try again in a round
+	if (complained) {
+		// the original reset to (boredTimeout - boredTimeout / 2), which doesn't make much sense
+		nextBored = 0;
+	} else {
+		nextBored -= core->Time.round_size;
+	}
+}
+
+bool Game::CheckPartyBanter() const
+{
+	// don't even bother
+	size_t size = PCs.size();
+	if (size < 2) return false;
+
+	// did scripts disable us
+	if (BanterBlockFlag || BanterBlockTime > GameTime) {
+		return false;
+	}
+	if (core->InCutSceneMode()) return false;
+
+	if (CombatCounter) return false;
+
+	AutoTable bantTiming = core->gamedata->LoadTable("banttimg", true);
+	// TODO: some guessing is involved and we don't use REPLAYDELAY at all
+	assert(bantTiming);
+	if (GameTime % bantTiming->QueryFieldSigned<int>("FREQUENCY", "VALUE") != 0) return false;
+	if (RAND(1, 100) > bantTiming->QueryFieldSigned<int>("PROBABILITY", "VALUE")) return false;
+
+	// randomly pick a pc
+	size_t offset = RAND<size_t>(1, size);
+	Actor* originator = PCs[offset - 1];
+	const Map* oMap = originator->GetCurrentArea();
+	if (oMap != GetCurrentArea()) return false;
+	static const Actor* prevPC = nullptr;
+	if (originator == prevPC && RAND(1, 100) > bantTiming->QueryFieldSigned<int>("SPECIALPROBABILITY", "VALUE")) return false;
+	prevPC = originator;
+
+	// find target
+	bool bantered = false;
+	for (size_t idx = offset; idx < offset + size; idx++) {
+		const Actor* pc = PCs[idx % size];
+		if (pc == originator) continue;
+
+		// not an NPC
+		if (pc->GetBase(IE_MC_FLAGS) & MC_EXPORTABLE) continue;
+		// don't bother if we're not around
+		if (pc->GetCurrentArea() != oMap) continue;
+		// immobile or otherwise impeded
+		if (!pc->ValidTarget(GA_SELECT)) continue;
+
+		bantered = originator->GetPartyComment(pc);
+		break;
+	}
+
+	return bantered;
+}
+
+// drop area comments now and then
+void Game::CheckAreaComment()
+{
+	if (CombatCounter) return;
+	if (core->InCutSceneMode()) return;
+	if (GameTime % 600 != 0) return;
+	if (RAND(1, 100) > 16) return; // yep, the original used 16 %
+
+	// randomly pick a pc
+	size_t offset = RAND<size_t>(1, PCs.size());
+	const Actor* pc = PCs[offset - 1];
+	static const Actor* prevPC = nullptr;
+	if (!pc) return; // defensive check if we ever switch to sparse storage
+	if (pc == prevPC && RAND(1, 10) != 1) return;
+
+	prevPC = pc;
+	AutoTable tm = core->gamedata->LoadTable("comment", true);
+	if (!tm) return;
+
+	TableMgr::index_t rows = tm->GetRowCount();
+	while (rows--) {
+		int areaType = tm->QueryFieldSigned<int>(rows, 0);
+		if (!(pc->GetCurrentArea()->AreaType & areaType)) continue;
+
+		unsigned int vc = tm->QueryFieldUnsigned<unsigned int>(rows, 1);
+		if (tm->QueryFieldSigned<int>(rows, 2) && !core->GetGame()->IsDay()) {
+			vc++;
+		}
+		pc->VerbalConstant(static_cast<Verbal>(vc));
+		break;
+	}
+}
+
+bool Game::OnlyNPCsSelected() const
+{
+	bool hasPC = false;
+	for (const Actor* selectee : selected) {
+		if (selectee->GetStat(IE_SEX) < SEX_BOTH) {
+			hasPC = true;
+			break;
+		}
+	}
+	return !hasPC;
+}
+
+
+
+bool Game::IsTargeted(ieDword gid) const
+{
+	for (const auto& pc : PCs) {
+		if (pc->objects.LastTarget == gid) return true;
+		if (pc->objects.LastSpellTarget == gid) return true;
+	}
+	// check also familiars and summons
+	for (const auto& npc : NPCs) {
+		if (npc->GetStat(IE_EA) > EA_CONTROLLABLE) continue;
+		if (npc->objects.LastTarget == gid) return true;
+		if (npc->objects.LastSpellTarget == gid) return true;
+	}
+	return false;
+}
+
+}

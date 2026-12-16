@@ -1,0 +1,358 @@
+// ---- deferred: 'resRef' is a private member of 'ie::AnimationFactory'
+/* Creating animation from BAM */
+void ScriptedAnimation::LoadAnimationFactory(const AnimationFactory& af, int gettwin)
+{
+	//getcycle returns NULL if there is no such cycle
+	//special case, PST double animations
+
+	ResName = af.resRef;
+	// some anims like FIREL.BAM in IWD contain empty cycles
+	unsigned int cCount = 0;
+	for (AnimationFactory::index_t i = 0; i < af.GetCycleCount() && af.GetCycleSize(i) > 0; ++i) {
+		++cCount;
+	}
+
+	if (cCount >= cTypes.size()) {
+		cCount = 1;
+	}
+
+	CycleType type = cTypes[cCount];
+	switch (gettwin) {
+		case 2:
+			if (type == CycleType::Two) {
+				type = CycleType::One | CycleType::Double;
+			}
+			gettwin = 0;
+			break;
+		case 1:
+			type = CycleType::One | CycleType::Double;
+			break;
+		default:
+			break;
+	}
+
+	if (type == CycleType::Illegal) {
+		cCount = 1;
+		type = CycleType::One;
+	} else if (type & CycleType::Double) {
+		cCount /= 2;
+	}
+
+	//these fields mark that the anim cycles should 'follow' the target's orientation
+	if (type & CycleType::Five) {
+		NumOrientations = 5;
+		cCount = MAX_ORIENT * (type & 3);
+	} else if (type & CycleType::Nine) {
+		NumOrientations = 9;
+		cCount = MAX_ORIENT * (type & 3);
+	} else {
+		NumOrientations = 0;
+	}
+
+	for (Animation::index_t i = 0; i < cCount; i++) {
+		BlitFlags mirrorFlags = BlitFlags::NONE;
+		Animation::index_t c = i;
+		int p = i;
+		if (type & CycleType::Double) {
+			c <<= 1;
+			if (gettwin) c++;
+			//this is needed for PST twin animations that contain 2 or 3 phases
+			assert(p < 3);
+			p *= MAX_ORIENT;
+		} else if (type & CycleType::Five) {
+			c = SixteenToFive[c % MAX_ORIENT] + 5 * (c / MAX_ORIENT);
+			if ((i & 15) >= 5) mirrorFlags = BlitFlags::MIRRORX;
+		} else if (type & CycleType::Nine) {
+			c = SixteenToNine[c % MAX_ORIENT] + 9 * (c / MAX_ORIENT);
+			if ((i & 15) >= 9) mirrorFlags = BlitFlags::MIRRORX;
+		} else if (!(type & CycleType::SevenEyes2)) {
+			assert(p < 3);
+			p *= MAX_ORIENT;
+		}
+
+		anims[p] = af.GetCycle(c);
+		if (anims[p]) {
+			anims[p]->frameIdx = 0;
+			anims[p]->MirrorAnimation(mirrorFlags);
+			anims[p]->gameAnimation = true;
+		}
+	}
+
+	for (unsigned int o = 0; o < MAX_ORIENT; o++) {
+		unsigned int p_hold = P_HOLD * MAX_ORIENT + o;
+		unsigned int p_onset = P_ONSET * MAX_ORIENT + o;
+		unsigned int p_release = P_RELEASE * MAX_ORIENT + o;
+		//if there is no hold anim, move the onset anim there
+		if (!anims[p_hold]) {
+			anims[p_hold] = anims[p_onset];
+			anims[p_onset] = nullptr;
+		}
+		//onset and release phases are to be played only once
+		if (anims[p_onset])
+			anims[p_onset]->flags |= S_ANI_PLAYONCE;
+		if (anims[p_release])
+			anims[p_release]->flags |= S_ANI_PLAYONCE;
+	}
+	SequenceFlags = IE_VVC_BAM | IE_VVC_LOOP;
+
+	//we are getting a twin, no need of going further,
+	//if there is any more common initialisation, it should
+	//go above this point
+	if (gettwin) {
+		return;
+	}
+	if (type & CycleType::Double) {
+		twin = std::make_unique<ScriptedAnimation>();
+		twin->LoadAnimationFactory(af, 1);
+	}
+	SetPhase(P_ONSET);
+}
+
+// ---- deferred: no member named 'GetPalette16' in 'ie::Interface'
+void ScriptedAnimation::SetPalette(int gradient, int start)
+{
+	//get a palette
+	GetPaletteCopy();
+	if (!palette)
+		return;
+	//default start
+	if (start == -1) {
+		start = 4;
+	}
+
+	constexpr int PALSIZE = 12;
+	const auto& pal16 = core->GetPalette16(gradient);
+	palette->CopyColors(start, &pal16[0], &pal16[PALSIZE]);
+
+	if (twin) {
+		twin->SetPalette(gradient, start);
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'CreateLight'
+bool ScriptedAnimation::UpdatePhase()
+{
+	const Game* game = core->GetGame();
+
+	if (justCreated) {
+		if (Phase == P_NOTINITED) {
+			Log(LogLevel::Error, "ScriptedAnimation", "Not fully initialised VVC!");
+			return true;
+		}
+		tick_t time = GetMilliseconds();
+		if (starttime == 0) {
+			starttime = time;
+		}
+		tick_t inc = 0;
+		if ((time - starttime) >= tick_t(1000 / FrameRate)) {
+			inc = (time - starttime) * FrameRate / 1000;
+			starttime += inc * 1000 / FrameRate;
+		}
+
+		if (Delay >= inc) {
+			Delay -= inc;
+			return false;
+		}
+		Delay = 0;
+
+		if (SequenceFlags & IE_VVC_LIGHTSPOT) {
+			light = CreateLight(Size(LightX, LightY), LightZ);
+		}
+
+		if (Duration != 0xffffffff) {
+			Duration += core->GetGame()->GameTime;
+		}
+
+		justCreated = false;
+	}
+
+	// if we're looping forever and we didn't get 'bumped' by an effect
+	if (effect_owned && (SequenceFlags & IE_VVC_LOOP) && Duration == 0xffffffff && !active) {
+		PlayOnce();
+	}
+
+retry:
+	if (Phase > P_RELEASE) {
+		return true;
+	}
+
+	auto& anim = anims[Phase * MAX_ORIENT + Orientation];
+	if (!anim) {
+		IncrementPhase();
+		goto retry;
+	}
+
+	if (game->IsTimestopActive()) {
+		return false;
+	}
+
+	auto frame = anim->NextFrame();
+
+	//explicit duration
+	if (Phase == P_HOLD && game->GameTime > Duration) {
+		IncrementPhase();
+		goto retry;
+	}
+	if (SequenceFlags & IE_VVC_FREEZE) {
+		return false;
+	}
+
+	//automatically slip from onset to hold to release
+	if (!frame || anim->endReached) {
+		//this section implements the freeze fading effect (see ice dagger)
+		if (frame && Fade && Tint.a && (Phase == P_HOLD)) {
+			if (Tint.a <= Fade) {
+				return true;
+			}
+			Tint.a -= Fade;
+			return false;
+		}
+		IncrementPhase();
+		goto retry;
+	}
+	return false;
+}
+
+// ---- deferred: no member named 'Stop' in 'ie::PlaybackHandle'
+void ScriptedAnimation::StopSound()
+{
+	if (soundHandle) {
+		soundHandle->Stop();
+		soundHandle.reset();
+	}
+}
+
+// ---- deferred: no member named 'IsPlaying' in 'ie::PlaybackHandle'
+void ScriptedAnimation::UpdateSound()
+{
+	if (Delay > 0 || SoundPhase > P_RELEASE) {
+		return;
+	}
+
+	Point currentSoundPos { Pos.x + XOffset, Pos.y + YOffset };
+	if (!soundHandle || !soundHandle->IsPlaying()) {
+		while (SoundPhase <= P_RELEASE && sounds[SoundPhase].IsEmpty()) {
+			SoundPhase++;
+		}
+
+		if (SoundPhase <= P_RELEASE) {
+			bool loop = SoundPhase == P_HOLD && (SequenceFlags & IE_VVC_LOOP);
+			auto config = core->GetAudioSettings().ConfigPresetByChannel(SFXChannel::Hits, currentSoundPos);
+			config.loop = loop;
+
+			soundHandle = core->GetAudioPlayback().Play(sounds[SoundPhase], config);
+			SoundPhase++;
+		}
+	} else if (soundPos != currentSoundPos) {
+		soundHandle->SetPosition(currentSoundPos);
+		core->GetAudioSpatialMonitor().UpdateSoundForHandle(soundHandle);
+		soundPos = currentSoundPos;
+	}
+}
+
+// ---- deferred: no member named 'StopLooping' in 'ie::PlaybackHandle'
+void ScriptedAnimation::IncrementPhase()
+{
+	if (Phase == P_HOLD && soundHandle && (SequenceFlags & IE_VVC_LOOP)) {
+		// kill looping sound
+		soundHandle->StopLooping();
+	}
+	Phase++;
+}
+
+// ---- deferred: use of undeclared identifier 'VideoDriver'
+//it is not sure if we need tint at all
+void ScriptedAnimation::Draw(const Region& vp, Color tint, int height, BlitFlags flags) const
+{
+	if (twin) {
+		twin->Draw(vp, tint, height, flags);
+	}
+
+	//delayed
+	if (justCreated) {
+		return;
+	}
+
+	if (Transparency & IE_VVC_TRANSPARENT) {
+		flags |= BlitFlags::HALFTRANS;
+	}
+	if (Transparency & IE_VVC_SEPIA) {
+		flags |= BlitFlags::SEPIA;
+	}
+	if (Transparency & IE_VVC_NO_SEPIA) {
+		flags &= ~BlitFlags::SEPIA;
+	}
+	if (Transparency & IE_VVC_TINT) {
+		flags |= BlitFlags::COLOR_MOD | BlitFlags::ALPHA_MOD;
+	}
+	if (Transparency & IE_VVC_BLENDED) {
+		flags |= BlitFlags::ONE_MINUS_DST;
+	}
+
+	//darken, greyscale, red tint are probably not needed if the global tint works
+	//these are used in the original engine to implement weather/daylight effects
+	//on the other hand
+
+	if (Transparency & IE_VVC_NO_TIMESTOP) {
+		flags &= ~BlitFlags::GREY;
+	} else if (Transparency & IE_VVC_GREYSCALE) {
+		flags |= BlitFlags::GREY;
+	}
+
+	if (flags & BlitFlags::COLOR_MOD) {
+		ShaderTint(Tint, tint); // this tint is expected to already have the global tint applied
+	}
+
+	Point p(Pos.x - vp.x + XOffset, Pos.y - vp.y - ZOffset + YOffset);
+	if (SequenceFlags & IE_VVC_HEIGHT) p.y -= height;
+	if (SequenceFlags & IE_VVC_NOCOVER || Transparency & IE_VVC_NOCOVER_2) {
+		flags &= ~BlitFlags::STENCIL_MASK;
+	}
+
+	if (Transparency & IE_VVC_MIRRORX && Orientation >= N) {
+		flags |= BlitFlags::MIRRORX;
+	}
+	if (Transparency & IE_VVC_MIRRORY && Orientation >= WNW && Orientation < E) {
+		flags |= BlitFlags::MIRRORY;
+	}
+
+	const auto& anim = anims[Phase * MAX_ORIENT + Orientation];
+	if (anim)
+		VideoDriver->BlitGameSpriteWithPalette(anim->CurrentFrame(), palette, p, flags | BlitFlags::BLENDED, tint);
+
+	if (light) {
+		VideoDriver->BlitGameSprite(light, p, flags | BlitFlags::BLENDED, tint);
+	}
+}
+
+// ---- deferred: no viable conversion from 'shared_ptr<Sprite>' to 'shared_ptr<Sprite2D>'
+void ScriptedAnimation::GetPaletteCopy()
+{
+	if (palette)
+		return;
+	//it is not sure that the first position will have a resource in it
+	//therefore the cycle
+	for (const auto& anim : anims) {
+		if (!anim) continue;
+
+		Holder<Sprite2D> spr = anim->GetFrame(0);
+		if (!spr) continue;
+
+		palette = MakeHolder<Palette>(*spr->GetPalette());
+		palette->TranslucentShadowColor(TranslucentShadows);
+		break;
+	}
+}
+
+// ---- deferred: use of undeclared identifier 'SetupGlobalRGBModification'
+void ScriptedAnimation::AlterPalette(const RGBModifier& mod)
+{
+	GetPaletteCopy();
+	if (!palette)
+		return;
+	*palette = SetupGlobalRGBModification(palette, mod);
+	if (twin) {
+		twin->AlterPalette(mod);
+	}
+}
+

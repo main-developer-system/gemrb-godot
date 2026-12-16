@@ -21,29 +21,7 @@
 
 namespace ie {
 
-class TileProps;
-
-// Selectable::CircleSize2Radius
-inline int CircleSize2Radius(int circleSize)
-{
-	// for size >= 2, radii are (size-1)*16, (size-1)*12
-	// for size == 1, radii are 12, 9
-	int adjustedSize = (circleSize - 1) * 4;
-	if (adjustedSize < 4) adjustedSize = 3;
-	return adjustedSize;
-}
-
-// What the cache needs from an actor. GemRB reads these straight off Actor
-// (Pos, getSizeCategory(), ValidTarget(GA_ONLY_BUMPABLE) and
-// ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED)); the port's Actor implements this.
-class TraversabilityActor {
-public:
-	virtual ~TraversabilityActor() = default;
-	virtual Point TraversabilityPos() const = 0;
-	virtual int TraversabilitySizeCategory() const = 0;
-	virtual bool TraversabilityBumpable() const = 0;
-	virtual bool TraversabilityAlive() const = 0;
-};
+class Actor;
 
 /**
  * This class manages the cached data of actors on a searchmap, to be used for speed up the FindPath implementation.
@@ -102,9 +80,8 @@ public:
 	// One cell per searchmap tile, holding the token sum of the actors covering it.
 	using Data_t = std::vector<TraversabilityCellState>;
 
-	// GemRB passes the Map and reads map->actors and map->tileProps from it
-	TraversabilityCache(const TileProps* inTileProps, const std::vector<TraversabilityActor*>* inActors)
-		: tileProps { inTileProps }, actors { inActors }
+	explicit TraversabilityCache(class Map* inMap)
+		: map { inMap }
 	{
 	}
 
@@ -155,7 +132,7 @@ private:
 		constexpr static uint8_t FLAG_BUMPABLE = 1;
 		constexpr static uint8_t FLAG_ALIVE = 2;
 
-		std::vector<TraversabilityActor*> actor;
+		std::vector<Actor*> actor;
 		std::vector<Point> pos;
 		std::vector<uint8_t> flags;
 		std::vector<uint8_t> sizeCategory;
@@ -168,7 +145,7 @@ private:
 
 		void erase(size_t idx);
 
-		size_t AddCachedActorState(TraversabilityActor* inActor);
+		size_t AddCachedActorState(Actor* inActor);
 
 		void ClearOldPosition(size_t i, Data_t& inOutTraversabilityData, int inWidth) const;
 
@@ -202,8 +179,7 @@ private:
 		TraversabilityCellState GetCellStateFromFlags(size_t i) const;
 	};
 
-	const TileProps* tileProps = nullptr;
-	const std::vector<TraversabilityActor*>* actors = nullptr;
+	Map* map = nullptr;
 	Data_t traversabilityData;
 	CachedActorsState cachedActorsState { 0 };
 	bool hasBeenUpdatedThisFrame { false };

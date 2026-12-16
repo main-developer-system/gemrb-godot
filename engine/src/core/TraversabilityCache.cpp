@@ -5,9 +5,9 @@
 
 #include "TraversabilityCache.h"
 
-#include "TileProps.h"
+#include "Map.h"
 
-#include <algorithm>
+#include "Actor.h"
 
 namespace ie {
 
@@ -35,7 +35,7 @@ namespace {
 // Returns the tiles whose centre can fall inside the actor's pixel footprint, clamped to the map.
 TraversabilityCache::ActorFootprint ComputeActorFootprint(const Point& pos, int circleSize, int mapWidth, int mapHeight)
 {
-	const int baseSize = CircleSize2Radius(circleSize);
+	const int baseSize = Selectable::CircleSize2Radius(circleSize);
 	const int halfW = baseSize * 4;
 	const int halfH = baseSize * 3;
 	// The ground ellipse reaches halfW/halfH on both sides. The shape is even-sized and half-open,
@@ -65,7 +65,7 @@ constexpr TraversabilityCache::TraversabilityCellState TraversabilityCache::Trav
 constexpr TraversabilityCache::TraversabilityCellState TraversabilityCache::TraversabilityCellValueActor;
 constexpr TraversabilityCache::TraversabilityCellState TraversabilityCache::TraversabilityCellValueActorNonTraversable;
 
-size_t TraversabilityCache::CachedActorsState::AddCachedActorState(TraversabilityActor* inActor)
+size_t TraversabilityCache::CachedActorsState::AddCachedActorState(Actor* inActor)
 {
 	if (!inActor) {
 		return -1;
@@ -74,11 +74,11 @@ size_t TraversabilityCache::CachedActorsState::AddCachedActorState(Traversabilit
 	const size_t newIdx = actor.size();
 
 	actor.push_back(inActor);
-	pos.push_back(inActor->TraversabilityPos());
-	sizeCategory.push_back(inActor->TraversabilitySizeCategory());
+	pos.push_back(inActor->Pos);
+	sizeCategory.push_back(inActor->getSizeCategory());
 	flags.push_back(0);
-	SetIsBumpable(newIdx, inActor->TraversabilityBumpable());
-	SetIsAlive(newIdx, inActor->TraversabilityAlive());
+	SetIsBumpable(newIdx, inActor->ValidTarget(GA_ONLY_BUMPABLE));
+	SetIsAlive(newIdx, inActor->ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED));
 
 	return newIdx;
 }
@@ -108,7 +108,7 @@ void TraversabilityCache::CachedActorsState::MarkNewPosition(const size_t i, Dat
 	const int circleSize = sizeCategory[newActorStateIdx];
 	const size_t mapCells = inOutTraversabilityData.size();
 	const int mapHeight = static_cast<int>((mapCells - 1) / static_cast<size_t>(inWidth));
-	const ActorFootprint footprint = ComputeActorFootprint(actor[i]->TraversabilityPos(), circleSize, inWidth, mapHeight);
+	const ActorFootprint footprint = ComputeActorFootprint(actor[i]->Pos, circleSize, inWidth, mapHeight);
 
 	for (int ty = footprint.firstY; ty <= footprint.lastY; ++ty) {
 		const size_t rowBase = static_cast<size_t>(ty) * inWidth;
@@ -151,7 +151,7 @@ bool TraversabilityCache::Update()
 	static std::vector<size_t> actorsUpdated;
 	static CachedActorsState actorsNew(0);
 
-	const size_t numberOfActorsOnMap = (*actors).size();
+	const size_t numberOfActorsOnMap = map->actors.size();
 	if (actorsRemoved.capacity() < numberOfActorsOnMap) {
 		actorsRemoved.reserve(numberOfActorsOnMap);
 		actorsUpdated.reserve(numberOfActorsOnMap);
@@ -162,10 +162,10 @@ bool TraversabilityCache::Update()
 	actorsNew.clear();
 
 	// for all actors in the map...
-	for (auto currentActor : (*actors)) {
+	for (auto currentActor : map->actors) {
 		// find this actor in cache
 		const auto foundCachedActor = std::find_if(cachedActorsState.actor.begin(), cachedActorsState.actor.end(),
-							   [currentActor](const TraversabilityActor* cachedActor) {
+							   [currentActor](const Actor* cachedActor) {
 								   return cachedActor == currentActor;
 							   });
 
@@ -178,21 +178,21 @@ bool TraversabilityCache::Update()
 		// if found, check whether the position, bumpable status and alive status has been updated since last cache update
 		// const CachedActorsState& cachedActor = *foundCachedActor;
 		const size_t cachedActorIdx = foundCachedActor - cachedActorsState.actor.begin();
-		if (cachedActorsState.pos[cachedActorIdx] != currentActor->TraversabilityPos() ||
-		    cachedActorsState.GetIsAlive(cachedActorIdx) != currentActor->TraversabilityAlive() ||
-		    cachedActorsState.GetIsBumpable(cachedActorIdx) != currentActor->TraversabilityBumpable() ||
-		    cachedActorsState.sizeCategory[cachedActorIdx] != currentActor->TraversabilitySizeCategory()) {
+		if (cachedActorsState.pos[cachedActorIdx] != currentActor->Pos ||
+		    cachedActorsState.GetIsAlive(cachedActorIdx) != currentActor->ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED) ||
+		    cachedActorsState.GetIsBumpable(cachedActorIdx) != currentActor->ValidTarget(GA_ONLY_BUMPABLE) ||
+		    cachedActorsState.sizeCategory[cachedActorIdx] != currentActor->getSizeCategory()) {
 			actorsUpdated.push_back(cachedActorIdx);
 		}
 	}
 
 	// find all actors from cache which are not among the map actors and store their index to remove them later
 	for (size_t i = 0; i < cachedActorsState.actor.size(); ++i) {
-		const TraversabilityActor* const cachedActor = cachedActorsState.actor[i];
-		const auto foundActor = std::find_if((*actors).cbegin(), (*actors).cend(), [&cachedActor](const TraversabilityActor* actor) {
+		const Actor* const cachedActor = cachedActorsState.actor[i];
+		const auto foundActor = std::find_if(map->actors.cbegin(), map->actors.cend(), [&cachedActor](const Actor* actor) {
 			return cachedActor == actor;
 		});
-		if (foundActor == (*actors).cend()) {
+		if (foundActor == map->actors.cend()) {
 			actorsRemoved.push_back(i);
 		}
 	}
@@ -208,43 +208,43 @@ bool TraversabilityCache::Update()
 
 	// for all removed actors: clear in cache all the cells they were part of
 	for (const auto removedCachedActorIndex : actorsRemoved) {
-		cachedActorsState.ClearOldPosition(removedCachedActorIndex, traversabilityData, tileProps->GetSize().w);
+		cachedActorsState.ClearOldPosition(removedCachedActorIndex, traversabilityData, map->tileProps.GetSize().w);
 	}
 
 	// for all updated actors: make necessary changes based on the status change
 	for (auto updatedCachedIdx : actorsUpdated) {
 		// if the position or the size category of the actor changed...
-		if (cachedActorsState.pos[updatedCachedIdx] != cachedActorsState.actor[updatedCachedIdx]->TraversabilityPos() ||
-		    cachedActorsState.sizeCategory[updatedCachedIdx] != cachedActorsState.actor[updatedCachedIdx]->TraversabilitySizeCategory()) {
+		if (cachedActorsState.pos[updatedCachedIdx] != cachedActorsState.actor[updatedCachedIdx]->Pos ||
+		    cachedActorsState.sizeCategory[updatedCachedIdx] != cachedActorsState.actor[updatedCachedIdx]->getSizeCategory()) {
 			// clear old and then mark new position of this actor
-			cachedActorsState.ClearOldPosition(updatedCachedIdx, traversabilityData, tileProps->GetSize().w);
-			cachedActorsState.MarkNewPosition(updatedCachedIdx, traversabilityData, tileProps->GetSize().w, true);
+			cachedActorsState.ClearOldPosition(updatedCachedIdx, traversabilityData, map->tileProps.GetSize().w);
+			cachedActorsState.MarkNewPosition(updatedCachedIdx, traversabilityData, map->tileProps.GetSize().w, true);
 			continue;
 		}
 
 		// if our actor did go from dead to alive...
-		if (!cachedActorsState.GetIsAlive(updatedCachedIdx) && (cachedActorsState.GetIsAlive(updatedCachedIdx) != cachedActorsState.actor[updatedCachedIdx]->TraversabilityAlive())) {
+		if (!cachedActorsState.GetIsAlive(updatedCachedIdx) && (cachedActorsState.GetIsAlive(updatedCachedIdx) != cachedActorsState.actor[updatedCachedIdx]->ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED))) {
 			// no need to clear old position, just mark new position
-			cachedActorsState.MarkNewPosition(updatedCachedIdx, traversabilityData, tileProps->GetSize().w, true);
+			cachedActorsState.MarkNewPosition(updatedCachedIdx, traversabilityData, map->tileProps.GetSize().w, true);
 		}
 		// if our actor did go from alive to dead...
-		else if (cachedActorsState.GetIsAlive(updatedCachedIdx) && (cachedActorsState.GetIsAlive(updatedCachedIdx) != cachedActorsState.actor[updatedCachedIdx]->TraversabilityAlive())) {
+		else if (cachedActorsState.GetIsAlive(updatedCachedIdx) && (cachedActorsState.GetIsAlive(updatedCachedIdx) != cachedActorsState.actor[updatedCachedIdx]->ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED))) {
 			// just clear old position
-			cachedActorsState.ClearOldPosition(updatedCachedIdx, traversabilityData, tileProps->GetSize().w);
+			cachedActorsState.ClearOldPosition(updatedCachedIdx, traversabilityData, map->tileProps.GetSize().w);
 			cachedActorsState.UpdateNewState(updatedCachedIdx);
 		}
 
 		// if our actor did change its bumpable state
-		if (cachedActorsState.GetIsBumpable(updatedCachedIdx) != cachedActorsState.actor[updatedCachedIdx]->TraversabilityBumpable()) {
+		if (cachedActorsState.GetIsBumpable(updatedCachedIdx) != cachedActorsState.actor[updatedCachedIdx]->ValidTarget(GA_ONLY_BUMPABLE)) {
 			// clear old cells and mark new cells
-			cachedActorsState.ClearOldPosition(updatedCachedIdx, traversabilityData, tileProps->GetSize().w);
-			cachedActorsState.MarkNewPosition(updatedCachedIdx, traversabilityData, tileProps->GetSize().w, true);
+			cachedActorsState.ClearOldPosition(updatedCachedIdx, traversabilityData, map->tileProps.GetSize().w);
+			cachedActorsState.MarkNewPosition(updatedCachedIdx, traversabilityData, map->tileProps.GetSize().w, true);
 		}
 	}
 
 	// for any new actors, just mark their new position
 	for (size_t i = 0; i < actorsNew.actor.size(); ++i) {
-		actorsNew.MarkNewPosition(i, traversabilityData, tileProps->GetSize().w);
+		actorsNew.MarkNewPosition(i, traversabilityData, map->tileProps.GetSize().w);
 	}
 
 	// remove from cache all the actors detected as removed from the map since last cache update
@@ -325,7 +325,7 @@ void TraversabilityCache::ValidateTraversabilityCacheSize()
 	// it's faster than paying the fee for validation branches each iteration.
 	// It's okay to have garbage cell in the data, if no one will never read from it.
 	constexpr size_t spareCells = 1;
-	const size_t expectedSize = tileProps->GetSize().h * tileProps->GetSize().w + spareCells;
+	const size_t expectedSize = map->tileProps.GetSize().h * map->tileProps.GetSize().w + spareCells;
 	if (traversabilityData.size() != expectedSize) {
 		traversabilityData.assign(expectedSize, TraversabilityCellValueEmpty);
 	}

@@ -90,7 +90,7 @@ namespace {
 
 } // namespace
 
-std::optional<TileProps> MakeTileProps(GameData& gd, const ResRef& wedref, const Size& mapPixels, bool dayOrNight)
+std::optional<TileProps> MakeAreaTileProps(GameData& gd, const ResRef& wedref, const Size& mapPixels, bool dayOrNight)
 {
 	const std::string base = wedref.Str().substr(0, 6);
 	ResRef TmpResRef(base + (dayOrNight ? "LM" : "LN"));

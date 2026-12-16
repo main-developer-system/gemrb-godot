@@ -12,7 +12,9 @@
 #include "Targets.h"
 
 #include "../Actor.h"
+#include "../DialogHandler.h"
 #include "../Game.h"
+#include "../GameControl.h"
 #include "../Interface.h"
 #include "../Map.h"
 #include "../ie_stats.h"
@@ -108,7 +110,10 @@ Targets* GameScript::Protagonist(const Scriptable* Sender, Targets* parameters, 
 		return parameters;
 	}
 
-	parameters->AddTarget(const_cast<Scriptable*>(core->dialogSpeaker), 0, ga_flags);
+	const GameControl* gc = core->GetGameControl();
+	if (gc) {
+		parameters->AddTarget(gc->dialoghandler->GetSpeaker(), 0, ga_flags);
+	}
 	if (parameters->Count()) {
 		return parameters;
 	}
@@ -145,7 +150,10 @@ Targets* GameScript::Protagonist(const Scriptable* Sender, Targets* parameters, 
 Targets* GameScript::Gabber(const Scriptable* /*Sender*/, Targets* parameters, int ga_flags)
 {
 	parameters->Clear();
-	parameters->AddTarget(const_cast<Scriptable*>(core->dialogSpeaker), 0, ga_flags);
+	const GameControl* gc = core->GetGameControl();
+	if (gc) {
+		parameters->AddTarget(gc->dialoghandler->GetSpeaker(), 0, ga_flags);
+	}
 	return parameters;
 }
 
@@ -706,7 +714,7 @@ Targets* GameScript::BestAC(const Scriptable* Sender, Targets* parameters, int g
 	while (i--) {
 		Actor* actor = game->GetPC(i, false);
 		if (actor->GetCurrentArea() == area) {
-			int ac = actor->GetTotalAC();
+			int ac = actor->AC.GetTotal();
 			if (!scr || bestac > ac) {
 				bestac = ac;
 				scr = actor;
@@ -729,7 +737,7 @@ Targets* GameScript::WorstAC(const Scriptable* Sender, Targets* parameters, int 
 	while (i--) {
 		Actor* actor = game->GetPC(i, false);
 		if (actor->GetCurrentArea() == area) {
-			int ac = actor->GetTotalAC();
+			int ac = actor->AC.GetTotal();
 			if (!scr || worstac < ac) {
 				worstac = ac;
 				scr = actor;

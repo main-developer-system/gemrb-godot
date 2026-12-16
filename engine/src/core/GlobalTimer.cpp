@@ -7,11 +7,27 @@
 #include "Game.h"
 #include "Interface.h"
 #include "Map.h"
+#include "RNG.h"
 
 #include "GameControl.h"
 
 namespace ie {
 
+void GlobalTimer::Freeze()
+{
+	tick_t thisTime = GetMilliseconds();
+
+	if (UpdateViewport(thisTime) == false) {
+		return;
+	}
+
+	startTime = thisTime;
+	Game* game = core->GetGame();
+	if (!game) {
+		return;
+	}
+	game->RealTime++;
+}
 
 bool GlobalTimer::IsFading() const
 {
@@ -23,12 +39,131 @@ bool GlobalTimer::ViewportIsMoving() const
 	return shakeCounter || (!goal.IsInvalid() && goal != currentVP.origin);
 }
 
+void GlobalTimer::SetMoveViewPort(Point p, int spd, bool center)
+{
+	GameControl* gc = core->GetGameControl();
+	currentVP = gc->Viewport();
+
+	if (center) {
+		p.x -= currentVP.w / 2;
+		p.y -= currentVP.h / 2;
+	}
+	if (goal == p) return;
+	goal = p;
+
+	speed = spd;
+	if (speed == 0) {
+		// do this instantly, even if paused
+		gc->MoveViewportTo(goal, false);
+		currentVP = gc->Viewport();
+	}
+}
+
+
+bool GlobalTimer::UpdateViewport(tick_t thisTime)
+{
+	tick_t advance = thisTime - startTime;
+	tick_t interval = 1000 / core->Time.ticksPerSec; // length of a tick in ms
+	if (advance < interval) {
+		return false;
+	}
+
+	ieDword count = ieDword(advance / interval);
+	DoStep(count);
+	DoFadeStep(count);
+	return true;
+}
+
+bool GlobalTimer::Update()
+{
+	Map* map;
+	Game* game;
+	const GameControl* gc;
+	tick_t thisTime = GetMilliseconds();
+
+	if (!startTime) {
+		goto end;
+	}
+
+	gc = core->GetGameControl();
+	if (!gc) {
+		goto end;
+	}
+
+	// init fallback duration here, since it's not known in the ctor
+	if (lastFadeDuration == 0) {
+		lastFadeDuration = core->Time.fade_default;
+	}
+
+	if (UpdateViewport(thisTime) == false) {
+		return false;
+	}
+
+	game = core->GetGame();
+	if (!game) {
+		goto end;
+	}
+	map = game->GetCurrentArea();
+	if (!map) {
+		goto end;
+	}
+
+	// don't update scripts if we're fading in or out or shaking the screen
+	if (IsFading() || shakeCounter) {
+		if (!fadeToCounter) map->UpdateFog(); // needed eg. when meeting Yoshimo for the first time
+		if (shakeCounter) map->UpdateProjectiles(); // needed when Lothar is destroying the wall
+		if (thisTime) {
+			game->RealTime++;
+		}
+		startTime = thisTime;
+		return false;
+	}
+
+	//do spell effects expire in dialogs?
+	//if yes, then we should remove this condition
+	if (!gc->InDialog() || !(gc->GetDialogueFlags() & DF_FREEZE_SCRIPTS)) {
+		map->UpdateFog();
+		map->UpdateEffects();
+		map->UpdateProjectiles();
+
+		if (thisTime) {
+			//this measures in-world time (affected by effects, actions, etc)
+			game->AdvanceTime(1);
+			// drop an area comment, party oneliner or initiate party banter (with Interact)
+			// party comments have a priority, but they happen half of the time, at most
+			if (!game->CheckPartyBanter()) {
+				game->CheckAreaComment();
+			}
+			game->CheckBored();
+		}
+	}
+	//this measures time spent in the game (including pauses)
+	if (thisTime) {
+		game->RealTime++;
+	}
+end:
+	startTime = thisTime;
+	return true;
+}
 
 
 
-
-
-
+void GlobalTimer::SetFadeToColor(tick_t Count, unsigned short factor)
+{
+	// oddly, if a 0 is passed, the last used duration is used (first time the engine default)
+	if (Count) {
+		lastFadeDuration = Count;
+	} else {
+		Count = lastFadeDuration;
+	}
+	fadeToCounter = Count;
+	fadeToMax = fadeToCounter;
+	// set up a fallback in case FadeFromColor was not called
+	fadeOutFallback = core->Time.fade_reset;
+	fadeFromCounter = 0;
+	fadeFromMax = 0;
+	fadeToFactor = factor;
+}
 
 void GlobalTimer::SetFadeFromColor(tick_t Count, unsigned short factor)
 {
@@ -43,5 +178,18 @@ void GlobalTimer::SetFadeFromColor(tick_t Count, unsigned short factor)
 	fadeFromFactor = factor;
 }
 
+void GlobalTimer::SetScreenShake(const Point& shake, int count)
+{
+	shakeVec.x = std::abs(shake.x);
+	shakeVec.y = std::abs(shake.y);
+	shakeCounter = std::max(0, count + 1);
+
+	if (goal.IsInvalid()) {
+		const GameControl* gc = core->GetGameControl();
+		currentVP = gc->Viewport();
+		goal = currentVP.origin;
+		speed = 1000;
+	}
+}
 
 }

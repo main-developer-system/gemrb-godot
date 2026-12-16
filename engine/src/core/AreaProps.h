@@ -42,6 +42,6 @@ struct PathFinderCosts {
 // Builds the props for an area whose WED is wedref and whose tile map measures
 // mapPixels. dayOrNight picks the LM (day) or LN (night) lightmap.
 // Returns nothing when a map is missing; GemRB throws "No lightmap/searchmap/heightmap available."
-std::optional<TileProps> MakeTileProps(GameData& gd, const ResRef& wedref, const Size& mapPixels, bool dayOrNight);
+std::optional<TileProps> MakeAreaTileProps(GameData& gd, const ResRef& wedref, const Size& mapPixels, bool dayOrNight);
 
 } // namespace ie

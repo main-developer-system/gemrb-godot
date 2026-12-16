@@ -1,0 +1,44 @@
+// ---- deferred: use of undeclared identifier 'CountBits'
+int Spellbook::LearnSpell(const Spell* spell, int memo, unsigned int clsmsk, unsigned int kit, int level)
+{
+	auto spl = MakeHolder<CREKnownSpell>();
+	spl->SpellResRef = spell->Name;
+	spl->Level = 0;
+	if (IWD2Style) {
+		auto gm = GetImporter<ActorMgr>(IE_CRE_CLASS_ID);
+		// is there an override (domain spells)?
+		if (level == -1) {
+			level = spell->SpellLevel - 1;
+		}
+		spl->Level = static_cast<ieWord>(level);
+		// just use clsmsk directly as a book type if we passed it on
+		// or if it has only one bit set by chance
+		if (CountBits(clsmsk) == 1) {
+			spl->Type = std::log2(clsmsk);
+		} else {
+			spl->Type = gm->FindSpellType(spell->Name, spl->Level, clsmsk, kit);
+		}
+		// only add memo and bail out if spell is already known
+		// make sure the level and type match, so domain spells are handled properly
+		// we should probably be idempotent like that in other games as well
+		if (KnowSpell(spl->SpellResRef, spl->Type, level)) {
+			int ret = MemorizeSpell(std::move(spl), memo);
+			return ret ? spell->SpellLevel : 0;
+		} // else learn normally
+	} else {
+		//not IWD2
+		if (spell->SpellType < 6) {
+			spl->Type = spelltypes[spell->SpellType];
+			spl->Level = static_cast<ieWord>(std::max(1U, spell->SpellLevel) - 1);
+		} else {
+			spl->Type = IE_SPELL_TYPE_INNATE;
+		}
+	}
+
+	bool ret = AddKnownSpell(std::move(spl), memo);
+	if (!ret) {
+		return 0;
+	}
+	return spell->SpellLevel; // return only the spell level (xp is based on xpbonus)
+}
+
