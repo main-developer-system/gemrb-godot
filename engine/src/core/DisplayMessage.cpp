@@ -11,6 +11,8 @@
 #include "TableMgr.h"
 
 #include "GameControl.h"
+#include "Label.h"
+#include "TextArea.h"
 #include "Log.h"
 #include "Actor.h"
 

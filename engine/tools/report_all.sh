@@ -2,7 +2,7 @@
 cd /Users/main/Custom/AI-Projects/GemRB/engine
 out=${TMPDIR:-/tmp}/reportall.log
 : > $out
-for u in Particles TileOverlay TileMap Highlightable Scriptable Selectable Movable OverHeadText Door Container InfoPoint CombatInfo PCStatStruct Spellbook Item EffectQueue Inventory Store Dialog Actor AreaAnimation MapReverb VEFObject WorldMap Map Game GlobalTimer EventMgr View KeyMap DisplayMessage DialogHandler GameControl Core Font Control ScrollView ScrollBar Window GUIAnimation Button Tooltip WindowManager Projectile ScriptedAnimation; do
+for u in Particles TileOverlay TileMap Highlightable Scriptable Selectable Movable OverHeadText Door Container InfoPoint CombatInfo PCStatStruct Spellbook Item EffectQueue Inventory Store Dialog Actor AreaAnimation MapReverb VEFObject WorldMap Map Game GlobalTimer EventMgr View KeyMap DisplayMessage DialogHandler GameControl Core Font Control ScrollView ScrollBar Window GUIAnimation Button Tooltip WindowManager Projectile ScriptedAnimation Label Progressbar Slider TextEdit GemMarkup TextContainer TextArea MapControl WorldMapControl Console; do
   perl -e 'alarm 1500; exec @ARGV' python3 -I tools/port_core_unit.py build $u > $TMPDIR/pu_$u.log 2>&1
   echo "$u: $? $(grep -E 'compiles|stubs|outside' $TMPDIR/pu_$u.log | tr '\n' ' ')" >> $out
 done

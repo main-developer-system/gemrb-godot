@@ -9,6 +9,7 @@
 #include "Debug.h"
 #include "Interface.h"
 #include "Sprite2D.h"
+#include "Timer.h"
 
 #include "GUIScriptInterface.h"
 #include "Window.h"
@@ -53,6 +54,13 @@ void Control::SetAction(Responder handler, const ActionKey& key)
 	}
 }
 
+void Control::SetActionInterval(tick_t interval)
+{
+	repeatDelay = interval;
+	if (actionTimer) {
+		actionTimer->SetInterval(repeatDelay);
+	}
+}
 
 bool Control::SupportsAction(const ActionKey& key)
 {
@@ -168,14 +176,77 @@ void Control::UpdateDictValue() noexcept
 	}
 }
 
+void Control::BindDictVariable(const varname_t& var, value_t val, ValueRange valRange) noexcept
+{
+	// blank out any old varname so we can set the control value without setting the old variable
+	VarName.Reset();
+	if (valRange.first != Control::INVALID_VALUE) {
+		SetValueRange(valRange);
+	}
+	SetValue(val);
+	// now that the value range is setup, we can change the dictionary variable
+	VarName = var;
+
+	if (GetDictOp() == BitOp::SET) {
+		// SET implies the dictionary value should always mirror Value
+		UpdateDictValue();
+	} else {
+		const auto& vars = core->GetDictionary();
+		const auto lookup = vars.Get(VarName);
+		if (lookup != nullptr) {
+			UpdateStateForVar(VarName, *lookup);
+		}
+	}
+}
 
 bool Control::IsDictBound() const noexcept
 {
 	return !VarName.IsEmpty();
 }
 
+void Control::ClearActionTimer()
+{
+	if (actionTimer) {
+		actionTimer->Invalidate();
+		actionTimer = NULL;
+	}
+}
 
+void Control::StartActionTimer(const ControlEventHandler& action, tick_t delay)
+{
+	EventHandler h = [this, action]() {
+		// update the timer to use the actual repeatDelay
+		SetActionInterval(repeatDelay);
 
+		if (IsDictBound()) {
+			SetValue(GetValue());
+		}
+
+		return action(this);
+	};
+	// always start the timer with ActionRepeatDelay
+	// this way we have consistent behavior for the initial delay prior to switching to a faster delay
+	actionTimer = &core->SetTimer(h, delay ? delay : ActionRepeatDelay);
+}
+
+View::UniqueDragOp Control::DragOperation()
+{
+	if (actionTimer) {
+		return nullptr;
+	}
+
+	ActionKey key(Action::DragDropCreate);
+
+	if (SupportsAction(key)) {
+		// we have to use a timer so that the dragop is set before the callback is called
+		EventHandler h = [this, key]() {
+			return actions[key](this);
+		};
+
+		actionTimer = &core->SetTimer(h, 0, 0);
+	}
+	return std::make_unique<ControlDragOp>(this);
+}
 
 bool Control::AcceptsDragOperation(const DragOp& dop) const
 {

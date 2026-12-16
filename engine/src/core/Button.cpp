@@ -498,6 +498,21 @@ void Button::OnMouseLeave(const MouseEvent& me, const DragOp* dop)
 	}
 }
 
+/** Sets the Text of the current control */
+void Button::SetText(String string)
+{
+	Text = std::move(string);
+	if (Text.length()) {
+		if (flags & IE_GUI_BUTTON_LOWERCASE)
+			StringToLower(Text);
+		else if (flags & IE_GUI_BUTTON_CAPS)
+			StringToUpper(Text);
+		hasText = true;
+	} else {
+		hasText = false;
+	}
+	MarkDirty();
+}
 
 BitOp Button::GetDictOp() const noexcept
 {

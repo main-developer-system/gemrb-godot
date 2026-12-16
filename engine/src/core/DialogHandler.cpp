@@ -15,6 +15,7 @@
 #include "TableMgr.h"
 
 #include "GameControl.h"
+#include "TextArea.h"
 #include "script/GameScript.h"
 
 namespace ie {
@@ -152,6 +153,41 @@ static Color DialogOptionTint(ieStrRef strRef, const std::unordered_set<ieStrRef
 	return ColorWhite; // unchanged
 }
 
+static int GetDialogOptions(const Holder<DialogState> ds, std::vector<SelectOption>& options, Scriptable* target, const std::unordered_set<ieStrRef>* spoken)
+{
+	int idx = 0;
+	// first looking for a 'continue' opportunity, the order is descending (a la IE)
+	for (int x = ds->transitionsCount - 1; x >= 0; x--) {
+		if (ds->transitions[x]->Flags & IE_DLG_TR_TRIGGER) {
+			if (ds->transitions[x]->condition && !ds->transitions[x]->condition->Evaluate(target)) {
+				continue;
+			}
+		}
+
+		idx++;
+		if (ds->transitions[x]->textStrRef == ieStrRef::INVALID) {
+			// dialogchoose should be set to x
+			// it isn't important which END option was chosen, as it ends
+			core->GetDictionary().Set("DialogOption", x);
+			if (ds->transitions[x]->Flags & IE_DLG_TR_FINAL) {
+				core->GetGameControl()->SetDialogueFlags(DF_OPENENDWINDOW, BitOp::OR);
+				break;
+			} else if (ds->transitions[x]->Flags & IE_DLG_TR_TRIGGER) {
+				if (ds->transitions[x]->condition && !ds->transitions[x]->condition->Evaluate(target)) {
+					continue;
+				}
+			}
+			core->GetGameControl()->SetDialogueFlags(DF_OPENCONTINUEWINDOW, BitOp::OR);
+			break;
+		} else {
+			ieStrRef strRef = ds->transitions[x]->textStrRef;
+			options.emplace_back(x, core->GetString(strRef), DialogOptionTint(strRef, spoken));
+		}
+	}
+
+	std::reverse(options.begin(), options.end());
+	return idx;
+}
 
 void DialogHandler::DialogChooseInitial(Scriptable* target, Actor* tgta) const
 {

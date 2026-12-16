@@ -23,6 +23,7 @@
 #include "TileOverlay.h"
 #include "TISImporter.h"
 
+#include <godot_cpp/classes/canvas_layer.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
 #include <godot_cpp/classes/input_event_mouse_motion.hpp>
 #include <godot_cpp/classes/input_event_with_modifiers.hpp>
@@ -108,7 +109,7 @@ ie::Size ScreenSize(const Node* node)
 }
 
 // GemRB Interface::Main's QF_ENTERGAME: StartGameControl, then the game window takes it
-void EnterGame(const Node* node)
+void EnterGame(Node* node)
 {
 	if (ie::core->GetGameControl()) return;
 	const ie::Size screen = ScreenSize(node);
@@ -118,6 +119,14 @@ void EnterGame(const Node* node)
 		video = std::make_shared<GodotVideo>();
 		video->SetScreenSize(screen);
 		ie::VideoDriver = video; // GemRB's global video driver (Interface::Init loads the plugin)
+		// the screen GemRB's windows are composited on: screen space, above the map
+		auto* layer = memnew(CanvasLayer);
+		layer->set_name("GemRBScreen");
+		layer->set_layer(10);
+		auto* screenNode = memnew(Node2D);
+		layer->add_child(screenNode);
+		node->add_child(layer);
+		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
 	}
 	// GemRB delivers screen events only while some GUI window is open (WindowManager::
@@ -549,7 +558,11 @@ void IEArea::_process(double)
 	// GemRB's frame: WindowManager::DrawWindows walks the windows (GameControl::WillDraw picks
 	// the cursor for the spot under the mouse, which a click then acts on). The pixels it would
 	// draw come from IEArea for the map; the rest waits for the GUI stage (GodotVideo).
-	if (ie::core->winmgr) ie::core->winmgr->DrawWindows();
+	ie::core->UpdateTimers(ie::GetMilliseconds()); // GemRB Interface::GameLoop
+	if (ie::core->winmgr) {
+		ie::core->winmgr->DrawWindows();
+		ie::VideoDriver->SwapBuffers(0); // GemRB Interface::GameLoop
+	}
 	if (std::getenv("GEMRB_MOUSE_DEBUG") && ie::core->GetGameControl()) {
 		static int lastSeen = -99;
 		const int cur = ie::core->GetGameControl()->GetLastCursor();
@@ -918,6 +931,18 @@ Array IEArea::get_containers() const
 
 // Interface's CurrentContainer once an actor has reached and opened it (UseContainer);
 // GemRB's GUI opens its container window from this (Interface::HandleGUIBehaviour)
+int IEArea::open_window(const String& pack, int id, int position)
+{
+	if (!ie::core->winmgr) return -1;
+	ie::Window* win = ie::core->winmgr->LoadWindow(ie::ScriptingId(id), ie::ScriptingGroup_t(Std(pack)), ie::Window::WindowPosition(position));
+	if (!win) return -1;
+	win->SetVisible(true);
+	win->Focus();
+	const ie::Region f = win->Frame();
+	UtilityFunctions::print("window ", pack, ":", id, " at ", f.x, ",", f.y, " ", f.w, "x", f.h, " visible ", win->IsVisible());
+	return 1;
+}
+
 String IEArea::get_open_container() const
 {
 	ie::Container* ct = ie::core ? ie::core->GetCurrentContainer() : nullptr;
@@ -1218,6 +1243,7 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_regions"), &IEArea::get_regions);
 	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
+	ClassDB::bind_method(D_METHOD("open_window", "pack", "id", "position"), &IEArea::open_window);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);
 	ClassDB::bind_method(D_METHOD("get_show_fog"), &IEArea::get_show_fog);
 	ClassDB::bind_method(D_METHOD("explore_all", "explored"), &IEArea::explore_all);

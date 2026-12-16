@@ -26,6 +26,7 @@ var index := 0
 var running := false
 var show_paths := true
 var shot := ""
+var windows: Array[String] = [] # pack:id:position, GemRB.LoadWindow
 var demo := false
 var demo_ticks := 60
 var frames := 0
@@ -85,6 +86,7 @@ func _ready() -> void:
 			var pxy := a.substr(6).split(",")
 			place_at = Vector2i(int(pxy[0]), int(pxy[1]))
 		if a.begins_with("hour="): hour = int(a.substr(5))
+		if a.begins_with("window="): windows.append(a.substr(7))
 		if a.begins_with("at="):
 			var xy := a.substr(3).split(",")
 			shot_at = Vector2(float(xy[0]), float(xy[1]))
@@ -126,6 +128,9 @@ func _load() -> void:
 		cam.position = Vector2(party[0].get_map_position())
 		selected = party.duplicate()
 	if shot_at != Vector2.INF: cam.position = shot_at
+	for w in windows:
+		var p := w.split(":")
+		area.open_window(p[0], int(p[1]), int(p[2]) if p.size() > 2 else 15)
 	if force_type != "":
 		var tf := force_type.split(",")
 		area.set_area_type(int(tf[0]), int(tf[1]) if tf.size() > 1 else 0)

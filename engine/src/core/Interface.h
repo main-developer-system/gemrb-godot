@@ -25,6 +25,10 @@
 #include <array>
 #include <vector>
 #include "GFFlags.h"
+#include "Timer.h"
+#include "Video.h"
+#include "EventMgr.h"
+#include <deque>
 #include "Game.h"
 #include "GameData.h" // as in GemRB Interface.h
 #include "Region.h"
@@ -354,6 +358,8 @@ public:
 	// ground circle bitmaps; the Godot side draws them
 	ResRef MainCursorsImage;
 	ResRef ScrollCursorBam;
+	ResRef TextCursorBam;
+	std::deque<Timer> timers;
 	ResRef TextFontResRef, ButtonFontResRef;
 	// GemRB Interface fonts: LoadFonts fills this from fonts.2da in the text stage; until then
 	// every lookup finds nothing, as GemRB's GetFont does for an unknown font
@@ -367,6 +373,11 @@ public:
 	Holder<Font> GetButtonFont() const { return GetFont(ButtonFontResRef); }
 	// GemRB Interface::GetScrollCursorSprite: the edge-scroll arrow for a direction
 	Holder<Sprite2D> GetScrollCursorSprite(orient_t orient, int spriteNum) const;
+	Holder<Sprite2D> GetCursorSprite() const;
+	void LoadFonts();
+	Timer& SetTimer(const EventHandler&, tick_t interval, int repeats = -1);
+	// GemRB Interface::GameLoop's timer pass, run by the Godot side each frame
+	void UpdateTimers(tick_t time);
 	ResRef GroundCircleBam[MAX_CIRCLE_SIZE];
 	int GroundCircleScale[MAX_CIRCLE_SIZE] {};
 	std::vector<Holder<Sprite2D>> Cursors;

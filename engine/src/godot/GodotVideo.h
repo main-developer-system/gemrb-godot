@@ -4,13 +4,19 @@
 // GemRB's WindowManager its screen, hands it Godot's input as GemRB events (through the
 // EventMgr the WindowManager installs with SetEventMgr) and takes its draw calls.
 //
-// Drawing: the area, its creatures, animations and fog are drawn by IEArea from GemRB's own
-// Map. The WindowManager's own drawing (windows, controls, cursors, tooltips) comes with the
-// GUI stage, where these calls turn into Godot canvas items; until then each draw call is
-// reported once and draws nothing.
+// Drawing follows SDL20Video: every VideoBuffer is a render target (SDL: a target texture;
+// here a RenderingServer viewport that keeps its pixels between frames), draw calls go to
+// the buffer on top of the drawing stack, and SwapBuffers composites the frame's drawing
+// buffers in order onto the screen, blended (SDLTextureVideoBuffer::RenderOnDisplay). The
+// screen is a canvas item above the map that IEArea draws from GemRB's own Map: the map
+// stands in for what GameControl::DrawSelf would draw into the game window's buffer.
+// Sprites keep GemRB's pixels (Sprite2D) and become Godot textures when first drawn, again
+// whenever their pixels, palette or color key change (SDLTextureSprite2D).
 #pragma once
 
 #include "Video.h"
+
+#include <godot_cpp/variant/rid.hpp>
 
 namespace ie {
 class EventMgr;
@@ -18,11 +24,15 @@ class EventMgr;
 
 class GodotVideo final : public ie::Video {
 public:
-	GodotVideo() = default;
+	GodotVideo();
+	~GodotVideo() noexcept override;
 
 	// the Godot side: the game window's size, and its input as GemRB events
 	void SetScreenSize(const ie::Size& s);
 	ie::EventMgr* GetEventMgr() const { return EvntManager; }
+	// where the screen is composited: a canvas item drawn above the map, in screen space;
+	// the buffers render before mainViewport, which shows them
+	void AttachScreen(godot::RID parentItem, godot::RID mainViewport);
 
 	int Init() override;
 	void SetWindowTitle(const char*) override {}
@@ -44,14 +54,22 @@ public:
 	void BlitVideoBuffer(const ie::VideoBufferPtr&, const ie::Point&, ie::BlitFlags, ie::Color) override;
 	void BlitVideoBufferFully(const ie::VideoBufferPtr&, ie::BlitFlags, ie::Color) override;
 	ie::Holder<ie::Sprite2D> GetScreenshot(ie::Region, const ie::VideoBufferPtr&) override;
-	void SetGamma(int, int) override {}
+	void SetGamma(int brightness, int contrast) override;
+	void DrawRawGeometry(const std::vector<float>&, const std::vector<ie::Color>&, ie::BlitFlags) override;
+
+	using ie::Video::BlitSprite;
+
+	godot::RID mainViewport;
+	float brightness = 1.0f; // GemRB SDL20VideoDriver::SetGamma: u_brightness, u_contrast
+	float contrast = 1.0f;
 
 private:
 	bool textInput = false;
+	godot::RID screenItem;
 
 	void Wait(uint32_t) override {} // Godot paces the frames
 	ie::VideoBuffer* NewVideoBuffer(const ie::Region&, BufferFormat) override;
-	void SwapBuffers(VideoBuffers&) override {} // Godot presents the frame
+	void SwapBuffers(VideoBuffers&) override;
 	int PollEvents() override { return 0; } // Godot pushes input in IEArea::_unhandled_input
 	int CreateDriverDisplay(const char*, bool) override;
 
@@ -63,4 +81,8 @@ private:
 	void DrawPolygonImp(const ie::Gem_Polygon*, const ie::Point&, const ie::Color&, bool, ie::BlitFlags) override;
 	void DrawLineImp(const ie::BasePoint&, const ie::BasePoint&, const ie::Color&, ie::BlitFlags) override;
 	void DrawLinesImp(const std::vector<ie::Point>&, const ie::Color&, ie::BlitFlags) override;
+
+	// SDL20VideoDriver::BlitSpriteNativeClipped / RenderCopyShaded on the current buffer
+	void BlitTexture(godot::RID tex, const ie::Region& src, const ie::Region& dst, ie::BlitFlags flags, const ie::Color* tint);
+	ie::Region CurrentRenderClip() const;
 };

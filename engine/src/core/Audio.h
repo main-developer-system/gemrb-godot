@@ -47,6 +47,17 @@ public:
 		}
 		return Play(std::string_view(defaultSounds[index].c_str()), config);
 	}
+	// script strings (FixedString) convert to both a view and a ResRef: GemRB takes them as a view
+	template<size_t N>
+	std::shared_ptr<PlaybackHandle> Play(const FixedString<N>& resource, AudioPreset preset, SFXChannel channel, const Point& point)
+	{
+		return Play(resource.view(), preset, channel, point);
+	}
+	template<size_t N>
+	std::shared_ptr<PlaybackHandle> Play(const FixedString<N>& resource, AudioPreset preset, SFXChannel channel)
+	{
+		return Play(resource.view(), preset, channel);
+	}
 	std::shared_ptr<PlaybackHandle> Play(const ResRef& resource, AudioPreset preset, SFXChannel channel, const Point& point)
 	{
 		return Play(std::string_view(resource.c_str()), preset, channel, point);

@@ -1,0 +1,36 @@
+// ---- deferred: 'PathJoin' does not refer to a template
+// dump the last few commands to a file
+void Console::SaveHistory() const noexcept
+{
+	std::string commands;
+
+	size_t histSize = std::min(History.Size(), HistoryMaxSize);
+	for (size_t i = histSize - 1; signed(i) >= 0; i--) {
+		const String& cmd = History.Retrieve(i).text;
+		commands += std::format("{}\n", fmt::WideToChar { cmd });
+	}
+
+	path_t filePath = PathJoin<false>(core->config.GamePath, "gemrb_console.txt");
+	FileStream histFile;
+	if (histFile.Create(filePath)) {
+		histFile.Write(commands.c_str(), commands.size());
+		histFile.Close();
+	}
+}
+
+// ---- deferred: no member named 'Error' in 'ie::DataStream'; did you mean 'error'?
+void Console::LoadHistory()
+{
+	path_t filePath = PathJoin(core->config.GamePath, "gemrb_console.txt");
+	FileStream* histFile = FileStream::OpenFile(filePath);
+	if (histFile) {
+		std::string line;
+		while (histFile->ReadLine(line) != DataStream::Error) {
+			History.Append(SelectOption(-1, StringFromUtf8(line)));
+		}
+	}
+	delete histFile;
+
+	UpdateTextArea();
+}
+

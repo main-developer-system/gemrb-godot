@@ -96,10 +96,4 @@ void Projectile::DrawTravel(const Region& viewport, BlitFlags flags)
 	ReportUnported("Projectile::DrawTravel");
 }
 
-Point Projectile::GetStartOffset(const Actor* actor)
-{
-	ReportUnported("Projectile::GetStartOffset");
-	return {};
-}
-
 } // namespace ie

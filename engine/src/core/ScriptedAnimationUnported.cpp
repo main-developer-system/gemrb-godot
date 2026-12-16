@@ -42,9 +42,4 @@ void ScriptedAnimation::IncrementPhase()
 	ReportUnported("ScriptedAnimation::IncrementPhase");
 }
 
-void ScriptedAnimation::Draw(const Region& vp, Color tint, int height, BlitFlags flags) const
-{
-	ReportUnported("ScriptedAnimation::Draw");
-}
-
 } // namespace ie

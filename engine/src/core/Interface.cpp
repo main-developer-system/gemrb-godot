@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+#include "BAMFontManager.h"
 
 #include "WorldMap.h"
 #include "WorldMapMgr.h"
@@ -78,6 +79,7 @@ void Interface::Init(GameData& gd)
 	// Interface::LoadGemRBINI: the cursor and ground circle images
 	MainCursorsImage = ResRef(gd.GemRBIni().GetString("resources", "MainCursorsImage"));
 	ScrollCursorBam = ResRef(gd.GemRBIni().GetString("resources", "ScrollCursorBAM"));
+	TextCursorBam = ResRef(gd.GemRBIni().GetString("resources", "TextCursorBAM")); //console cursor
 	TextFontResRef = ResRef(gd.GemRBIni().GetString("resources", "TextFont"));
 	ButtonFontResRef = ResRef(gd.GemRBIni().GetString("resources", "ButtonFont"));
 	for (int size = 0; size < MAX_CIRCLE_SIZE; size++) {
@@ -92,6 +94,7 @@ void Interface::Init(GameData& gd)
 		}
 	}
 	LoadSprites();
+	LoadFonts();
 	if (!ReadGameTimeTable()) {
 		throw CIE("Failed to read game time table...");
 	}
@@ -386,4 +389,69 @@ void Interface::LoadSprites()
 	}
 }
 
+
+void Interface::LoadFonts()
+{
+	Log(LogLevel::Message, "Core", "Loading Fonts...");
+	AutoTable tab = gamedata->LoadTable("fonts");
+	if (!tab) {
+		throw CIE("Cannot find fonts.2da.");
+	}
+
+	// FIXME: we used to try and share like fonts
+	// this only ever had a benefit when using non-bam fonts
+	// it could potentially save a a few megs of space (nice for handhelds)
+	// but we should re-enable this by simply letting Font instances share their atlas data
+
+	TableMgr::index_t count = tab->GetRowCount();
+	for (TableMgr::index_t row = 0; row < count; ++row) {
+		const auto& rowName = tab->GetRowName(row);
+
+		ResRef resref = tab->QueryField(rowName, "RESREF");
+		const auto& font_name = tab->QueryField(rowName, "FONT_NAME");
+		ieWord font_size = tab->QueryFieldUnsigned<ieWord>(rowName, "PX_SIZE"); // not available in BAM fonts.
+		FontStyle font_style = (FontStyle) tab->QueryFieldSigned<int>(rowName, "STYLE"); // not available in BAM fonts.
+		bool background = tab->QueryFieldSigned<int>(rowName, "BACKGRND") != 0;
+
+		// GemRB asks the BAM or the TTF font manager (FLAGS 1 prefers BAM); TrueType fonts
+		// belong to the EE games' data, the BAM manager serves the originals
+		Holder<Font> fnt;
+		BAMFontManager fntMgr;
+		if (fntMgr.Import(*gamedata, ResRef(font_name))) fnt = fntMgr.GetFont(font_size, font_style, background);
+
+		if (!fnt) {
+			Log(LogLevel::Error, "Core", "Unable to load font resource: {} for ResRef {} (check fonts.2da)", font_name, resref);
+		} else {
+			fonts[resref] = std::move(fnt);
+
+			Log(LogLevel::Message, "Core", "Loaded Font: {} for ResRef {}", font_name, resref);
+		}
+	}
+
+	Log(LogLevel::Message, "Core", "Fonts Loaded...");
 }
+
+Holder<Sprite2D> Interface::GetCursorSprite() const
+{
+	return gamedata->GetBAMSprite(TextCursorBam, 0, 0);
+}
+
+Timer& Interface::SetTimer(const EventHandler& handler, tick_t interval, int repeats)
+{
+	timers.emplace_back(interval, handler, repeats);
+	return timers.back();
+}
+
+void Interface::UpdateTimers(tick_t time)
+{
+	for (auto it = timers.begin(); it != timers.end();) {
+		if (it->IsRunning()) {
+			it->Update(time);
+			++it;
+		} else {
+			it = timers.erase(it);
+		}
+	}
+}
+
+} // namespace ie

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // GemRB ImageMgr.h, as far as the core reaches into it. GemRB's image importers turn
-// MOS/BMP/PNG into Sprite2Ds for its video driver; here Godot decodes and draws images
-// (Images.h, IEResources), and Sprite2D has no body until the GUI toolkit (stage 10).
-// GetSprite2D therefore gives a Sprite2D that carries the image's size only (the map
-// notes are placed by the small map's size); the Godot side draws the pixels.
+// MOS/BMP/PNG into Sprite2Ds for its video driver; here Images.h decodes MOS and BMP and
+// GetSprite2D hands the pixels to the video driver the same way. PNG is decoded by Godot
+// (IEResources), so a PNG ImageMgr carries the size only.
 #ifndef IMAGEMGR_H
 #define IMAGEMGR_H
 
+#include "Images.h"
 #include "Sprite2D.h"
 
 #include <memory>
@@ -16,10 +16,13 @@ namespace ie {
 class ImageMgr {
 public:
 	explicit ImageMgr(Size size) : size(size) {}
-	Holder<Sprite2D> GetSprite2D() { return MakeHolder<Sprite2D>(Region(Point(), size)); }
+	explicit ImageMgr(Image img) : size(img.width, img.height), image(std::move(img)), decoded(true) {}
+	Holder<Sprite2D> GetSprite2D();
 
 private:
 	Size size;
+	Image image;
+	bool decoded = false;
 };
 
 // GemRB ResourceHolder (Resource.h)

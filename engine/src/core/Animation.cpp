@@ -12,6 +12,27 @@ bool Animation::IsFreezed() { return freezed; }
 
 const std::shared_ptr<const Palette>& Sprite::GetPalette() const { return factory->GetPalette(); }
 
+const void* Sprite::LockSprite() const
+{
+	if (!pixels && factory) {
+		const Image& img = factory->FrameImage(frame);
+		auto* self = const_cast<Sprite*>(this);
+		self->pixels = const_cast<uint8_t*>(img.pixels.data());
+		self->freePixels = false; // the factory's
+		if (img.paletted && format.Bpp == 1) {
+			// the format was set with the frame
+		} else if (img.paletted) {
+			Holder<Palette> pal = format.palette ? format.palette : std::const_pointer_cast<Palette>(factory->GetPalette());
+			self->format = PixelFormat::Paletted8Bit(pal, img.hasColorKey, img.colorKey);
+			self->pitch = uint16_t(img.width);
+		} else {
+			self->format = PixelFormat(0, 0, 0, 0, 0, 8, 16, 24, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000, 4, 32, 0, false, false, nullptr);
+			self->pitch = uint16_t(img.width * 4);
+		}
+	}
+	return pixels;
+}
+
 Animation::Animation(std::vector<frame_t> fr, float customFPS) noexcept
 	: frames(std::move(fr))
 {
@@ -174,6 +195,10 @@ AnimationFactory::AnimationFactory(AnimationFactory&& o) noexcept
 {
 	std::lock_guard<std::mutex> g(o.cacheLock);
 	decoded = std::move(o.decoded);
+	sprites = std::move(o.sprites);
+	for (auto& s : sprites) {
+		if (s) s->factory = this;
+	}
 }
 
 std::shared_ptr<Animation> AnimationFactory::GetCycle(index_t cycle) const
@@ -200,11 +225,17 @@ std::shared_ptr<Sprite> AnimationFactory::GetFrame(index_t index, index_t cycle)
 std::shared_ptr<Sprite> AnimationFactory::GetFrameWithoutCycle(index_t index) const
 {
 	if (index >= bam.FrameCount()) return nullptr;
+	std::lock_guard<std::mutex> g(cacheLock);
+	if (sprites.size() < bam.FrameCount()) sprites.resize(bam.FrameCount());
+	auto& s = sprites[index];
+	if (s) return s;
 	const auto& f = bam.FrameInfo(index);
-	auto s = std::make_shared<Sprite>();
+	s = std::make_shared<Sprite>();
 	s->factory = this;
 	s->frame = index;
 	s->Frame = Region(f.x, f.y, f.w, f.h);
+	// BAMImporter: an 8-bit paletted sprite keyed on the BAM's compressed color
+	s->SetBAMFormat(std::const_pointer_cast<Palette>(bam.GetPalette()), bam.ColorKey(), uint16_t(f.w));
 	return s;
 }
 

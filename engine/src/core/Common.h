@@ -27,6 +27,8 @@
 #include <limits>
 #include <random>
 #include <string>
+#include <cwctype>
+#include <type_traits>
 #include <string_view>
 #include <type_traits>
 
@@ -196,10 +198,46 @@ std::string& AppendFormat(std::string& str, std::format_string<Args...> fmt, Arg
 	return str += std::format(fmt, std::forward<Args>(args)...);
 }
 
-// GemRB StringToLower
-inline void StringToLower(std::string& s)
+// GemRB Strings/String.h StringToLower / StringToUpper (any string type: std::string,
+// String, FixedString)
+template<typename CIT, typename IT>
+IT StringToLower(CIT it, CIT end, IT dest)
 {
-	for (char& ch : s) ch = char(std::tolower((unsigned char) ch));
+	for (; it != end; ++it, ++dest) {
+		*dest = static_cast<std::remove_reference_t<decltype(*dest)>>(std::towlower(*it));
+	}
+	return dest;
+}
+
+template<typename T>
+void StringToLower(T& str)
+{
+	StringToLower(std::begin(str), std::end(str), std::begin(str));
+}
+
+template<typename CIT, typename IT>
+IT StringToUpper(CIT it, CIT end, IT dest)
+{
+	for (; it != end; ++it, ++dest) {
+		*dest = static_cast<std::remove_reference_t<decltype(*dest)>>(std::towupper(*it));
+	}
+	return dest;
+}
+
+template<typename T>
+void StringToUpper(T& str)
+{
+	StringToUpper(std::begin(str), std::end(str), std::begin(str));
+}
+
+// fmt::format(u"...") in GemRB: std::format has no char16_t, so an ASCII format string is
+// formatted narrow and widened (the arguments are numbers or narrow strings)
+template<typename... Args>
+std::u16string FormatU16(std::u16string_view fmt, Args&&... args)
+{
+	std::string narrow(fmt.begin(), fmt.end());
+	std::string out = std::vformat(narrow, std::make_format_args(args...));
+	return std::u16string(out.begin(), out.end());
 }
 
 // a format string known only at run time; see FixedString::Format
@@ -295,6 +333,10 @@ public:
 	const char* c_str() const { return buf; }
 	char* begin() { return buf; }
 	const char* begin() const { return buf; }
+	char* end() { return buf + length(); }
+	const char* end() const { return buf + length(); }
+	// CString.h FixedSizeString: operator StringView
+	operator std::string_view() const { return view(); } // NOLINT
 	char& operator[](size_t i) { return buf[i]; }
 	const char& operator[](size_t i) const { return buf[i]; }
 
@@ -312,6 +354,10 @@ public:
 	template<size_t M>
 	bool operator!=(const FixedString<M>& o) const { return !(*this == o.view()); }
 	bool operator==(const char* o) const { return *this == std::string_view(o); }
+	// GemRB compares its string types with each other (a window pack with a ResRef)
+	template<typename S>
+		requires requires(const S& s) { { s.c_str() } -> std::convertible_to<const char*>; } && (!std::is_convertible_v<const S&, std::string_view>)
+	bool operator==(const S& o) const { return *this == std::string_view(o.c_str()); }
 	bool operator!=(const char* o) const { return !(*this == std::string_view(o)); }
 	// GemRB FixedSizeString::operator<, with its strnicmp: case-insensitive order (std::map keys)
 	template<size_t M>

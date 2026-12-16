@@ -1493,6 +1493,82 @@ static int GetEllipseOffset(const Size& ellipse)
 	return 2 * static_cast<int>(std::sqrt(a * b / c));
 }
 
+// this is lifted from the EEs, just not centered, not taking existing regions and working on a Size
+static Size GetEllipseSize(int circleSize)
+{
+	Size ellipse;
+	ellipse.w = 2 * std::max(1, (circleSize - 1) * 8);
+	ellipse.h = static_cast<int>(ellipse.w * 0.6F); // NOTE: not quite 12/16!
 
+	float_t multiplier = EventMgr::TouchInputEnabled ? 1.4F : 1.1F;
+	ellipse.w *= multiplier;
+	ellipse.h *= multiplier;
+	return ellipse;
+}
+
+// casting glows are offset by the selection circle distance or hardcoded
+Point Projectile::GetStartOffset(const Actor* actor)
+{
+	// the original also set start to Scriptable->Pos, since this was called on all projectiles
+	Point start;
+	if (!actor || !actor->GetAnims() || core->HasFeature(GFFlags::PST_STATE_FLAGS)) return start; // unlikely, but does happen
+
+	// check for the hardcoded offset of huge monsters
+	Point ptOffset = GetCastingOffset(actor);
+	start += ptOffset;
+	if (!ptOffset.IsZero()) return start;
+
+	// regular selection circle offset
+	Size ellipse = GetEllipseSize(actor->GetAnims()->GetCircleSize());
+
+	int offset;
+	switch (actor->GetOrientation()) {
+		case S:
+		case SSW:
+			start.y += ellipse.h / 2;
+			break;
+		case SW:
+		case WSW:
+			offset = GetEllipseOffset(ellipse);
+			start.x -= offset;
+			start.y += offset;
+			break;
+		case W:
+		case WNW:
+			start.x -= ellipse.w * 2;
+			start.y += 1;
+			break;
+		case NW:
+		case NNW:
+			offset = GetEllipseOffset(ellipse);
+			start.x -= offset;
+			start.y -= offset;
+			break;
+		case N:
+		case NNE:
+			start.y -= ellipse.h * 2;
+			break;
+		case NE:
+		case ENE:
+			offset = GetEllipseOffset(ellipse);
+			start.x += offset;
+			start.y -= offset;
+			break;
+		case E:
+		case ESE:
+			start.x += ellipse.w * 2;
+			start.y += 1;
+			break;
+		case SE:
+		case SSE:
+			offset = GetEllipseOffset(ellipse);
+			start.x += offset;
+			start.y += offset;
+			break;
+		default: // currently impossible
+			error("Projectile", "Bad orientation!");
+	}
+	return start;
+}
 
 }

@@ -534,7 +534,7 @@ String GameControl::TooltipText() const
 	return tip;
 }
 
-// ---- deferred: unknown type name 'TextArea'
+// ---- deferred: no member named 'GetMessageTextArea' in 'ie::Interface'
 bool GameControl::MoveViewportTo(Point p, bool center, int speed)
 {
 	const Map* area = CurrentArea();

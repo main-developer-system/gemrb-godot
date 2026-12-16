@@ -22,6 +22,7 @@
 #include "TileMap.h"
 #include "Button.h"
 #include "EventMgr.h"
+#include "TextArea.h"
 #include "WindowManager.h"
 #include "script/GSUtils.h"
 #include "Container.h"

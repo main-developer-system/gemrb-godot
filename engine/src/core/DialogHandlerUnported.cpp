@@ -13,6 +13,7 @@
 #include "ScriptEngine.h"
 #include "TableMgr.h"
 #include "GameControl.h"
+#include "TextArea.h"
 #include "script/GameScript.h"
 
 #include "script/ScriptUnported.h"

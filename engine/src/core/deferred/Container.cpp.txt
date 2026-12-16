@@ -1,4 +1,4 @@
-// ---- deferred: use of undeclared identifier 'VideoDriver'
+// ---- deferred: no viable conversion from 'const shared_ptr<const Palette>' to 'shared_ptr<Palette>'
 void Container::Draw(bool highlight, const Region& vp, Color tint, BlitFlags flags) const
 {
 	for (const auto& icon : groundicons) {

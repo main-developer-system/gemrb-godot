@@ -281,6 +281,14 @@ void Window::SetPosition(WindowPosition pos)
 	SetFrame(newFrame);
 }
 
+void Window::RedrawControls(const Control::varname_t& VarName) const
+{
+	Control::value_t val = core->GetDictionary().Get(VarName, Control::INVALID_VALUE);
+
+	for (auto ctrl : Controls) {
+		ctrl->UpdateStateForVar(VarName, val);
+	}
+}
 
 View* Window::TrySetFocus(View* target)
 {

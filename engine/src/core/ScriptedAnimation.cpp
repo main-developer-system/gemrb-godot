@@ -339,6 +339,69 @@ bool ScriptedAnimation::UpdateDrawingState(orient_t orientation)
 	return false;
 }
 
+//it is not sure if we need tint at all
+void ScriptedAnimation::Draw(const Region& vp, Color tint, int height, BlitFlags flags) const
+{
+	if (twin) {
+		twin->Draw(vp, tint, height, flags);
+	}
+
+	//delayed
+	if (justCreated) {
+		return;
+	}
+
+	if (Transparency & IE_VVC_TRANSPARENT) {
+		flags |= BlitFlags::HALFTRANS;
+	}
+	if (Transparency & IE_VVC_SEPIA) {
+		flags |= BlitFlags::SEPIA;
+	}
+	if (Transparency & IE_VVC_NO_SEPIA) {
+		flags &= ~BlitFlags::SEPIA;
+	}
+	if (Transparency & IE_VVC_TINT) {
+		flags |= BlitFlags::COLOR_MOD | BlitFlags::ALPHA_MOD;
+	}
+	if (Transparency & IE_VVC_BLENDED) {
+		flags |= BlitFlags::ONE_MINUS_DST;
+	}
+
+	//darken, greyscale, red tint are probably not needed if the global tint works
+	//these are used in the original engine to implement weather/daylight effects
+	//on the other hand
+
+	if (Transparency & IE_VVC_NO_TIMESTOP) {
+		flags &= ~BlitFlags::GREY;
+	} else if (Transparency & IE_VVC_GREYSCALE) {
+		flags |= BlitFlags::GREY;
+	}
+
+	if (flags & BlitFlags::COLOR_MOD) {
+		ShaderTint(Tint, tint); // this tint is expected to already have the global tint applied
+	}
+
+	Point p(Pos.x - vp.x + XOffset, Pos.y - vp.y - ZOffset + YOffset);
+	if (SequenceFlags & IE_VVC_HEIGHT) p.y -= height;
+	if (SequenceFlags & IE_VVC_NOCOVER || Transparency & IE_VVC_NOCOVER_2) {
+		flags &= ~BlitFlags::STENCIL_MASK;
+	}
+
+	if (Transparency & IE_VVC_MIRRORX && Orientation >= N) {
+		flags |= BlitFlags::MIRRORX;
+	}
+	if (Transparency & IE_VVC_MIRRORY && Orientation >= WNW && Orientation < E) {
+		flags |= BlitFlags::MIRRORY;
+	}
+
+	const auto& anim = anims[Phase * MAX_ORIENT + Orientation];
+	if (anim)
+		VideoDriver->BlitGameSpriteWithPalette(anim->CurrentFrame(), palette, p, flags | BlitFlags::BLENDED, tint);
+
+	if (light) {
+		VideoDriver->BlitGameSprite(light, p, flags | BlitFlags::BLENDED, tint);
+	}
+}
 
 Region ScriptedAnimation::DrawingRegion() const
 {

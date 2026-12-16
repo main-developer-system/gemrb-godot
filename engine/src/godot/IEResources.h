@@ -22,6 +22,7 @@ class IEResources : public RefCounted {
 	GDCLASS(IEResources, RefCounted)
 
 public:
+	~IEResources() override;
 	bool open(const String& game_path, const String& gemrb_data_path, const String& game_type);
 	bool exists(const String& resref, int type) const;
 	PackedByteArray get_bytes(const String& resref, int type) const;

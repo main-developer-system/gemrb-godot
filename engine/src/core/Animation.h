@@ -32,6 +32,15 @@ struct Sprite : Sprite2D {
 	ResRef source; // a tile: the TIS it is from (BAM frames name theirs through factory)
 	Holder<Sprite2D> copy() const override { return std::make_shared<Sprite>(*this); }
 	const std::shared_ptr<const Palette>& GetPalette() const;
+	// GemRB BAMImporter's frames are paletted sprites over the BAM's decoded pixels; here the
+	// frame is decoded on the first lock (a font's glyphs, a pixel test), from the factory's cache
+	const void* LockSprite() const override;
+	void SetBAMFormat(Holder<Palette> pal, uint8_t key, uint16_t width)
+	{
+		format = PixelFormat::Paletted8Bit(std::move(pal), true, key);
+		pitch = width;
+	}
+	void* LockSprite() override { return const_cast<void*>(static_cast<const Sprite*>(this)->LockSprite()); }
 };
 
 constexpr float ANI_DEFAULT_FRAMERATE = 15.0f;
@@ -121,6 +130,9 @@ private:
 	float fps;
 	mutable std::mutex cacheLock;
 	mutable std::vector<std::unique_ptr<Image>> decoded;
+	// GemRB AnimationFactory keeps one sprite per frame: GetFrame returns the same sprite for
+	// the same frame (BAMFontManager aliases shared glyphs by it)
+	mutable std::vector<std::shared_ptr<Sprite>> sprites;
 };
 
 } // namespace ie

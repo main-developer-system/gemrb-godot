@@ -26,9 +26,4 @@ bool Button::OnMouseUp(const MouseEvent& me, unsigned short mod)
 	return {};
 }
 
-void Button::SetText(String string)
-{
-	ReportUnported("Button::SetText");
-}
-
 } // namespace ie

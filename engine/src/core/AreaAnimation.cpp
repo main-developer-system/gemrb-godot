@@ -140,6 +140,25 @@ Region AreaAnimation::DrawingRegion() const
 	return r;
 }
 
+void AreaAnimation::Draw(const Region& viewport, Color tint, BlitFlags bf) const
+{
+	if (transparency) {
+		tint.a = 255 - transparency;
+		bf |= BlitFlags::ALPHA_MOD;
+	} else {
+		tint.a = 255;
+	}
+
+	if (bool(flags & Flags::BlendBlack)) {
+		bf |= BlitFlags::ONE_MINUS_DST;
+	}
+
+	size_t ac = animation.size();
+	while (ac--) {
+		const Animation& anim = animation[ac];
+		VideoDriver->BlitGameSpriteWithPalette(anim.CurrentFrame(), palette, Pos - viewport.origin, bf, tint);
+	}
+}
 
 void AreaAnimation::Update(const AreaAnimation* master)
 {

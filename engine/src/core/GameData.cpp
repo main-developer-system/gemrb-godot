@@ -12,6 +12,9 @@
 #include "ITMImporter.h"
 #include "Item.h"
 #include "Log.h"
+#include "ImageMgr.h"
+#include "Video.h"
+#include <cstring>
 
 namespace ie {
 
@@ -126,11 +129,30 @@ std::shared_ptr<const AnimationFactory> GameData::GetFactory(const ResRef& ref, 
 	return f;
 }
 
+// GemRB ImageMgr::GetSprite2D: the importer's pixels in a sprite of the video driver
+Holder<Sprite2D> ImageMgr::GetSprite2D()
+{
+	const Region frame(Point(), size);
+	if (!decoded || !VideoDriver || image.width <= 0 || image.height <= 0) return MakeHolder<Sprite2D>(frame);
+	const size_t bytes = image.pixels.size();
+	void* px = malloc(bytes);
+	std::memcpy(px, image.pixels.data(), bytes);
+	if (image.paletted) {
+		auto pal = image.palette ? std::make_shared<Palette>(*image.palette) : std::make_shared<Palette>();
+		return VideoDriver->CreateSprite(frame, px, PixelFormat::Paletted8Bit(pal, image.hasColorKey, image.colorKey));
+	}
+	// Images.h RGBA8: bytes R, G, B, A
+	static const PixelFormat rgba(0, 0, 0, 0, 0, 8, 16, 24, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000, 4, 32, 0, false, false, nullptr);
+	return VideoDriver->CreateSprite(frame, px, rgba);
+}
+
 // GemRB's image importers by preference (ResourceManager tries them in this order):
 // the size comes from each format's header, the pixels are Godot's (IEResources)
 ResourceHolder<ImageMgr> GameData::ImageHolder(const ResRef& name) const
 {
 	if (auto s = rm.Get(name, IE_BMP_CLASS_ID)) {
+		BmpFile bmp;
+		if (bmp.Open(*s)) return std::make_shared<ImageMgr>(bmp.GetImage());
 		// BITMAPFILEHEADER (14) then BITMAPINFOHEADER: width at 18, height at 22 (negative: top-down)
 		int32_t w = 0, h = 0;
 		if (s->Seek(18) && s->ReadScalar(w) > 0 && s->ReadScalar(h) > 0) {
@@ -140,7 +162,7 @@ ResourceHolder<ImageMgr> GameData::ImageHolder(const ResRef& name) const
 	}
 	if (auto s = rm.Get(name, IE_MOS_CLASS_ID)) {
 		MosFile mos;
-		if (mos.Open(*s)) return std::make_shared<ImageMgr>(Size(mos.Width(), mos.Height()));
+		if (mos.Open(*s)) return std::make_shared<ImageMgr>(mos.GetImage());
 		return nullptr;
 	}
 	if (auto s = rm.Get(name, IE_PNG_CLASS_ID)) {

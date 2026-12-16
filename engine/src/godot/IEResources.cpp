@@ -2,6 +2,7 @@
 #include "Interface.h"
 #include "script/ScriptEngine.h"
 #include "IEResources.h"
+#include "IEArea.h"
 
 #include <algorithm>
 
@@ -19,6 +20,13 @@ using namespace godot;
 
 static std::string Std(const String& s) { return std::string(s.utf8().get_data()); }
 static String Gd(const std::string& s) { return String::utf8(s.c_str(), int64_t(s.size())); }
+
+// GemRB's windows go before the game's variables (~Interface deletes the WindowManager while
+// the dictionary lives); here the variables belong to this GameData, so the windows go first
+IEResources::~IEResources()
+{
+	if (gd && ie::core->gamedata == gd.get()) IEArea::release_shared();
+}
 
 bool IEResources::open(const String& game_path, const String& gemrb_data_path, const String& game_type)
 {
