@@ -32,11 +32,6 @@ void Globals::Init(bool clear)
 	ReportUnported("Globals::Init");
 }
 
-void EffectQueue::RemoveLevelEffects(ieDword level, ieDword Flags, ieDword match, const Scriptable* target)
-{
-	ReportUnported("EffectQueue::RemoveLevelEffects");
-}
-
 void EffectQueue::AddWeaponEffects(EffectQueue* fxqueue, EffectRef& fx_ref, ieDword param2) const
 {
 	ReportUnported("EffectQueue::AddWeaponEffects");

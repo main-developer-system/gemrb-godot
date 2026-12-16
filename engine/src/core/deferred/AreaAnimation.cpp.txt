@@ -1,11 +1,3 @@
-// ---- deferred: no viable overloaded '='
-void AreaAnimation::SetPalette(const ResRef& pal)
-{
-	flags |= Flags::Palette;
-	PaletteRef = pal;
-	palette = core->gamedata->GetPalette(PaletteRef);
-}
-
 // ---- deferred: use of undeclared identifier 'VideoDriver'
 void AreaAnimation::Draw(const Region& viewport, Color tint, BlitFlags bf) const
 {

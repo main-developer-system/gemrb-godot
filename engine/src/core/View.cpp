@@ -518,6 +518,11 @@ bool View::SetAutoResizeFlags(unsigned short arg_flags, BitOp opcode)
 	return SetBits(autoresizeFlags, arg_flags, opcode);
 }
 
+void View::SetTooltip(const String& string)
+{
+	tooltip = string;
+	TrimString(tooltip); // for proper vertical alaignment
+}
 
 // View simply forwards to its eventProxy, if one exists,
 // otherwise attempts to handle the event by calling "OnEvent"

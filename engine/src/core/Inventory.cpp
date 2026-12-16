@@ -1511,6 +1511,42 @@ CREItem* Inventory::GetUsedWeapon(bool leftorright, int& slot) const
 	return ret;
 }
 
+// Returns index of first empty slot or slot with the same
+// item and not full stack. On fail returns -1
+// Can be used to check for full inventory
+int Inventory::FindCandidateSlot(int slottype, size_t first_slot, const ResRef& resref) const
+{
+	if (first_slot >= Slots.size())
+		return -1;
+
+	for (size_t i = first_slot; i < Slots.size(); i++) {
+		if (!(core->QuerySlotType((unsigned int) i) & slottype)) {
+			continue;
+		}
+
+		const CREItem* item = Slots[i];
+
+		if (!item) {
+			return (int) i; //this is a good empty slot
+		}
+		if (!resref) {
+			continue;
+		}
+		if (!(item->Flags & IE_INV_ITEM_STACKED)) {
+			continue;
+		}
+		if (item->ItemResRef != resref) {
+			continue;
+		}
+		// check if the item fits in this slot, we use the cached
+		// stackamount value
+		if (item->Usages[0] < item->MaxStackAmount) {
+			return (int) i;
+		}
+	}
+
+	return -1;
+}
 
 
 

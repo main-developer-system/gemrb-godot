@@ -123,3 +123,18 @@ PluginHolder<MusicMgr> Interface::GetMusicMgr() const
 }
 
 }
+
+#include <set>
+
+namespace ie {
+
+int Interface::PlayMovie(const ResRef& movieRef)
+{
+	static std::set<uint64_t> reported;
+	if (reported.insert(movieRef.Key()).second) {
+		Log(LogLevel::Message, "Interface", "Movie {} waits for the video stage; not played", movieRef);
+	}
+	return -1;
+}
+
+}

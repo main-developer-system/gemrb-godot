@@ -11,11 +11,6 @@
 
 namespace ie {
 
-void AreaAnimation::SetPalette(const ResRef& pal)
-{
-	ReportUnported("AreaAnimation::SetPalette");
-}
-
 void AreaAnimation::Draw(const Region& viewport, Color tint, BlitFlags bf) const
 {
 	ReportUnported("AreaAnimation::Draw");

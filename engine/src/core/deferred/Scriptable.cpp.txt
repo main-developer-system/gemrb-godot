@@ -219,7 +219,7 @@ int Scriptable::CheckWildSurge()
 	return 0;
 }
 
-// ---- deferred: 'Explode' does not refer to a template
+// ---- deferred: use of undeclared identifier 'SubStr'
 bool Scriptable::HandleHardcodedSurge(const ResRef& surgeSpell, const Spell* spl, Actor* caster)
 {
 	// format: ID or ID.param1 or +SPELLREF

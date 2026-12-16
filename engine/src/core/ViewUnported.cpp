@@ -47,11 +47,6 @@ bool View::SetFlags(unsigned int arg_flags, BitOp opcode)
 	return {};
 }
 
-void View::SetTooltip(const String& string)
-{
-	ReportUnported("View::SetTooltip");
-}
-
 void View::MouseWheelScroll(const Point& delta)
 {
 	ReportUnported("View::MouseWheelScroll");

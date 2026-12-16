@@ -93,6 +93,8 @@ public:
 		return false;
 	}
 	bool operator!=(const ResRef& o) const { return Key() != o.Key(); }
+	// GemRB FixedSizeString::operator bool: true when not empty
+	explicit operator bool() const noexcept { return !IsEmpty(); }
 
 private:
 	char chars[9] = {}; // the ninth stays NUL, as in GemRB

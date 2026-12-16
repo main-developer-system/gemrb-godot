@@ -131,6 +131,7 @@ int main(int argc, char** argv)
 		Map& nav = *new Map(tm, *props, nullptr); // the map owns the tile map
 		nav.SetScriptName(ieVariable(k.ref.c_str()));
 		core->GetGame()->AddMap(&nav);
+		core->GetGame()->GetMap(ResRef(k.ref.c_str()), true); // the loaded map becomes the current area
 		// creatures as GemRB makes them (an Actor always comes from a CRE); the map does not
 		// own them, so they go at the end of the area
 		std::unique_ptr<Actor> walkerCre(gd.GetCreature(ResRef("ddguard1"))), bystanderCre(gd.GetCreature(ResRef("ddguard1")));

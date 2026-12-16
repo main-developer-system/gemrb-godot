@@ -3,7 +3,9 @@
 #include "IEActor.h"
 
 #include "Log.h"
-#include "TlkFile.h"
+#include "GameData.h"
+#include "Game.h"
+#include "Map.h"
 
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -20,9 +22,17 @@ std::string Std(const String& s) { return std::string(s.utf8().get_data()); }
 
 IEActor::~IEActor()
 {
-	// the game keeps no pointers to a destroyed creature
-	std::erase(ie::core->GetGame()->PCs, &mover);
-	std::erase(ie::core->GetGame()->selected, &mover);
+	// the game keeps no pointers to a creature this node owned: off its area, and out of
+	// the party (GemRB's LeaveParty files a former member with the game's NPCs, which then
+	// own it)
+	if (owned) {
+		ie::Game* game = ie::core->GetGame();
+		if (ie::Map* map = owned->GetCurrentArea()) map->RemoveActor(owned.get());
+		if (game && game->InParty(owned.get()) >= 0) {
+			game->LeaveParty(owned.get(), false);
+			(void) owned.release();
+		}
+	}
 	FreeParts();
 }
 
@@ -43,107 +53,88 @@ GameSprite& IEActor::Part(size_t i)
 bool IEActor::load_creature(const Ref<IEResources>& r, const String& cre_resref)
 {
 	if (r.is_null() || !r->game_data()) return false;
-	auto s = r->manager()->Get(ie::ResRef(Std(cre_resref)), ie::RES_CRE);
-	if (!s) return false;
-	auto data = std::make_unique<ie::CreData>();
-	ie::CreFile f;
-	if (!f.Open(*s, *r->game_data(), *data)) return false;
-	return LoadCreData(r, std::move(data));
+	// GemRB GameData::GetCreature
+	ie::Actor* a = r->game_data()->GetCreature(ie::ResRef(Std(cre_resref)));
+	if (!a) return false;
+	return Adopt(r, a, true);
 }
 
-bool IEActor::LoadCreData(const Ref<IEResources>& r, std::unique_ptr<ie::CreData> data)
+void IEActor::Bind(const Ref<IEResources>& r, ie::Actor* a)
 {
-	if (!data || r.is_null() || !r->game_data()) return false;
-	cre = std::move(data);
-	name = String();
-	if (const ie::TlkFile* tlk = r->strings()) {
-		// GemRB GetActor: the long name, STRING_FLAGS::ALLOW_ZERO
-		name = String::utf8(tlk->GetString(cre->LongStrRef, ie::STR_ALLOW_ZERO).c_str());
-	}
-	PackedInt32Array colors;
-	for (int i = 0; i < 7; ++i) colors.push_back(int32_t(cre->BaseStats[IE_COLORS + i]));
-	// TODO(stage 9): IE_ARMOR_TYPE and the weapon/shield/helmet refs come from equipping
-	// the stats movement reads (GemRB Actor::Modified; no effects applied yet)
-	for (int i = 0; i < MAX_STATS; ++i) mover.Modified[i] = mover.BaseStats[i] = cre->BaseStats[i];
-	mover.SetScriptName(ie::ieVariable(cre->ScriptName));
-	mover.LongName = name.utf8().get_data();
-	// CREImporter::GetActor: the five script slots and the dialog
-	for (int i = 0; i < MAX_SCRIPTS; ++i) mover.SetScript(cre->Scripts[i], i, false);
-	mover.SetDialog(cre->Dialog);
-	return set_animation(r, int(cre->BaseStats[IE_ANIMATION_ID]), colors, int(cre->BaseStats[IE_ARMOR_TYPE]));
+	Adopt(r, a, false);
+}
+
+bool IEActor::Adopt(const Ref<IEResources>& r, ie::Actor* a, bool own)
+{
+	res = r;
+	gd = r.is_valid() ? r->game_data() : nullptr;
+	owned.reset(own ? a : nullptr);
+	actor = a;
+	current.clear();
+	currentShadow.clear();
+	set_process(true);
+	Advance();
+	SyncPosition();
+	return actor && actor->GetAnims();
+}
+
+String IEActor::get_creature_name() const
+{
+	if (!actor) return String();
+	const ie::String& n = actor->GetLongName();
+	return String::utf8(ie::MBStringFromString(n).c_str());
 }
 
 bool IEActor::set_animation(const Ref<IEResources>& r, int anim_id, const PackedInt32Array& colors, int armour)
 {
 	if (r.is_null() || !r->game_data()) return false;
-	res = r;
-	gd = r->game_data();
-	for (int i = 0; i < 7; ++i) colorStats[i] = i < colors.size() ? uint32_t(colors[i]) : 0;
-	// GemRB Actor::SetAnimationID
-	mover.anims = nullptr;
-	anims = std::make_unique<ie::CharAnimations>(*gd, uint32_t(anim_id) & 0xffff, uint32_t(armour));
-	if (anims->ResRefBase.IsEmpty()) {
-		anims.reset();
-		ie::Log(ie::LogLevel::Error, "Actor", "Missing animation for " + Std(name));
-		return false;
-	}
-	anims->SetColors(colorStats);
-	mover.anims = anims.get();
-	// GemRB Actor::SetAnimationID, the movement half:
-	// bird animations (circle size 0 in avatars.2da) are not hindered by the searchmap
-	mover.Modified[IE_DONOTJUMP] = anims->GetCircleSize() != 0 ? 0 : DNJ_BIRD;
-	mover.circleSize = anims->GetCircleSize(); // Actor::SetCircleSize -> Selectable::SetCircle
-	// default speed and per-animation overrides (BG2 has no RESDATA_INI)
-	mover.Modified[IE_MOVEMENTRATE] = 9; // just a fallback
-	ie::Table2DA::index_t row = ie::Table2DA::npos;
-	if (auto extspeed = gd->LoadTable(ie::ResRef("moverate"), true)) {
-		const std::string animHex = std::format("{:#04x}", uint32_t(anim_id) & 0xffff);
-		row = extspeed->FindTableValue(0, animHex);
-		if (row != ie::Table2DA::npos) {
-			mover.Modified[IE_MOVEMENTRATE] = uint32_t(extspeed->QueryFieldSigned(row, 1));
-		}
-	} else {
-		ie::Log(ie::MESSAGE, "Actor", "No moverate.2da found, using animation ({:#x}) for speed fallback!", anim_id);
-	}
-	if (row == ie::Table2DA::npos) {
-		const auto* walk = anims->GetAnimation(IE_ANI_WALK, ie::S);
-		if (walk && walk->at(0)) {
-			mover.Modified[IE_MOVEMENTRATE] = walk->at(0)->GetFrameCount();
-		} else {
-			ie::Log(ie::WARNING, "Actor", "Unable to determine movement rate for animation {:#x}!", anim_id);
-		}
-	}
-	set_process(true);
-	Advance();
-	return !current.empty();
+	// a bare creature: GemRB's Actor with the color stats, armor and animation set as
+	// the CRE importer would (SetBase of IE_ANIMATION_ID runs Actor::SetAnimationID)
+	auto* a = new ie::Actor();
+	for (int i = 0; i < 7; ++i) a->SetBase(IE_COLORS + i, i < colors.size() ? ie::Actor::stat_t(colors[i]) : 0);
+	a->SetBase(IE_ARMOR_TYPE, ie::Actor::stat_t(armour));
+	a->SetBase(IE_ANIMATION_ID, ie::Actor::stat_t(anim_id));
+	if (!a->GetAnims()) a->SetAnimationID(ie::Actor::stat_t(anim_id));
+	const bool ok = Adopt(r, a, true);
+	if (!ok) ie::Log(ie::LogLevel::Error, "Actor", "Missing animation for {:#x}", anim_id);
+	return ok && !current.empty();
 }
 
 void IEActor::set_stance(int s)
 {
-	if (s < 0 || s >= MAX_ANIMS) return;
-	mover.SetStanceDirect(unsigned(s));
+	if (!actor || s < 0 || s >= MAX_ANIMS) return;
+	actor->SetStanceDirect(unsigned(s));
 }
 
-void IEActor::set_orientation(int o) { mover.SetOrientation(ie::orient_t(o & (MAX_ORIENT - 1)), false); }
+void IEActor::set_orientation(int o)
+{
+	if (actor) actor->SetOrientation(ie::orient_t(o & (MAX_ORIENT - 1)), false);
+}
 
 void IEActor::walk_to(const Vector2i& dest, bool run)
 {
-	if (!mover.area) return;
-	mover.WalkTo(ie::Point(dest.x, dest.y), run ? IF_RUNNING : 0, 0, ie::FindPathRequestType::WalkTo);
+	if (!actor || !actor->GetCurrentArea()) return;
+	actor->WalkTo(ie::Point(dest.x, dest.y), run ? IF_RUNNING : 0, 0, ie::FindPathRequestType::WalkTo);
 }
 
 PackedVector2Array IEActor::get_path_points() const
 {
 	PackedVector2Array out;
-	const ie::Path& p = mover.GetPath();
+	if (!actor) return out;
+	const ie::Path& p = actor->GetPath();
 	for (size_t i = p.currentStep; i < p.Size(); ++i) out.push_back(Vector2(p.nodes[i].point.x, p.nodes[i].point.y));
 	return out;
 }
 
-int IEActor::get_animation_id() const { return anims ? int(anims->GetAnimationID()) : -1; }
+int IEActor::get_animation_id() const
+{
+	const ie::CharAnimations* anims = actor ? actor->GetAnims() : nullptr;
+	return anims ? int(anims->GetAnimationID()) : -1;
+}
 
 String IEActor::get_animation_info() const
 {
+	const ie::CharAnimations* anims = actor ? actor->GetAnims() : nullptr;
 	if (!anims) return String();
 	return String("0x") + String::num_int64(anims->GetAnimationID(), 16) + " " + String(anims->ResRefBase.c_str()) +
 		" type " + String::num_int64(anims->GetAnimType()) + " parts " + String::num_int64(anims->GetTotalPartCount());
@@ -152,18 +143,18 @@ String IEActor::get_animation_info() const
 Dictionary IEActor::get_stats() const
 {
 	Dictionary d;
-	if (!cre) return d;
-	d["name"] = name;
-	d["hp"] = int(int32_t(cre->BaseStats[IE_HITPOINTS]));
-	d["max_hp"] = int(cre->BaseStats[IE_MAXHITPOINTS]);
-	d["ea"] = int(cre->BaseStats[IE_EA]);
-	d["race"] = int(cre->BaseStats[IE_RACE]);
-	d["class"] = int(cre->BaseStats[IE_CLASS]);
-	d["level"] = int(cre->BaseStats[IE_LEVEL]);
-	d["dialog"] = String(cre->Dialog.Str().c_str());
-	d["script_name"] = String::utf8(cre->ScriptName.c_str());
-	d["items"] = int(cre->items.size());
-	d["effects"] = int(cre->effects.size());
+	if (!actor) return d;
+	d["name"] = get_creature_name();
+	d["hp"] = int(int32_t(actor->GetBase(IE_HITPOINTS)));
+	d["max_hp"] = int(actor->GetBase(IE_MAXHITPOINTS));
+	d["ea"] = int(actor->GetBase(IE_EA));
+	d["race"] = int(actor->GetBase(IE_RACE));
+	d["class"] = int(actor->GetBase(IE_CLASS));
+	d["level"] = int(actor->GetBase(IE_LEVEL));
+	d["dialog"] = String(actor->GetDialog(0).c_str());
+	d["script_name"] = String::utf8(actor->GetScriptName().c_str());
+	d["items"] = int(actor->inventory.CountItems(ie::ResRef(), true));
+	d["effects"] = int(actor->fxqueue.GetEffectsCount());
 	return d;
 }
 
@@ -179,10 +170,11 @@ void IEActor::Advance()
 {
 	current.clear();
 	currentShadow.clear();
+	ie::CharAnimations* anims = actor ? actor->GetAnims() : nullptr;
 	if (!anims) return;
 	anims->PulseRGBModifiers();
-	const int stance = mover.GetStance();
-	const int face = mover.GetOrientation();
+	const int stance = actor->GetStance();
+	const int face = actor->GetOrientation();
 	auto face_o = ie::orient_t(face);
 	const auto* stanceAnim = anims->GetAnimation(uint8_t(stance), face_o);
 	if (!stanceAnim) return;
@@ -210,14 +202,15 @@ void IEActor::Advance()
 	// GemRB Actor::HandleActorStance (the animation half): a finished one-shot
 	// animation switches to the next stance.
 	if (anims->autoSwitchOnEnd && first->endReached) {
-		mover.SetStanceDirect(anims->nextStanceID);
+		actor->SetStanceDirect(anims->nextStanceID);
 		anims->autoSwitchOnEnd = false;
 	}
 }
 
 ie::Region IEActor::DrawingRegion() const
 {
-	const ie::Point& pos = mover.Pos;
+	if (!actor) return ie::Region();
+	const ie::Point& pos = actor->Pos;
 	ie::Region box(pos, ie::Size());
 	auto expand = [&](const auto& list) {
 		for (const auto& part : list) {
@@ -241,6 +234,7 @@ void IEActor::Redraw()
 	size_t slot = 0;
 	bool translucent = gd && gd->GetVar("Translucent Shadows", 0) != 0;
 	// DrawActorSprite: without lockPalette, COLOR_MOD (and ALPHA_MOD) apply the tint
+	const ie::CharAnimations* anims = actor ? actor->GetAnims() : nullptr;
 	Color mod = (anims && anims->lockPalette) ? Color(1, 1, 1, 1) : drawTint * tint;
 	if (mod.a <= 0.0f) return;
 	auto drawList = [&](auto& list) {

@@ -1115,6 +1115,93 @@ void Game::AddGold(int add)
 	}
 }
 
+//later this could be more complicated
+void Game::AdvanceTime(ieDword add, bool fatigue)
+{
+	static EffectRef fx_set_regenerating_state_ref = { "State:Regenerating", -1 };
+
+	ieDword hours = GameTime / core->Time.hour_size;
+	GameTime += add;
+	// if rest until healed is in action, skip most of this function
+	bool healOnly = core->GetDictionary().Get("Heal Party on Rest", 0) == 99;
+
+	ieDword hours2 = GameTime / core->Time.hour_size;
+	Map* map = GetCurrentArea();
+	if (hours != hours2 && !healOnly) {
+		//asking for a new weather when the hour changes
+		WeatherBits &= ~WB_HASWEATHER;
+		//update clock display
+		core->GetGUIScriptEngine()->RunFunction("Clock", "UpdateClock");
+		// also check if any item expired and should get removed
+		const auto& actors = map->GetAllActors();
+		for (auto& actor : actors) {
+			actor->inventory.CheckExpiry(hours2);
+		}
+
+		// check for day/night transitions
+		if (int(IsDay(hours)) + int(IsDay(hours2)) == 1) {
+			ChangeSong(false, true);
+		}
+	}
+
+	// emulate speeding through effects than need more than just an expiry check (eg. regeneration)
+	// and delay most idle actions
+	// but only if we skip for at least an hour
+	if (add >= core->Time.hour_size) {
+		for (const auto& pc : PCs) {
+			pc->ResetCommentTime();
+			int conHealRate = pc->GetConHealAmount();
+			// 1. regeneration as an effect
+			// No matter the mode, if it is persistent, the actor will get fully healed in an hour.
+			// However the effect does its own timekeeping, so we can't easily check the duration,
+			// so we treat all regeneration as permanent - the most common kind (eg. from rings)
+			if (pc->fxqueue.HasEffect(fx_set_regenerating_state_ref)) {
+				pc->Heal(0);
+			} else if (conHealRate) {
+				// 2. regeneration from high constitution / TNO
+				// some of the speeds are very slow, so calculate the accurate amount
+				pc->Heal(add / conHealRate);
+			}
+		}
+		if (healOnly) return;
+
+		// bg1 also closed doors
+		map->AutoLockDoors();
+		// teleport the familiar to the protagonist, sometimes
+		// resting already ensures all pcs are in the same area
+		// the original also checked if the familiar was controllable, but then we'd have to look it up
+		if (map->AreaType & AT_DAYNIGHT) {
+			MoveFamiliars(map->GetScriptRef(), PCs[0]->Pos, -1);
+		}
+	}
+
+	if (!fatigue) {
+		// update everyone in party, so they think no time has passed
+		// nobody else, including familiars, gets luck penalties from fatigue
+		for (const auto& pc : PCs) {
+			pc->Timers.lastRested += add;
+			pc->Timers.lastFatigueCheck += add;
+		}
+	}
+
+	//change the tileset if needed
+	if (map && map->ChangeMap(IsDay())) {
+		//play the daylight transition movie appropriate for the area
+		//it is needed to play only when the area truly changed its tileset
+		//this is signalled by ChangeMap
+		// ... but don't do it for a scripted DayNight change
+		if (!fatigue) return;
+		int areatype = (area->AreaType & (AT_FOREST | AT_CITY | AT_DUNGEON)) >> 3;
+		const ResRef* res;
+
+		if (IsDay()) {
+			res = &nightmovies[areatype];
+		} else {
+			res = &daymovies[areatype];
+		}
+		core->PlayMovie(*res);
+	}
+}
 
 //returns true if there are excess players in the team
 bool Game::PartyOverflow() const

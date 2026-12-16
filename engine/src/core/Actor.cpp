@@ -312,6 +312,21 @@ void Actor::SetDefaultActions(int qslot, ieByte slot1, ieByte slot2, ieByte slot
 	DefaultButtons[2] = slot3;
 }
 
+void Actor::SetName(String str, unsigned char type)
+{
+	String* name = nullptr;
+	if (type == 1) {
+		name = &LongName;
+	} else {
+		name = &ShortName;
+	}
+	std::swap(*name, str);
+	TrimString(*name);
+
+	if (type == 0) {
+		LongName = ShortName;
+	}
+}
 
 void Actor::SetName(ieStrRef strref, unsigned char type)
 {
@@ -443,7 +458,80 @@ Actor::stat_t Actor::GetSafeStat(unsigned int StatIndex) const
 }
 
 
+static void ApplyClabEntry(Actor* actor, const ieVariable& res, bool remove)
+{
+	auto GetClabSpellType = [](const ResRef& spellRef) {
+		if (!core->HasFeature(GFFlags::HAS_SPELLLIST)) return -1;
+		const Spell* spl = core->gamedata->GetSpell(spellRef, true);
+		if (!spl) return -1;
+		// in iwd2 kits grant a bunch of regular spells as innates, so we need to force their type
+		// shapes have their own spell type, but the spells are marked as innate
+		int spellbookMask = 1 << IE_IWD2_SPELL_INNATE;
+		if (spl->SpellType == IE_SPL_SONG) {
+			spellbookMask = 1 << IE_IWD2_SPELL_SONG;
+		}
+		core->gamedata->FreeSpell(spl, spellRef, false);
+		return spellbookMask;
+	};
 
+	ResRef clabRef = ResRef(res.begin() + 3);
+	if (res.BeginsWith("AP_")) {
+		if (remove) {
+			actor->fxqueue.RemoveAllEffects(clabRef);
+		} else {
+			core->ApplySpell(clabRef, actor, actor, 0);
+		}
+	} else if (res.BeginsWith("GA_")) {
+		if (remove) {
+			actor->spellbook.RemoveSpell(clabRef);
+		} else {
+			actor->LearnSpell(clabRef, LS_MEMO, GetClabSpellType(clabRef));
+		}
+	} else if (res.BeginsWith("FA_")) { // iwd2 only: innate name strref
+		// memorize these?
+		// we now learn them just to get the feedback string out
+		if (remove) {
+			actor->fxqueue.RemoveAllEffects(clabRef);
+		} else {
+			actor->LearnSpell(clabRef, LS_MEMO | LS_LEARN, 1 << IE_IWD2_SPELL_INNATE);
+			actor->spellbook.RemoveSpell(clabRef);
+			core->ApplySpell(clabRef, actor, actor, 0);
+		}
+	} else if (res.BeginsWith("FS_")) { // iwd2 only: song name strref (used by unused kits)
+		// don't memorize these?
+		if (remove) {
+			actor->fxqueue.RemoveAllEffects(clabRef);
+		} else {
+			actor->LearnSpell(clabRef, LS_LEARN, 1 << IE_IWD2_SPELL_SONG);
+			actor->spellbook.RemoveSpell(clabRef);
+			core->ApplySpell(clabRef, actor, actor, 0);
+		}
+	} else if (res.BeginsWith("RA_")) { // iwd2 only
+		// remove ability
+		int ability = atoi(res.c_str() + 3);
+		actor->spellbook.RemoveSpell(ability);
+	}
+}
+
+static void ApplyClab_internal(Actor* actor, const ResRef& clab, int level, bool remove, int diff)
+{
+	AutoTable table = core->gamedata->LoadTable(clab);
+	if (!table) return;
+
+	TableMgr::index_t row = table->GetRowCount();
+	int maxLevel = level;
+	// don't remove clabs from levels we haven't attained yet, just in case they contain non-sticky
+	// permanent effects like the charisma degradation in the oozemaster
+	if (remove) maxLevel -= diff;
+	for (int i = 0; i < maxLevel; i++) {
+		for (TableMgr::index_t j = 0; j < row; ++j) {
+			const ieVariable res = table->QueryField(j, i); // not really a variable, we just need a big enough buffer
+			if (IsStar(res)) continue;
+
+			ApplyClabEntry(actor, res, remove);
+		}
+	}
+}
 
 #define BG2_KITMASK      0xffffc000
 #define KIT_BASECLASS    0x4000
@@ -653,6 +741,18 @@ bool Actor::ApplyKit(bool remove, ieDword baseclass, int diff)
 	return true;
 }
 
+void Actor::ApplyClab(const ResRef& clab, ieDword max, int remove, int diff)
+{
+	if (clab && !IsStar(clab) && max) {
+		// singleclass
+		if (remove != 2) {
+			ApplyClab_internal(this, clab, max, true, diff);
+		}
+		if (remove != 1) {
+			ApplyClab_internal(this, clab, max, false, 0);
+		}
+	}
+}
 
 static void pcf_morale(Actor* actor, ieDword oldValue, ieDword newValue)
 {
@@ -5300,6 +5400,22 @@ void Actor::SetModal(enum Modal newstate, bool force)
 	}
 }
 
+void Actor::SetModalSpell(enum Modal state, const ResRef& spell)
+{
+	if (spell) {
+		Modal.Spell = spell;
+	} else {
+		if (size_t(state) >= decltype(ModalStates)::size) {
+			Modal.Spell.Reset();
+		} else {
+			if (state == Modal::BattleSong && !BardSong.IsEmpty()) {
+				Modal.Spell = BardSong;
+				return;
+			}
+			Modal.Spell = ModalStates[state].spell;
+		}
+	}
+}
 
 void Actor::AttackedBy(const Actor* attacker)
 {
@@ -7362,6 +7478,27 @@ ieByte Actor::IWD2GemrbQslot(int slotIndex) const
 	return qslot;
 }
 
+void Actor::SetPortrait(const ResRef& portraitRef, int Which)
+{
+	if (!portraitRef) {
+		return;
+	}
+	if (InParty) {
+		core->SetEventFlag(EF_PORTRAIT);
+	}
+
+	if (Which != 1) {
+		SmallPortrait = portraitRef;
+	}
+	if (Which != 2) {
+		LargePortrait = portraitRef;
+	}
+	if (!Which) {
+		// ensure they're properly terminated
+		SmallPortrait.Format("{:.{}}S", SmallPortrait, 7);
+		LargePortrait.Format("{:.{}}M", LargePortrait, 7);
+	}
+}
 
 
 

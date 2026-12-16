@@ -294,6 +294,9 @@ public:
 	// GemRB Interface::GetMusicMgr. Music plays through Godot from the audio stage (13);
 	// until then the manager keeps the playlist the game asks for and plays nothing.
 	PluginHolder<MusicMgr> GetMusicMgr() const;
+	// GemRB Interface::PlayMovie: movies play through Godot from the video stage; until then
+	// each one is reported once and counts as not found (-1, as GemRB's missing movie)
+	int PlayMovie(const ResRef& movieRef);
 	void ToggleViewsEnabled(bool enabled, const ResRef& group) const;
 
 	void Init(GameData& gd); // reads the features, starts the path scheduler

@@ -23,7 +23,13 @@ template<typename STR, typename RET>
 std::vector<RET> Explode(const STR& str, char delim = ',', size_t lim = 0)
 {
 	std::vector<RET> out;
-	for (const std::string& part : Explode(std::string(std::string_view(str.data(), str.length())), delim, lim)) {
+	std::string src;
+	if constexpr (requires { str.data(); str.length(); }) {
+		src.assign(str.data(), str.length());
+	} else {
+		src = str.c_str(); // ResRef, ieVariable
+	}
+	for (const std::string& part : Explode(src, delim, lim)) {
 		out.emplace_back(RET(part.c_str()));
 	}
 	return out;

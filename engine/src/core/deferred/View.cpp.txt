@@ -145,13 +145,6 @@ bool View::SetFlags(unsigned int arg_flags, BitOp opcode)
 	return ret;
 }
 
-// ---- deferred: use of undeclared identifier 'TrimString'
-void View::SetTooltip(const String& string)
-{
-	tooltip = string;
-	TrimString(tooltip); // for proper vertical alaignment
-}
-
 // ---- deferred: no member named 'GetMouseScrollSpeed' in 'ie::Interface'
 void View::MouseWheelScroll(const Point& delta)
 {

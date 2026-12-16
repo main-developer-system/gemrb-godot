@@ -205,6 +205,22 @@ struct RuntimeFormat {
 	const char* f;
 };
 
+// GemRB Strings/String.h TrimString (LTrim + RTrim) over WHITESPACE_STRING "\n\t\r ";
+// a string of whitespace only becomes empty
+template<typename STR>
+void TrimString(STR& string)
+{
+	using C = typename STR::value_type;
+	static constexpr C ws[] = { C('\n'), C('\t'), C('\r'), C(' '), C(0) };
+	const auto first = string.find_first_not_of(ws);
+	if (first == STR::npos) {
+		string.clear();
+		return;
+	}
+	string.erase(string.find_last_not_of(ws) + 1);
+	string.erase(0, first);
+}
+
 template<size_t N>
 class FixedString {
 public:
@@ -249,6 +265,12 @@ public:
 	void Reset() { std::memset(buf, 0, sizeof(buf)); }
 	size_t length() const { return strnlen(buf, N); }
 	bool IsEmpty() const { return buf[0] == 0; }
+	// GemRB FixedSizeString::BeginsWith (case-insensitive: ieVariable's strnicmp)
+	bool BeginsWith(std::string_view sv) const noexcept
+	{
+		if (sv.length() > N) return false;
+		return strncasecmp(buf, sv.data(), sv.length()) == 0;
+	}
 	std::string_view view() const { return { buf, length() }; }
 	std::string str() const { return std::string(view()); }
 	const char* c_str() const { return buf; }

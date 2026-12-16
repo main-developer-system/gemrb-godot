@@ -103,6 +103,12 @@ void AreaAnimation::InitAnimation()
 	}
 }
 
+void AreaAnimation::SetPalette(const ResRef& pal)
+{
+	flags |= Flags::Palette;
+	PaletteRef = pal;
+	palette = core->gamedata->GetPalette(PaletteRef);
+}
 
 bool AreaAnimation::Schedule(ieDword gametime) const
 {

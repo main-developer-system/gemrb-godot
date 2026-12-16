@@ -38,19 +38,9 @@
 
 namespace ie {
 
-void Actor::SetName(String str, unsigned char type)
-{
-	ReportUnported("Actor::SetName");
-}
-
 void Actor::SetCircleSize()
 {
 	ReportUnported("Actor::SetCircleSize");
-}
-
-void Actor::ApplyClab(const ResRef& clab, ieDword max, int remove, int diff)
-{
-	ReportUnported("Actor::ApplyClab");
 }
 
 void Actor::RefreshPCStats()
@@ -129,11 +119,6 @@ void Actor::IncrementDeathVariable(Game::kaputz_t& vars, const char* format, Str
 	ReportUnported("Actor::IncrementDeathVariable");
 }
 
-void Actor::SetModalSpell(enum Modal state, const ResRef& spell)
-{
-	ReportUnported("Actor::SetModalSpell");
-}
-
 void Actor::PerformAttack(ieDword gameTime)
 {
 	ReportUnported("Actor::PerformAttack");
@@ -154,11 +139,6 @@ bool Actor::GetSoundFromINI(ResRef& sound, Verbal index) const
 {
 	ReportUnported("Actor::GetSoundFromINI");
 	return {};
-}
-
-void Actor::SetPortrait(const ResRef& portraitRef, int Which)
-{
-	ReportUnported("Actor::SetPortrait");
 }
 
 void Actor::SetSoundFolder(const String& soundset) const

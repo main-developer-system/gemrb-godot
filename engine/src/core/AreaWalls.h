@@ -30,6 +30,10 @@ struct ObjectStencil {
 	uint32_t version = 0;           // bumped when the pixels change
 };
 
+// SetDrawingStencilForObject + DrawStencil for the walls GemRB's Map::WallsIntersectingRegion
+// found (first: the walls in front of the object)
+bool UpdateStencilFor(ObjectStencil& st, const Region& rgn, const WallPolygonSet& walls);
+
 class AreaWalls {
 public:
 	AreaWalls() = default;

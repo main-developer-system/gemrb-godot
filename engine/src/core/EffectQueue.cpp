@@ -1564,6 +1564,49 @@ void EffectQueue::RemoveAllNonPermanentEffects()
 	}
 }
 
+//remove certain levels of effects, possibly matching school/secondary type
+//this method removes whole spells (tied together by their source)
+void EffectQueue::RemoveLevelEffects(ieDword level, ieDword Flags, ieDword match, const Scriptable* target)
+{
+	ResRef removed;
+	for (auto& fx : effects) {
+		if (fx.Power > level) {
+			continue;
+		}
+
+		if (removed && removed != fx.SourceRef) {
+			continue;
+		}
+		if (Flags & RL_MATCHSCHOOL && fx.PrimaryType != match) {
+			continue;
+		}
+		if (Flags & RL_MATCHSECTYPE && fx.SecondaryType != match) {
+			continue;
+		}
+		//if dispellable was not set, or the effect is dispellable
+		//then remove it
+		if (Flags & RL_DISPELLABLE && !(fx.Resistance & FX_CAN_DISPEL)) {
+			continue;
+		}
+		fx.TimingMode = FX_DURATION_JUST_EXPIRED;
+		if (Flags & RL_REMOVEFIRST) {
+			removed = fx.SourceRef;
+		}
+
+		// provide feedback
+		if (Flags & RL_MATCHSCHOOL) {
+			AutoTable schoolTable = core->gamedata->LoadTable("mschool", true);
+			if (!schoolTable) continue;
+			ieStrRef msg = schoolTable->QueryFieldAsStrRef(fx.PrimaryType, 0);
+			displaymsg->DisplayRollStringName(msg, GUIColors::WHITE, target);
+		} else if (Flags & RL_MATCHSECTYPE) {
+			AutoTable secTypeTable = core->gamedata->LoadTable("msectype", true);
+			if (!secTypeTable) continue;
+			ieStrRef msg = secTypeTable->QueryFieldAsStrRef(fx.SecondaryType, 0);
+			displaymsg->DisplayRollStringName(msg, GUIColors::WHITE, target);
+		}
+	}
+}
 
 void EffectQueue::DispelEffects(const Effect* dispeller, ieDword level)
 {

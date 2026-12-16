@@ -35,6 +35,7 @@ static void uninitialize_gemrb(ModuleInitializationLevel level)
 {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
 	IEActor::release_shared();
+	IEArea::release_shared();
 	ie::core->Shutdown(); // joins the path scheduler threads
 	ie::SetLogSink(nullptr);
 }

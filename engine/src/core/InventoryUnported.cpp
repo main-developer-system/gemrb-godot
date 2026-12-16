@@ -32,12 +32,6 @@ bool Inventory::DropItemAtLocation(const ResRef& resRef, unsigned int flags, Map
 	return {};
 }
 
-int Inventory::FindCandidateSlot(int slottype, size_t first_slot, const ResRef& resref) const
-{
-	ReportUnported("Inventory::FindCandidateSlot");
-	return {};
-}
-
 void Inventory::AddSlotItemRes(const ResRef& ItemResRef, int SlotID, int Charge0, int Charge1, int Charge2, ieWord expiry)
 {
 	ReportUnported("Inventory::AddSlotItemRes");

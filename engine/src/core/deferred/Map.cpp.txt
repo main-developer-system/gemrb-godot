@@ -460,7 +460,7 @@ Actor* Map::GetItemByDialog(const ResRef& resref) const
 	return nullptr;
 }
 
-// ---- deferred: no member named 'BeginsWith' in 'ie::FixedString<32>'
+// ---- deferred: no viable conversion from 'const ResRef' to 'std::string_view' (aka 'basic_string_view<char>')
 //this function finds an actor by its original resref (not correct yet)
 Actor* Map::GetActorByResource(const ResRef& resref) const
 {

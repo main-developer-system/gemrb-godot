@@ -73,7 +73,11 @@ WallPolygonSet AreaWalls::WallsIntersectingRegion(Region r, bool includeDisabled
 
 bool AreaWalls::UpdateStencil(ObjectStencil& st, const Region& rgn, const Point& loc) const
 {
-	WallPolygonSet walls = WallsIntersectingRegion(rgn, false, &loc);
+	return UpdateStencilFor(st, rgn, WallsIntersectingRegion(rgn, false, &loc));
+}
+
+bool UpdateStencilFor(ObjectStencil& st, const Region& rgn, const WallPolygonSet& walls)
+{
 	if (walls.first.empty()) {
 		st.walls.clear();
 		return false;

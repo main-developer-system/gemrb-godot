@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// A creature on screen: GemRB Actor::AdvanceAnimations + Actor::Draw/DrawActorSprite
-// for the CharAnimations port.
+// A creature on screen: the drawing half of GemRB's Actor (Actor::AdvanceAnimations,
+// Actor::Draw/DrawActorSprite) for a GemRB ie::Actor.
 //
-// Each animation part (body, weapon, offhand, helmet, shadow) is one RenderingServer
-// canvas item drawing an 8-bit frame texture; its palette (paperdoll gradients,
-// color effects) is a 256x1 texture read by a small shader, so recoloring never
-// touches pixels. Frame textures are shared by every actor using the same BAM.
+// The creature itself is GemRB's: an area's creatures belong to its Map (the ARE
+// importer made them), a creature loaded on its own belongs to this node. Each
+// animation part (body, weapon, offhand, helmet, shadow) is one RenderingServer canvas
+// item drawing an 8-bit frame texture; its palette (paperdoll gradients, color
+// effects) is a 256x1 texture read by a small shader, so recoloring never touches
+// pixels. Frame textures are shared by every actor using the same BAM.
 #pragma once
 
-#include "CharAnimations.h"
-#include "CreFile.h"
 #include "Actor.h"
+#include "ie_stats.h"
+#include "CharAnimations.h"
 #include "GameSprite.h"
 #include "IEResources.h"
 
@@ -28,30 +30,38 @@ class IEActor : public Node2D {
 
 public:
 	~IEActor() override;
-	// Loads a CRE (GemRB CREImporter + Actor::SetAnimationID); false if it cannot be shown.
+	// GemRB GameData::GetCreature: a CRE through the creature importer; false if it
+	// cannot be read or has no animation to show
 	bool load_creature(const Ref<IEResources>& res, const String& cre_resref);
-	bool LoadCreData(const Ref<IEResources>& res, std::unique_ptr<ie::CreData> data);
-	bool HasCreature() const { return cre != nullptr; }
-	bool HasAnims() const { return anims != nullptr; }
-	// Builds an animation directly from an animation id and the 7 color stats.
+	// shows a creature owned elsewhere (an area's Map)
+	void Bind(const Ref<IEResources>& res, ie::Actor* actor);
+	ie::Actor* GetActor() const { return actor; }
+	bool HasCreature() const { return actor != nullptr; }
+	bool HasAnims() const { return actor && actor->GetAnims(); }
+	// a bare creature with an animation id and the 7 color stats (actor gallery)
 	bool set_animation(const Ref<IEResources>& res, int anim_id, const PackedInt32Array& colors, int armour);
 	void set_stance(int stance);
-	int get_stance() const { return mover.GetStance(); }
+	int get_stance() const { return actor ? actor->GetStance() : 0; }
 	void set_orientation(int o);
-	int get_orientation() const { return mover.GetOrientation(); }
-	// movement (GemRB Actor::WalkTo with IF_RUNNING for run); needs the actor on an IEArea
+	int get_orientation() const { return actor ? int(actor->GetOrientation()) : 0; }
+	// movement (GemRB Actor::WalkTo with IF_RUNNING for run); needs the actor on an area
 	void walk_to(const Vector2i& dest, bool run);
-	void stop() { mover.Stop(); }
-	bool is_moving() const { return mover.InMove(); }
-	Vector2i get_map_position() const { return Vector2i(mover.Pos.x, mover.Pos.y); }
+	void stop()
+	{
+		if (actor) actor->Stop();
+	}
+	bool is_moving() const { return actor && actor->InMove(); }
+	Vector2i get_map_position() const { return actor ? Vector2i(actor->Pos.x, actor->Pos.y) : Vector2i(); }
 	PackedVector2Array get_path_points() const;
-	int get_circle_size() const { return mover.circleSize; }
-	int get_speed() const { return mover.GetSpeed(); }
-	ie::Actor& Mover() { return mover; }
-	void SyncPosition() { set_position(Vector2(mover.Pos.x, mover.Pos.y)); }
+	int get_circle_size() const { return actor ? actor->circleSize : 0; }
+	int get_speed() const { return actor ? actor->GetSpeed() : 0; }
+	void SyncPosition()
+	{
+		if (actor) set_position(Vector2(actor->Pos.x, actor->Pos.y));
+	}
 	void set_tint(const Color& c) { tint = c; }
 	Color get_tint() const { return tint; }
-	String get_creature_name() const { return name; }
+	String get_creature_name() const;
 	int get_animation_id() const;
 	String get_animation_info() const;
 	Dictionary get_stats() const;
@@ -72,7 +82,7 @@ public:
 	StencilTexture& WallStencil() { return wallStencil; }
 	void SetDrawTint(const Color& c) { drawTint = c; }
 	bool is_behind_wall() const { return wallStencil.channel != ie::StencilChannel::None; }
-	bool IsBird() const { return mover.Modified[IE_DONOTJUMP] & DNJ_BIRD; }
+	bool IsBird() const { return actor && (actor->Modified[IE_DONOTJUMP] & DNJ_BIRD); }
 	void _notification(int what);
 
 protected:
@@ -81,14 +91,12 @@ protected:
 private:
 	GameSprite& Part(size_t i);
 	void FreeParts();
+	bool Adopt(const Ref<IEResources>& res, ie::Actor* a, bool own);
 
 	Ref<IEResources> res;
 	ie::GameData* gd = nullptr;
-	std::unique_ptr<ie::CharAnimations> anims;
-	std::unique_ptr<ie::CreData> cre;
-	uint32_t colorStats[7] = {};
-	String name;
-	ie::Actor mover; // the Movable half of a GemRB Actor: Pos, stance, orientation, path
+	ie::Actor* actor = nullptr;
+	std::unique_ptr<ie::Actor> owned; // a creature not on any area
 	Color tint = Color(1, 1, 1, 1);
 	// GemRB Actor::currentStance: the parts to draw this frame, in z order
 	std::vector<std::pair<std::shared_ptr<ie::Animation>, std::shared_ptr<ie::Palette>>> current, currentShadow;

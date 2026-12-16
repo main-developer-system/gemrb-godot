@@ -56,11 +56,6 @@ void Game::ShareXP(int xp, int flags) const
 	ReportUnported("Game::ShareXP");
 }
 
-void Game::AdvanceTime(ieDword add, bool fatigue)
-{
-	ReportUnported("Game::AdvanceTime");
-}
-
 bool Game::EveryoneDead() const
 {
 	ReportUnported("Game::EveryoneDead");

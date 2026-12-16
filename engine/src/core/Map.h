@@ -391,6 +391,11 @@ public:
 	void PlayAreaSong(AreaSong SongType, bool restart = true, bool hard = false) const;
 	void AddAnimation(const AreaAnimation& anim);
 	aniIterator GetFirstAnimation() { return animations.begin(); }
+	// the port's: Map::DrawMap's walk over the animations to draw (schedule and fog), for the
+	// Godot side, which draws them
+	AreaAnimation* NextAreaAnimationToDraw(aniIterator& iter, ieDword gametime) const { return GetNextAreaAnimation(iter, gametime); }
+	// and its wall query (SetDrawingStencilForObject's input), for the Godot side's stencils
+	WallPolygonSet WallsInFrontOf(const Region& r, bool includeDisabled, const Point* loc) const { return WallsIntersectingRegion(r, includeDisabled, loc); }
 	std::list<AreaAnimation>::const_iterator GetFirstAnimation() const { return animations.begin(); }
 	AreaAnimation* GetNextAnimation(aniIterator& iter) const
 	{

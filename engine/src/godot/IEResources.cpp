@@ -33,11 +33,15 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	}
 	std::string enc = cfg.gameType.size() > 2 && cfg.gameType.compare(cfg.gameType.size() - 2, 2, "ee") == 0 ? "UTF-8" : "ISO-8859-1";
 	gd = std::make_unique<ie::GameData>(*rm, cfg.gamePath, cfg.gameType);
-	ie::core->Init(*gd); // GemRB Interface::Init: the features the game objects read
-	ie::InitializeIEScript(*gd);
+	// GemRB Interface::Init opens the string table before the game data that names it
 	tlk = std::make_unique<ie::TlkFile>();
 	std::string tlkPath = ie::ResolveCasePath(cfg.gamePath, "dialog.tlk");
 	if (tlkPath.empty() || !tlk->Open(ie::DataStream::OpenFile(tlkPath), enc)) tlk.reset();
+	ie::core->strings = tlk.get();
+	ie::core->config.GamePath = cfg.gamePath;
+	ie::core->config.GameType = cfg.gameType;
+	ie::core->Init(*gd); // GemRB Interface::Init: the features and tables the game objects read
+	ie::InitializeIEScript(*gd);
 	return true;
 }
 
