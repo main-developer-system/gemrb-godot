@@ -87,7 +87,7 @@ static void GetSlider(DataStream* str, Control*& ctrl, const Region& ctrlFrame)
 	}
 }
 
-// ---- deferred: no member named 'GetFont' in 'ie::Interface'
+// ---- deferred: unknown type name 'TextEdit'
 static void GetTextEdit(DataStream* str, Control*& ctrl, const Region& ctrlFrame)
 {
 	ResRef bgMos;
@@ -141,7 +141,7 @@ static void GetTextEdit(DataStream* str, Control*& ctrl, const Region& ctrlFrame
 	te->SetBackground(TextEditBG::Normal);
 }
 
-// ---- deferred: no member named 'GetFont' in 'ie::Interface'
+// ---- deferred: unknown type name 'TextArea'
 static void GetTextArea(DataStream* str, Control*& ctrl, const Region& ctrlFrame, Window*& win)
 {
 	ResRef fontResRef;
@@ -175,7 +175,7 @@ static void GetTextArea(DataStream* str, Control*& ctrl, const Region& ctrlFrame
 	}
 }
 
-// ---- deferred: no member named 'GetFont' in 'ie::Interface'
+// ---- deferred: unknown type name 'Label'
 static void GetLabel(DataStream* str, Control*& ctrl, const Region& ctrlFrame)
 {
 	ResRef fontResRef;

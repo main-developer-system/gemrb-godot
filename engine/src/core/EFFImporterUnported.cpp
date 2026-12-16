@@ -10,6 +10,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void EFFImporter::PutEffectV2(DataStream* stream, const Effect* fx)

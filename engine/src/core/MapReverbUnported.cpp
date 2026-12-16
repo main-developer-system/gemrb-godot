@@ -8,6 +8,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 Map::MapReverb::MapReverb(MapEnv env, id_t reverbID)

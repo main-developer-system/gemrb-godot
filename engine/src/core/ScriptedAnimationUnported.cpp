@@ -8,8 +8,11 @@
 #include "Interface.h"
 #include "Sprite2D.h"
 #include "Log.h"
+#include "Pixels.h"
 
 #include "script/ScriptUnported.h"
+
+#include <cstdlib>
 
 namespace ie {
 
@@ -42,16 +45,6 @@ void ScriptedAnimation::IncrementPhase()
 void ScriptedAnimation::Draw(const Region& vp, Color tint, int height, BlitFlags flags) const
 {
 	ReportUnported("ScriptedAnimation::Draw");
-}
-
-void ScriptedAnimation::GetPaletteCopy()
-{
-	ReportUnported("ScriptedAnimation::GetPaletteCopy");
-}
-
-void ScriptedAnimation::AlterPalette(const RGBModifier& mod)
-{
-	ReportUnported("ScriptedAnimation::AlterPalette");
 }
 
 } // namespace ie

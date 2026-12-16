@@ -17,6 +17,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void DialogHandler::EndDialog(bool try_to_break)

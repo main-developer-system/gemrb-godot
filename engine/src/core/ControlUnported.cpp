@@ -13,6 +13,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Control::SetActionInterval(tick_t interval)

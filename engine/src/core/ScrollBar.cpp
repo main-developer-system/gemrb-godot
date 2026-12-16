@@ -101,6 +101,14 @@ void ScrollBar::ScrollDown()
 	ScrollBySteps(1);
 }
 
+bool ScrollBar::IsOpaque() const
+{
+	bool opaque = Control::IsOpaque();
+	if (!opaque) {
+		opaque = Frames[IMAGE_TROUGH]->HasTransparency() == false;
+	}
+	return opaque;
+}
 
 /** Draws the ScrollBar control */
 void ScrollBar::DrawSelf(const Region& drawFrame, const Region& /*clip*/)

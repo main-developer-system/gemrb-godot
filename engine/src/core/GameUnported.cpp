@@ -20,18 +20,15 @@
 #include "script/GSUtils.h"
 #include "script/GameScript.h"
 #include "DataStream.h"
+#include "Pixels.h"
 #include "MapMgr.h"
 #include "SClassID.h"
 
 #include "script/ScriptUnported.h"
 
-namespace ie {
+#include <cstdlib>
 
-int Game::LeaveParty(Actor* actor, bool returnCriticalItems)
-{
-	ReportUnported("Game::LeaveParty");
-	return {};
-}
+namespace ie {
 
 int Game::DelMap(unsigned int index, int forced)
 {

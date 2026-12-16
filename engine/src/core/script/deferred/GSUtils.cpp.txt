@@ -152,7 +152,52 @@ void AmbientActivateCore(const Scriptable* Sender, Holder<Action> parameters, bo
 	}
 }
 
-// ---- deferred: call to 'ResolveSpellName' is ambiguous
+// ---- deferred: use of undeclared identifier 'DisplayStringCoreVC'
+static bool InterruptSpellcasting(Scriptable* Sender)
+{
+	Actor* caster = Scriptable::As<Actor>(Sender);
+	if (!caster) return false;
+
+	// ouch, we got hit
+	if (Sender->InterruptCasting) {
+		if (caster->InParty) {
+			displaymsg->DisplayConstantString(HCStrings::SpellDisrupted, GUIColors::WHITE, Sender);
+		} else {
+			displaymsg->DisplayConstantStringName(HCStrings::SpellFailed, GUIColors::WHITE, Sender);
+		}
+		DisplayStringCoreVC(Sender, Verbal::SpellDisrupted, DS_CONSOLE);
+		return true;
+	}
+
+	// abort casting on invisible or dead targets
+	// not all spells should be interrupted on death - some for chunking, some for raising the dead
+	if (Sender->objects.LastSpellTarget) {
+		const Actor* target = core->GetGame()->GetActorByGlobalID(Sender->objects.LastSpellTarget);
+		if (!target) return false; // shouldn't happen, though perhaps it would be better to return true
+
+		ieDword state = target->GetStat(IE_STATE_ID);
+		if (!(state & STATE_DEAD) || (state & ~(STATE_PETRIFIED | STATE_FROZEN)) != state) {
+			return false;
+		}
+
+		const Spell* spl = core->gamedata->GetSpell(Sender->SpellResRef, true);
+		if (!spl) return false;
+
+		const SPLExtHeader* seh = spl->GetExtHeader(0); // potentially wrong, but none of the existing spells is problematic
+		bool invalidTarget = seh && seh->Target != TARGET_DEAD;
+		core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+		if (!invalidTarget) return false;
+
+		if (caster->InParty) {
+			core->Autopause(AUTOPAUSE::NOTARGET, caster);
+		}
+		caster->SetStance(IE_ANI_READY);
+		return true;
+	}
+	return false;
+}
+
+// ---- deferred: use of undeclared identifier 'InterruptSpellcasting'
 // shared spellcasting action code for casting on scriptables
 void SpellCore(Scriptable* Sender, Holder<Action>parameters, int flags)
 {
@@ -323,7 +368,7 @@ void SpellCore(Scriptable* Sender, Holder<Action>parameters, int flags)
 	Sender->ReleaseCurrentAction();
 }
 
-// ---- deferred: call to 'ResolveSpellName' is ambiguous
+// ---- deferred: use of undeclared identifier 'InterruptSpellcasting'
 // shared spellcasting action code for casting on the ground
 void SpellPointCore(Scriptable* Sender, Holder<Action>parameters, int flags)
 {
@@ -435,50 +480,5 @@ void SpellPointCore(Scriptable* Sender, Holder<Action>parameters, int flags)
 		Log(LogLevel::Error, "GameScript", "SpellPointCore: Action ({}) lost target somewhere!", parameters->actionID);
 	}
 	Sender->ReleaseCurrentAction();
-}
-
-// ---- deferred: use of undeclared identifier 'DisplayStringCoreVC'
-static bool InterruptSpellcasting(Scriptable* Sender)
-{
-	Actor* caster = Scriptable::As<Actor>(Sender);
-	if (!caster) return false;
-
-	// ouch, we got hit
-	if (Sender->InterruptCasting) {
-		if (caster->InParty) {
-			displaymsg->DisplayConstantString(HCStrings::SpellDisrupted, GUIColors::WHITE, Sender);
-		} else {
-			displaymsg->DisplayConstantStringName(HCStrings::SpellFailed, GUIColors::WHITE, Sender);
-		}
-		DisplayStringCoreVC(Sender, Verbal::SpellDisrupted, DS_CONSOLE);
-		return true;
-	}
-
-	// abort casting on invisible or dead targets
-	// not all spells should be interrupted on death - some for chunking, some for raising the dead
-	if (Sender->objects.LastSpellTarget) {
-		const Actor* target = core->GetGame()->GetActorByGlobalID(Sender->objects.LastSpellTarget);
-		if (!target) return false; // shouldn't happen, though perhaps it would be better to return true
-
-		ieDword state = target->GetStat(IE_STATE_ID);
-		if (!(state & STATE_DEAD) || (state & ~(STATE_PETRIFIED | STATE_FROZEN)) != state) {
-			return false;
-		}
-
-		const Spell* spl = core->gamedata->GetSpell(Sender->SpellResRef, true);
-		if (!spl) return false;
-
-		const SPLExtHeader* seh = spl->GetExtHeader(0); // potentially wrong, but none of the existing spells is problematic
-		bool invalidTarget = seh && seh->Target != TARGET_DEAD;
-		core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
-		if (!invalidTarget) return false;
-
-		if (caster->InParty) {
-			core->Autopause(AUTOPAUSE::NOTARGET, caster);
-		}
-		caster->SetStance(IE_ANI_READY);
-		return true;
-	}
-	return false;
 }
 

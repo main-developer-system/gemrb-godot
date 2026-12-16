@@ -8,6 +8,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void TileOverlay::Draw(const Region& viewport, std::vector<TileOverlayPtr>& overlays, BlitFlags flags) const

@@ -16,6 +16,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void STOImporter::PutPurchasedCategories(DataStream* stream, const Store* s) const

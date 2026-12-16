@@ -18,6 +18,7 @@
 #include "Interface.h"
 #include "MapMgr.h"
 #include "MusicMgr.h"
+#include "Palette.h"
 #include "Particles.h"
 #include "Projectile.h"
 #include "RNG.h"

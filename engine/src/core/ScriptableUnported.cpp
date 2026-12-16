@@ -20,6 +20,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Scriptable::DisplaySpellCastMessage(ieDword tgt, const Spell* spl) const

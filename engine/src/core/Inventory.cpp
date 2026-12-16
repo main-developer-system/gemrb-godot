@@ -255,6 +255,39 @@ bool Inventory::HasItemType(ieDword type) const
 	return (ItemTypes[idx] & (1 << bit)) != 0;
 }
 
+/** counts the items in the inventory, if stacks == 1 then stacks are
+		accounted for their heap size */
+int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) const
+{
+	int count = 0;
+	size_t slot = Slots.size();
+	while (slot--) {
+		const CREItem* item = Slots[slot];
+		if (!item) continue;
+		if (resRef.IsEmpty() || item->ItemResRef == resRef) {
+			if (stacks && (item->Flags & IE_INV_ITEM_STACKED)) {
+				count += item->Usages[0];
+				assert(count != 0);
+			} else if (resRef.IsEmpty() && static_cast<int>(slot) == SLOT_FIST) {
+				continue;
+			} else {
+				count++;
+			}
+			continue; // ignore potential of bags with the same name
+		}
+		if (!checkBags) continue;
+
+		// maybe in a bag?
+		const Item* itemStore = core->gamedata->GetItem(item->ItemResRef);
+		if (!itemStore) continue;
+		if (core->CheckItemType(itemStore, SLOT_BAG)) {
+			count += StoreCountItems(item->ItemResRef, resRef);
+		}
+		core->gamedata->FreeItem(itemStore, item->ItemResRef);
+	}
+
+	return count;
+}
 
 /** this function can look for stolen, equipped, identified, destructible
 		etc, items. You just have to specify the flags in the bitmask

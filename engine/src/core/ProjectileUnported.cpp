@@ -21,16 +21,13 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Projectile::SetupPalette(const AnimArray& anim, Holder<Palette>& pal, const ieByte* gradients) const
 {
 	ReportUnported("Projectile::SetupPalette");
-}
-
-void Projectile::GetPaletteCopy(const AnimArray& anims, Holder<Palette>& pal) const
-{
-	ReportUnported("Projectile::GetPaletteCopy");
 }
 
 void Projectile::Setup()
@@ -97,11 +94,6 @@ void Projectile::SetFrames(orient_t face, int frame1, int frame2)
 void Projectile::DrawTravel(const Region& viewport, BlitFlags flags)
 {
 	ReportUnported("Projectile::DrawTravel");
-}
-
-void Projectile::Draw(const Holder<Sprite2D>& spr, const Point& p, BlitFlags flags, Color overrideTint) const
-{
-	ReportUnported("Projectile::Draw");
 }
 
 Point Projectile::GetStartOffset(const Actor* actor)

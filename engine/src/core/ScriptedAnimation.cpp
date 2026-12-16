@@ -13,6 +13,7 @@
 #include "Sprite2D.h"
 
 #include "Log.h"
+#include "Pixels.h"
 
 namespace ie {
 
@@ -392,7 +393,34 @@ void ScriptedAnimation::SetFade(ieByte initial, int speed)
 	Transparency |= BlitFlags::COLOR_MOD;
 }
 
+void ScriptedAnimation::GetPaletteCopy()
+{
+	if (palette)
+		return;
+	//it is not sure that the first position will have a resource in it
+	//therefore the cycle
+	for (const auto& anim : anims) {
+		if (!anim) continue;
 
+		Holder<Sprite2D> spr = anim->GetFrame(0);
+		if (!spr) continue;
+
+		palette = MakeHolder<Palette>(*spr->GetPalette());
+		palette->TranslucentShadowColor(TranslucentShadows);
+		break;
+	}
+}
+
+void ScriptedAnimation::AlterPalette(const RGBModifier& mod)
+{
+	GetPaletteCopy();
+	if (!palette)
+		return;
+	*palette = SetupGlobalRGBModification(palette, mod);
+	if (twin) {
+		twin->AlterPalette(mod);
+	}
+}
 
 std::unique_ptr<ScriptedAnimation> ScriptedAnimation::DetachTwin()
 {

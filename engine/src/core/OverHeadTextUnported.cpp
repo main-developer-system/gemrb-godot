@@ -10,6 +10,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 bool OverHeadMsg::Draw(int heightOffset, const Point& fallbackPos, int ownerType)

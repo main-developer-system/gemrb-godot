@@ -36,6 +36,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Actor::RefreshPCStats()

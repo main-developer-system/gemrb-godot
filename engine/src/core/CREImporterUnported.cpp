@@ -20,6 +20,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void CREImporter::WriteChrHeader(DataStream* stream, const Actor* act)

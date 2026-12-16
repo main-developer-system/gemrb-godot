@@ -17,6 +17,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Container::Draw(bool highlight, const Region& vp, Color tint, BlitFlags flags) const

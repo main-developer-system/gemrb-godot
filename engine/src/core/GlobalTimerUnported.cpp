@@ -12,6 +12,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void GlobalTimer::DoStep(int count)

@@ -16,6 +16,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 bool CHUImporter::LoadWindowPack(const ScriptingGroup_t& ref)

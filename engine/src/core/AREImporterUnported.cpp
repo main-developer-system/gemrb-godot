@@ -35,6 +35,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 bool AREImporter::GetTrap(DataStream* str, int idx, Map* map) const

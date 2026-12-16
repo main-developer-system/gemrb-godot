@@ -10,19 +10,9 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
-
-Button::Button(const Region& frame)
-	: Control(frame)
-{
-	ReportUnported("Button::Button");
-}
-
-bool Button::IsOpaque() const
-{
-	ReportUnported("Button::IsOpaque");
-	return {};
-}
 
 bool Button::OnMouseDown(const MouseEvent& me, unsigned short mod)
 {
@@ -39,12 +29,6 @@ bool Button::OnMouseUp(const MouseEvent& me, unsigned short mod)
 void Button::SetText(String string)
 {
 	ReportUnported("Button::SetText");
-}
-
-bool Button::HitTest(const Point& p) const
-{
-	ReportUnported("Button::HitTest");
-	return {};
 }
 
 } // namespace ie

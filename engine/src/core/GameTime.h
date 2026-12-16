@@ -3,6 +3,8 @@
 // (Core.cpp + SCHEDULE_MASK) and Game::GetGlobalTint / ApplyGlobalTint.
 #pragma once
 
+#include "Pixels.h" // ShaderTint
+
 #include "Images.h"
 
 #include <cstdint>
@@ -46,14 +48,6 @@ inline const Color* GlobalTint(uint16_t areaType, uint32_t areaFlags, unsigned g
 		if (daynight > 20 || daynight < 4) return &DuskTint;
 	}
 	return nullptr; // rain has no tint in bg1 or bg2
-}
-
-// Pixels.h ShaderTint
-inline void ShaderTint(const Color& tint, Color& c)
-{
-	c.r = uint8_t((tint.r * c.r) >> 8);
-	c.g = uint8_t((tint.g * c.g) >> 8);
-	c.b = uint8_t((tint.b * c.b) >> 8);
 }
 
 // Game::ApplyGlobalTint. colorMod: whether the blit already had BlitFlags::COLOR_MOD

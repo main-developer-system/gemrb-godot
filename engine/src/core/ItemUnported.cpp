@@ -11,6 +11,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 std::unique_ptr<Effect> Item::BuildGlowEffect(int gradient) const

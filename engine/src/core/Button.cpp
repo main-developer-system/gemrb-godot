@@ -15,6 +15,14 @@
 
 namespace ie {
 
+Button::Button(const Region& frame)
+	: Control(frame)
+{
+	ControlType = IE_GUI_BUTTON;
+
+	SetFont(core->GetButtonFont());
+	SetFlags(IE_GUI_BUTTON_NORMAL, BitOp::OR);
+}
 
 Button::~Button()
 {
@@ -344,6 +352,19 @@ bool Button::IsAnimated() const
 	return false;
 }
 
+bool Button::IsOpaque() const
+{
+	bool opaque = Control::IsOpaque();
+	if (!opaque && animation && animation->Current()) {
+		auto AnimPicture = animation->Current();
+		opaque = !AnimPicture->HasTransparency();
+	}
+	if (!opaque && Picture && !(flags & IE_GUI_BUTTON_NO_IMAGE)) {
+		opaque = !Picture->HasTransparency();
+	}
+
+	return opaque;
+}
 
 void Button::SetBorder(int index, const Region& rgn, const Color& color, bool enabled, bool filled)
 {
@@ -559,6 +580,18 @@ void Button::StackPicture(const Holder<Sprite2D>& newPicture)
 	flags |= IE_GUI_BUTTON_PICTURE;
 }
 
+bool Button::HitTest(const Point& p) const
+{
+	bool hit = Control::HitTest(p);
+	if (hit) {
+		// some buttons have hollow Image frame filled w/ Picture
+		// some buttons in BG2 are text only (if BAM == 'GUICTRL')
+		Holder<Sprite2D> Unpressed = buttonImages[ButtonImage::Unpressed];
+		if (Picture || !PictureList.empty() || !Unpressed) return true;
+		hit = !Unpressed->IsPixelTransparent(p);
+	}
+	return hit;
+}
 
 // Set palette used for drawing button label in normal state
 void Button::SetTextColor(const Color& color, bool bg)

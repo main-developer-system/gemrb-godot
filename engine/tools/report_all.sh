@@ -2,11 +2,11 @@
 cd /Users/main/Custom/AI-Projects/GemRB/engine
 out=${TMPDIR:-/tmp}/reportall.log
 : > $out
-for u in Particles TileOverlay TileMap Highlightable Scriptable Selectable Movable OverHeadText Door Container InfoPoint CombatInfo PCStatStruct Spellbook Item EffectQueue Inventory Store Dialog Actor AreaAnimation MapReverb VEFObject WorldMap Map Game GlobalTimer EventMgr View KeyMap DisplayMessage DialogHandler GameControl Core; do
+for u in Particles TileOverlay TileMap Highlightable Scriptable Selectable Movable OverHeadText Door Container InfoPoint CombatInfo PCStatStruct Spellbook Item EffectQueue Inventory Store Dialog Actor AreaAnimation MapReverb VEFObject WorldMap Map Game GlobalTimer EventMgr View KeyMap DisplayMessage DialogHandler GameControl Core Font Control ScrollView ScrollBar Window GUIAnimation Button Tooltip WindowManager Projectile ScriptedAnimation; do
   perl -e 'alarm 1500; exec @ARGV' python3 -I tools/port_core_unit.py build $u > $TMPDIR/pu_$u.log 2>&1
   echo "$u: $? $(grep -E 'compiles|stubs|outside' $TMPDIR/pu_$u.log | tr '\n' ' ')" >> $out
 done
-for p in ITMImporter EFFImporter WEDImporter CREImporter AREImporter WMPImporter STOImporter DLGImporter; do
+for p in ITMImporter EFFImporter WEDImporter CREImporter AREImporter WMPImporter STOImporter DLGImporter CHUImporter; do
   perl -e 'alarm 1500; exec @ARGV' python3 -I tools/port_plugin.py build plugins/$p/$p.cpp > $TMPDIR/pu_$p.log 2>&1
   echo "$p: $? $(grep -E 'compiles|stubs|outside' $TMPDIR/pu_$p.log | tr '\n' ' ')" >> $out
 done

@@ -30,7 +30,7 @@ struct Sprite : Sprite2D {
 	uint16_t frame = 0;                         // index into the BAM frame table
 	uint32_t renderFlags = 0;                   // BlitFlags bits
 	ResRef source; // a tile: the TIS it is from (BAM frames name theirs through factory)
-	std::shared_ptr<Sprite> copy() const { return std::make_shared<Sprite>(*this); }
+	Holder<Sprite2D> copy() const override { return std::make_shared<Sprite>(*this); }
 	const std::shared_ptr<const Palette>& GetPalette() const;
 };
 

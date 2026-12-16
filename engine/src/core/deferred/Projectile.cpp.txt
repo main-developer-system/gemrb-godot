@@ -13,20 +13,6 @@ void Projectile::SetupPalette(const AnimArray& anim, Holder<Palette>& pal, const
 	}
 }
 
-// ---- deferred: no member named 'GetPalette' in 'ie::Sprite2D'
-void Projectile::GetPaletteCopy(const AnimArray& anims, Holder<Palette>& pal) const
-{
-	if (pal)
-		return;
-	for (const auto& anim : anims) {
-		Holder<Sprite2D> spr = anim.GetFrame(0);
-		if (spr) {
-			pal = MakeHolder<Palette>(*spr->GetPalette());
-			break;
-		}
-	}
-}
-
 // ---- deferred: no member named 'GetPalette32' in 'ie::Interface'
 // load animations, start sound
 void Projectile::Setup()
@@ -717,17 +703,6 @@ void Projectile::DrawTravel(const Region& viewport, BlitFlags flags)
 		area->Sparkle(0, SparkColor, SPARKLE_EXPLOSION, pos, 0, ZPos);
 		drawSpark = 0;
 	}
-}
-
-// ---- deferred: no member named 'Format' in 'ie::Sprite2D'
-void Projectile::Draw(const Holder<Sprite2D>& spr, const Point& p, BlitFlags flags, Color overrideTint) const
-{
-	Holder<Palette> pal = (spr->Format().Bpp == 1) ? palette : nullptr;
-	if (flags & BlitFlags::COLOR_MOD) {
-		// FIXME: this may not apply universally
-		flags |= BlitFlags::ALPHA_MOD;
-	}
-	VideoDriver->BlitGameSpriteWithPalette(spr, pal, p, flags | BlitFlags::BLENDED, overrideTint);
 }
 
 // ---- deferred: incomplete type 'ie::EventMgr' named in nested name specifier

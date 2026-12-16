@@ -316,34 +316,3 @@ void ScriptedAnimation::Draw(const Region& vp, Color tint, int height, BlitFlags
 	}
 }
 
-// ---- deferred: no member named 'GetPalette' in 'ie::Sprite2D'
-void ScriptedAnimation::GetPaletteCopy()
-{
-	if (palette)
-		return;
-	//it is not sure that the first position will have a resource in it
-	//therefore the cycle
-	for (const auto& anim : anims) {
-		if (!anim) continue;
-
-		Holder<Sprite2D> spr = anim->GetFrame(0);
-		if (!spr) continue;
-
-		palette = MakeHolder<Palette>(*spr->GetPalette());
-		palette->TranslucentShadowColor(TranslucentShadows);
-		break;
-	}
-}
-
-// ---- deferred: use of undeclared identifier 'SetupGlobalRGBModification'
-void ScriptedAnimation::AlterPalette(const RGBModifier& mod)
-{
-	GetPaletteCopy();
-	if (!palette)
-		return;
-	*palette = SetupGlobalRGBModification(palette, mod);
-	if (twin) {
-		twin->AlterPalette(mod);
-	}
-}
-

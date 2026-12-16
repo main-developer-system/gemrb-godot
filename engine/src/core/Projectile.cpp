@@ -144,6 +144,18 @@ AnimArray Projectile::CreateOrientedAnimations(const AnimationFactory& af, ieByt
 }
 
 
+void Projectile::GetPaletteCopy(const AnimArray& anims, Holder<Palette>& pal) const
+{
+	if (pal)
+		return;
+	for (const auto& anim : anims) {
+		Holder<Sprite2D> spr = anim.GetFrame(0);
+		if (spr) {
+			pal = MakeHolder<Palette>(*spr->GetPalette());
+			break;
+		}
+	}
+}
 
 //create another projectile with type-1 (iterate magic missiles and call lightning)
 void Projectile::CreateIteration()
@@ -1400,6 +1412,15 @@ void Projectile::Cleanup()
 	state = ProjectileState::EXPIRED;
 }
 
+void Projectile::Draw(const Holder<Sprite2D>& spr, const Point& p, BlitFlags flags, Color overrideTint) const
+{
+	Holder<Palette> pal = (spr->Format().Bpp == 1) ? palette : nullptr;
+	if (flags & BlitFlags::COLOR_MOD) {
+		// FIXME: this may not apply universally
+		flags |= BlitFlags::ALPHA_MOD;
+	}
+	VideoDriver->BlitGameSpriteWithPalette(spr, pal, p, flags | BlitFlags::BLENDED, overrideTint);
+}
 
 // all but a few dragons get 0,0 offset
 static Point GetCastingOffset(const Actor* actor)

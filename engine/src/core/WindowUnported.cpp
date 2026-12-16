@@ -11,6 +11,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Window::RedrawControls(const Control::varname_t& VarName) const

@@ -1,19 +1,26 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
 // SPDX-License-Identifier: GPL-2.0-or-later
-// GemRB core/Sprite2D.h. GemRB's Sprite2D holds an image's pixels for its video
-// driver; ours draws through Godot, and BAM frames are Animation.h's Sprite. Until the
-// GUI toolkit (stage 10) gives Sprite2D its full body, it carries only its frame, so
-// ported code can hold Holder<Sprite2D> and read image sizes while the code that draws
-// with one waits in deferred/.
-#pragma once
 
-#include "Holder.h"
+/**
+ * @file Sprite2D.h
+ * Declares Sprite2D, class representing bitmap data
+ * @author The GemRB Project
+ */
+
+#ifndef SPRITE2D_H
+#define SPRITE2D_H
+
+#include "RGBAColor.h"
+
+#include "Palette.h"
 #include "Region.h"
+#include "TypeID.h"
 
-#include <cstdint>
+#include "Pixels.h"
 
 namespace ie {
 
-// GemRB Sprite2D.h
 // Note: not all these flags make sense together.
 // Specifically: BlitFlags::GREY overrides BlitFlags::SEPIA
 enum BlitFlags : uint32_t {
@@ -44,22 +51,74 @@ enum BlitFlags : uint32_t {
 	STENCIL_MASK = STENCIL_ALPHA | STENCIL_RED | STENCIL_GREEN | STENCIL_BLUE | STENCIL_DITHER
 };
 
-// GemRB Sprite2D, the part the game state reads: an image's frame (its size and, for
-// BAM frames, the anchor). The pixels stay with Godot; the rest of GemRB's Sprite2D
-// arrives with the GUI toolkit (stage 10).
 class Sprite2D {
 public:
+	static const TypeID ID;
+
+	using Iterator = PixelFormatIterator;
+	Iterator GetIterator(IPixelIterator::Direction xdir = IPixelIterator::Forward,
+			     IPixelIterator::Direction ydir = IPixelIterator::Forward);
+
+	Iterator GetIterator(IPixelIterator::Direction xdir,
+			     IPixelIterator::Direction ydir,
+			     const Region& clip);
+
+	Iterator GetIterator(IPixelIterator::Direction xdir = IPixelIterator::Forward,
+			     IPixelIterator::Direction ydir = IPixelIterator::Forward) const;
+
+	Iterator GetIterator(IPixelIterator::Direction xdir,
+			     IPixelIterator::Direction ydir,
+			     const Region& clip) const;
+
+protected:
+	void* pixels = nullptr;
+	bool freePixels = true;
+
+	PixelFormat format;
+	uint16_t pitch = 0;
+
+	virtual void UpdatePalette() noexcept {};
+	virtual void UpdateColorKey() noexcept {};
+
+public:
 	Region Frame;
+	BlitFlags renderFlags = BlitFlags::NONE;
 
-	Sprite2D() noexcept = default;
-	explicit Sprite2D(const Region& frame) noexcept : Frame(frame) {}
-	virtual ~Sprite2D() noexcept = default;
+	// The port's sprites whose pixels Godot holds (BAM frames and tiles drawn by the area
+	// view, Animation.h's Sprite): a frame and no pixel buffer of their own.
+	Sprite2D() noexcept : freePixels(false) {}
+	explicit Sprite2D(const Region& frame) noexcept : freePixels(false), Frame(frame) {}
 
-	// GemRB Sprite2D::HasTransparency / IsPixelTransparent: GUI hit tests on view backgrounds
-	// (View::HitTest). Godot holds the pixels here; the sprite kinds that know theirs override
-	// these. The base answers as an opaque image would.
-	virtual bool HasTransparency() const noexcept { return false; }
-	virtual bool IsPixelTransparent(const Point&) const noexcept { return false; }
+	Sprite2D(const Region&, void* pixels, const PixelFormat& fmt, uint16_t pitch) noexcept;
+	Sprite2D(const Region&, void* pixels, const PixelFormat& fmt) noexcept;
+	Sprite2D(const Sprite2D& obj) noexcept;
+	Sprite2D(Sprite2D&&) noexcept;
+	virtual ~Sprite2D() noexcept;
+
+	virtual Holder<Sprite2D> copy() const { return MakeHolder<Sprite2D>(*this); };
+
+	virtual bool HasTransparency() const noexcept;
+	bool IsPixelTransparent(const Point& p) const noexcept;
+
+	uint16_t GetPitch() const noexcept { return pitch; }
+
+	virtual const void* LockSprite() const;
+	virtual void* LockSprite();
+	virtual void UnlockSprite() {};
+
+	const PixelFormat& Format() const noexcept { return format; }
+	Color GetPixel(const Point&) const noexcept;
+	Holder<Palette> GetPalette() const noexcept { return format.palette; }
+	void SetPalette(const Holder<Palette>& pal);
+
+	/* GetColorKey: either a px value or a palette index if sprite has a palette. */
+	colorkey_t GetColorKey() const noexcept { return format.ColorKey; }
+	/* SetColorKey: either a px value or a palette index if sprite has a palette. */
+	void SetColorKey(colorkey_t);
+
+	virtual bool ConvertFormatTo(const PixelFormat&) noexcept;
 };
 
-} // namespace ie
+}
+
+#endif // ! SPRITE2D_H

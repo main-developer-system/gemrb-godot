@@ -9,6 +9,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void AreaAnimation::Draw(const Region& viewport, Color tint, BlitFlags bf) const

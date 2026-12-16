@@ -25,6 +25,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Globals::Init(bool clear)

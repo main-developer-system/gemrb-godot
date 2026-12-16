@@ -11,6 +11,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 bool KeyMap::InitializeKeyMap(const path_t& inifile, const ResRef& tablefile)

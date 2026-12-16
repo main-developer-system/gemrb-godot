@@ -31,6 +31,8 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void GameControl::DrawSelf(const Region& screen, const Region& )

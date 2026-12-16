@@ -18,13 +18,9 @@
 
 #include "script/ScriptUnported.h"
 
-namespace ie {
+#include <cstdlib>
 
-int Inventory::CountItems(const ResRef& resRef, bool stacks, bool checkBags) const
-{
-	ReportUnported("Inventory::CountItems");
-	return {};
-}
+namespace ie {
 
 void Inventory::EnforceUsability()
 {
