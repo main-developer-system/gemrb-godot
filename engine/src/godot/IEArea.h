@@ -149,6 +149,8 @@ private:
 	void Tick();
 	void SyncTileStates();
 	void SyncActors();
+	bool ShowMap(ie::Map* m);
+	void FollowGameArea();
 	void DrawAnimations();
 	void DrawActors();
 	void DrawWallDebug();

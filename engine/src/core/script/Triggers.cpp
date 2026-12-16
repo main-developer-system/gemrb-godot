@@ -4564,6 +4564,14 @@ int GameScript::CanEquipRanged(Scriptable* Sender, const Trigger* /*parameters*/
 	return actor->inventory.CanEquipRanged(damage, bestSlot);
 }
 
+// true only if a random encounter to the specified area has been initialized by
+// a preceding call of ForceRandomEncounter() or ForceRandomEncounterEntry()
+// we cheat a bit, assuming it's always a new area
+int GameScript::IsForcedRandomEncounterActive(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	WorldMap* worldMap = core->GetWorldMap();
+	return worldMap->GetArea(parameters->resref0Parameter) != nullptr;
+}
 
 int GameScript::SecretDoorDetected(Scriptable* Sender, const Trigger* parameters)
 {

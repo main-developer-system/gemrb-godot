@@ -89,7 +89,7 @@ int SeeCore(Scriptable* Sender, const Trigger* parameters, int extraFlags);
 bool DiffCore(ieDword a, ieDword b, DiffMode diffMode);
 // deferred: void DisplayStringCore(Scriptable* Sender, ieStrRef str, int flags, const char* sound = nullptr);
 bool CreateMovementEffect(Actor* actor, const ResRef& area, const Point& position, int face);
-// deferred: void MoveBetweenAreasCore(Actor* actor, const ResRef& area, const Point& position, int face, bool adjust);
+void MoveBetweenAreasCore(Actor* actor, const ResRef& area, const Point& position, int face, bool adjust);
 ieDword CheckVariable(const Scriptable* Sender, const StringParam& VarName, VarContext Context = {}, bool* valid = nullptr);
 Point CheckPointVariable(const Scriptable* Sender, const StringParam& VarName, const VarContext& Context = {}, bool* valid = nullptr);
 bool VariableExists(const Scriptable* Sender, const StringParam& VarName, const VarContext& Context);
@@ -106,7 +106,7 @@ int NumItemsCore(Scriptable* Sender, const Trigger* parameters);
 unsigned int NumBouncingSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
 unsigned int NumImmuneToSpellLevelCore(Scriptable* Sender, const Trigger* parameters);
 void RunAwayFromCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
-// deferred: void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
+void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, int flags);
 int OverrideStatsIDS(int stat);
 
 }

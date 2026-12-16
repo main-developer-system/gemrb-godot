@@ -5,6 +5,8 @@
 // that script scheduling depends on. It always exists, so tests without a UI run.
 #pragma once
 
+#include "SaveGameIterator.h"
+
 #include "Plugin.h"
 #include "ResourceSource.h"
 #include "StringMgr.h"
@@ -32,6 +34,9 @@
 #include <cstdint>
 
 namespace ie {
+
+class WorldMap;
+class WorldMapArray;
 
 class TlkFile;
 
@@ -394,6 +399,15 @@ public:
 	// Interface::GetAudioPlayback (sounds play from stage 12)
 	AudioPlayback& GetAudioPlayback() { return audioPlayback; }
 	const AudioSettings& GetAudioSettings() const { return audioSettings; }
+	// Interface's world map (WMP), loaded with the game (Interface::LoadGame)
+	std::unique_ptr<WorldMapArray> worldmap;
+	ResRef WorldMapName[2] = { "WORLDMAP", "" };
+	/** Gets the WorldMap class, returns the current worldmap or the first worldmap containing the area*/
+	WorldMap* GetWorldMap() const;
+	WorldMap* GetWorldMap(const ResRef& area) const;
+	/** Get the Save game manager */
+	const std::unique_ptr<SaveGameIterator>& GetSaveGameIterator() const { return sgIterator; }
+	std::unique_ptr<SaveGameIterator> sgIterator = std::make_unique<SaveGameIterator>();
 	AudioSettings audioSettings;
 	AudioPlayback audioPlayback;
 

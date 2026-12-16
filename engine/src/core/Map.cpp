@@ -21,12 +21,14 @@
 #include "Particles.h"
 #include "Projectile.h"
 #include "RNG.h"
+#include "SaveGameIterator.h"
 #include "ScriptedAnimation.h"
 #include "TileMap.h"
 #include "VEFObject.h"
 
 #include "Ambient.h"
 #include "GameControl.h"
+#include "WindowManager.h"
 #include "script/GSUtils.h"
 #include "Log.h"
 #include "Container.h"
@@ -213,6 +215,104 @@ void Map::AutoLockDoors() const
 	GetTileMap()->AutoLockDoors();
 }
 
+void Map::MoveToNewArea(const ResRef& newArea, const ieVariable& entrance, unsigned int direction, int EveryOne, Actor* actor) const
+{
+	//change loader MOS image here
+	//check worldmap entry, if that doesn't contain anything,
+	//make a random pick
+
+	Game* game = core->GetGame();
+	const Map* map = game->GetMap(newArea, false); // add a GUIEnhancement bit for this if anyone ever complains we only show the first loadscreen
+	if (EveryOne & CT_GO_CLOSER) {
+		//copy the area name if it exists on the worldmap
+		const WMPAreaEntry* entry = core->GetWorldMap()->FindNearestEntry(newArea);
+		if (entry) {
+			game->WorldMapArea = entry->AreaName;
+		}
+
+		// perform autosave, but not in ambush and other special areas
+		if (map && !(map->AreaFlags & AF_NOSAVE)) {
+			WindowManager* wm = core->GetWindowManager();
+			Holder<Sprite2D> preview = wm ? wm->GetScreenshotPreview() : nullptr;
+			core->GetSaveGameIterator()->CreateSaveGame(0, false, std::move(preview));
+		}
+	}
+	if (!map) {
+		Log(LogLevel::Error, "Map", "Invalid map: {}", newArea);
+		return;
+	}
+	const Entrance* ent = nullptr;
+	if (!entrance.IsEmpty()) {
+		ent = map->GetEntrance(entrance);
+		if (!ent) {
+			Log(LogLevel::Error, "Map", "Invalid entrance '{}' for area {}", entrance, newArea);
+		}
+	}
+	int X, Y, face;
+	if (!ent) {
+		// no entrance found, try using direction flags
+
+		face = -1; // should this be handled per-case?
+
+		// ok, so the original engine tries these in a different order
+		// (north first, then south) but it doesn't seem to matter
+		if (direction & ADIRF_NORTH) {
+			X = map->TMap->XCellCount * 32;
+			Y = 64;
+		} else if (direction & ADIRF_EAST) {
+			X = map->TMap->XCellCount * 64;
+			Y = map->TMap->YCellCount * 32;
+		} else if (direction & ADIRF_SOUTH) {
+			X = map->TMap->XCellCount * 32;
+			Y = map->TMap->YCellCount * 64 - 64;
+		} else if (direction & ADIRF_WEST) {
+			X = 0;
+			Y = map->TMap->YCellCount * 32;
+		} else if (direction & ADIRF_CENTER) {
+			X = map->TMap->XCellCount * 32;
+			Y = map->TMap->YCellCount * 32;
+		} else {
+			// crashes in original engine
+			Log(LogLevel::Warning, "Map", "WARNING!!! EntryPoint '{}' does not exist and direction {} is invalid",
+			    entrance, direction);
+			X = map->TMap->XCellCount * 64;
+			Y = map->TMap->YCellCount * 64;
+		}
+	} else {
+		X = ent->Pos.x;
+		Y = ent->Pos.y;
+		face = ent->Face;
+		// testing in candlekeep shows that actors are offset from the entrance position
+		if (face > W && face < E) {
+			X -= 2 * 16;
+		} else if (face < W || face > E) {
+			X += 2 * 16;
+		}
+	}
+	//LeaveArea is the same in ALL engine versions
+	std::string command = std::format("LeaveArea(\"{}\",[{}.{}],{})", newArea, X, Y, face);
+
+	if (EveryOne & (CT_GO_CLOSER | CT_SELECTED)) {
+		int i = game->GetPartySize(false);
+		while (i--) {
+			Actor* pc = game->GetPC(i, false);
+			if (pc->GetCurrentArea() != this) continue;
+			if (EveryOne & CT_SELECTED && !pc->IsSelected()) continue;
+			pc->MovementCommand(command);
+		}
+
+		i = game->GetNPCCount();
+		while (i--) {
+			Actor* npc = game->GetNPC(i);
+			if (npc->GetCurrentArea() != this) continue;
+			if (EveryOne & CT_SELECTED && !npc->IsSelected()) continue;
+			if (EveryOne & CT_GO_CLOSER && npc->GetStat(IE_EA) >= EA_GOODCUTOFF) continue;
+			npc->MovementCommand(command);
+		}
+	} else {
+		actor->MovementCommand(std::move(command));
+	}
+}
 
 void Map::UseExit(Actor* actor, InfoPoint* ip)
 {
@@ -535,7 +635,15 @@ TraversabilityCache::Data_t& Map::GetTraversabilityCacheData()
 	return traversabilityCache.GetData();
 }
 
+void Map::BlockSearchMapFor(const Movable* actor)
+{
+	PathFinder::BlockSearchMapFor(actor, tileProps);
+}
 
+void Map::ClearSearchMapFor(const Movable* actor)
+{
+	PathFinder::ClearSearchMapFor(actors, actor, tileProps);
+}
 
 Size Map::FogMapSize() const
 {

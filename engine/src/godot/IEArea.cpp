@@ -271,8 +271,15 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 	// makes it the current area
 	ie::Map* m = ie::core->GetGame()->GetMap(areRef, true);
 	if (!m || !m->GetTileMap()) return false;
+	return ShowMap(m);
+}
+
+// draw this Map: its tiles, creatures, animations and fog (load_are, and when GemRB's
+// current area changes under the party: Map::MoveToNewArea)
+bool IEArea::ShowMap(ie::Map* m)
+{
 	map = m;
-	areName = are_resref.to_lower();
+	areName = String(m->GetScriptRef().c_str()).to_lower();
 	const bool layered = ie::core->HasFeature(ie::GFFlags::LAYERED_WATER_TILES);
 	if (!BuildTiles(layered)) {
 		map = nullptr;
@@ -502,8 +509,13 @@ void IEArea::SyncTileStates()
 void IEArea::Tick()
 {
 	ie::Game* game = ie::core->GetGame();
-	const ie::GameControl* gc = ie::core->GetGameControl();
+	ie::GameControl* gc = ie::core->GetGameControl();
 	if (!game || !gc || !map) return;
+	// Interface::GameLoop: the shown area follows the first selected PC (it changes when
+	// the party travels); FollowGameArea then redraws
+	if (!game->selected.empty()) {
+		gc->ChangeMap(ie::core->GetFirstSelectedPC(true), false);
+	}
 	if (!gc->InDialog() || !(gc->GetDialogueFlags() & DF_FREEZE_SCRIPTS)) {
 		map->UpdateFog();
 		map->UpdateEffects();
@@ -515,6 +527,8 @@ void IEArea::Tick()
 
 void IEArea::_process(double)
 {
+	if (!map || cells.empty()) return;
+	FollowGameArea();
 	if (!map || cells.empty()) return;
 	const uint64_t now = Time::get_singleton()->get_ticks_msec();
 
@@ -584,6 +598,33 @@ IEActor* IEArea::ViewFor(ie::Actor* actor)
 }
 
 // every creature of the Map has a view; views of creatures that left are hidden
+// GemRB changes its current area when the party travels (Map::MoveToNewArea moves the
+// actors, Game::UpdateScripts makes their area current): the view follows. Creatures this
+// node made for the old area go with it; views of creatures that travelled are kept.
+void IEArea::FollowGameArea()
+{
+	ie::Game* game = ie::core->GetGame();
+	ie::Map* cur = game ? game->GetCurrentArea() : nullptr;
+	if (!cur || cur == map || !cur->GetTileMap()) return;
+	std::vector<std::pair<decltype(actorViews)::key_type, ObjectID>> kept;
+	for (const auto& [actor, id] : actorViews) {
+		if (actor->GetCurrentArea() == cur && std::find(ownViews.begin(), ownViews.end(), id) == ownViews.end()) {
+			kept.emplace_back(actor, id);
+		}
+	}
+	const String from = areName;
+	Clear();
+	for (const auto& [actor, id] : kept) actorViews[actor] = id;
+	if (!ShowMap(cur)) return;
+	for (const auto& [actor, id] : kept) {
+		if (auto* view = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) {
+			view->set_visible(true);
+			view->SyncPosition();
+		}
+	}
+	emit_signal("area_changed", from, areName);
+}
+
 void IEArea::SyncActors()
 {
 	if (!map) return;
@@ -1175,6 +1216,7 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_doors"), &IEArea::get_doors);
 	ClassDB::bind_method(D_METHOD("get_containers"), &IEArea::get_containers);
 	ClassDB::bind_method(D_METHOD("get_regions"), &IEArea::get_regions);
+	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);
 	ClassDB::bind_method(D_METHOD("get_show_fog"), &IEArea::get_show_fog);

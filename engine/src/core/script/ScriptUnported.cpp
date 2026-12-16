@@ -93,12 +93,6 @@ int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::IsForcedRandomEncounterActive(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	ReportUnported("IsForcedRandomEncounterActive");
-	return 0;
-}
-
 int GameScript::ItemIsIdentified(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
@@ -150,12 +144,6 @@ void GameScript::AddStoreItem(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
 	(void) parameters;
 	ReportUnported("AddStoreItem");
-}
-
-void GameScript::AddWorldmapAreaFlag(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	(void) parameters;
-	ReportUnported("AddWorldmapAreaFlag");
 }
 
 void GameScript::AddXP2DA(Scriptable* Sender, Holder<Action> parameters)
@@ -277,13 +265,6 @@ void GameScript::DisplayStringWait(Scriptable* Sender, Holder<Action> parameters
 	ReportUnported("DisplayStringWait");
 }
 
-void GameScript::ExitPocketPlane(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ExitPocketPlane");
-}
-
 void GameScript::ExportParty(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -303,20 +284,6 @@ void GameScript::FloatMessageRnd(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("FloatMessageRnd");
-}
-
-void GameScript::ForceLeaveAreaLUA(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ForceLeaveAreaLUA");
-}
-
-void GameScript::ForceRandomEncounter(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ForceRandomEncounter");
 }
 
 void GameScript::ForceSpell(Scriptable* Sender, Holder<Action> parameters)
@@ -368,13 +335,6 @@ void GameScript::GivePartyAllEquipment(Scriptable* Sender, Holder<Action> parame
 	ReportUnported("GivePartyAllEquipment");
 }
 
-void GameScript::HideAreaOnMap(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("HideAreaOnMap");
-}
-
 void GameScript::IncrementKillStat(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -389,20 +349,6 @@ void GameScript::Interact(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("Interact");
 }
 
-void GameScript::JumpToObject(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("JumpToObject");
-}
-
-void GameScript::LeaveAreaLUA(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("LeaveAreaLUA");
-}
-
 void GameScript::MarkSpellAndObject(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -410,46 +356,11 @@ void GameScript::MarkSpellAndObject(Scriptable* Sender, Holder<Action> parameter
 	ReportUnported("MarkSpellAndObject");
 }
 
-void GameScript::MoveBetweenAreas(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoveBetweenAreas");
-}
-
 void GameScript::MoveBetweenAreasEffect(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("MoveBetweenAreasEffect");
-}
-
-void GameScript::MoveGlobal(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoveGlobal");
-}
-
-void GameScript::MoveGlobalObject(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoveGlobalObject");
-}
-
-void GameScript::MoveGlobalObjectOffScreen(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoveGlobalObjectOffScreen");
-}
-
-void GameScript::MoveGlobalsTo(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MoveGlobalsTo");
 }
 
 void GameScript::MoveInventory(Scriptable* Sender, Holder<Action> parameters)
@@ -555,38 +466,11 @@ void GameScript::RemoveStoreItem(Scriptable* /*Sender*/, Holder<Action> paramete
 	ReportUnported("RemoveStoreItem");
 }
 
-void GameScript::RemoveWorldmapAreaFlag(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	(void) parameters;
-	ReportUnported("RemoveWorldmapAreaFlag");
-}
-
-void GameScript::RestorePartyLocation(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RestorePartyLocation");
-}
-
-void GameScript::RevealAreaOnMap(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("RevealAreaOnMap");
-}
-
 void GameScript::SaveGame(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("SaveGame");
-}
-
-void GameScript::SetEncounterProbability(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetEncounterProbability");
 }
 
 void GameScript::SetPCStatsTokens(Scriptable* Sender, Holder<Action> parameters)

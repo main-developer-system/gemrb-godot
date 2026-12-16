@@ -24,6 +24,9 @@
 
 namespace ie {
 
+class Actor;
+class Movable;
+
 // Log() at DEBUG, gated on the pathfinder debug flag. Shared by the pathfinder and its scheduler,
 // so neither spams a plain debug build with per-request output.
 
@@ -267,6 +270,10 @@ public:
 	}
 
 
+	// GemRB's creature overloads (PathFinderActors.cpp, which knows Actor)
+	static void BlockSearchMapFor(const Movable* actor, TileProps& tileProps);
+	static void ClearSearchMapFor(const std::vector<Actor*>& actors, const Movable* actor, TileProps& tileProps);
+	static void ClearSearchMapFor(const std::vector<Actor*>& actors, const Movable* instigatorIdentity, const Point& actorPos, const SearchmapPoint& actorSMPos, int actorCircleSize, TileProps& tileProps);
 	static void ClearSearchMapFor(const std::vector<ActorSearchMapData>& actorsData, const void* instigatorIdentity, const Point& actorPos, const SearchmapPoint& actorSMPos, int actorCircleSize, TileProps& tileProps);
 
 	static void AdjustPosition(const TileProps& tileProps, SearchmapPoint& goal, const Size& startingRadius = Size(), int size = -1);

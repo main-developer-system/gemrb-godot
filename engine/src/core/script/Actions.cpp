@@ -626,6 +626,26 @@ void GameScript::JumpToSavedLocation(Scriptable* Sender, Holder<Action> paramete
 	actor->SetOrientation(ClampToOrientation(actor->GetStat(IE_SAVEDFACE)), false);
 }
 
+void GameScript::JumpToObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return;
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) return;
+	const Map* map = tar->GetCurrentArea();
+	if (!map) return;
+
+	if (!parameters->resref0Parameter.IsEmpty()) {
+		CreateVisualEffectCore(Sender, Sender->Pos, parameters->resref0Parameter, 0);
+	}
+
+	if (actor->Persistent() || !CreateMovementEffect(actor, map->GetScriptRef(), tar->Pos, 0)) {
+		MoveBetweenAreasCore(actor, map->GetScriptRef(), tar->Pos, -1, true);
+	}
+}
 
 void GameScript::TeleportParty(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
@@ -643,10 +663,99 @@ void GameScript::MoveToExpansion(Scriptable* Sender, Holder<Action> parameters)
 	Sender->ReleaseCurrentAction();
 }
 
+//add some animation effects too?
+void GameScript::ExitPocketPlane(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	Point pos;
+	ResRef area;
 
+	Game* game = core->GetGame();
+	int cnt = game->GetPartySize(false);
+	for (int i = 0; i < cnt; i++) {
+		Actor* act = game->GetPC(i, false);
+		if (act) {
+			const GAMLocationEntry* gle;
+			if (game->GetPlaneLocationCount() <= (unsigned int) i) {
+				// no location, meaning the actor joined the party after the save
+				// reuse the last valid location
+				gle = game->GetPlaneLocationEntry(game->GetPlaneLocationCount() - 1);
+			} else {
+				gle = game->GetPlaneLocationEntry(i);
+			}
 
+			// save player1 location for familiar movement
+			if (!i) {
+				pos = gle->Pos;
+				area = gle->AreaResRef;
+			}
+			MoveBetweenAreasCore(act, gle->AreaResRef, gle->Pos, -1, true);
+		}
+	}
 
+	// move familiars
+	game->MoveFamiliars(area, pos, -1);
 
+	// don't clear locations!
+}
+
+//moves pcs and npcs from an area to another area
+void GameScript::MoveGlobalsTo(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	const Game* game = core->GetGame();
+	int i = game->GetPartySize(false);
+	while (i--) {
+		Actor* tar = game->GetPC(i, false);
+		//if the actor isn't in the source area, we don't care
+		if (tar->AreaName != parameters->resref0Parameter) {
+			continue;
+		}
+		// no need of CreateMovementEffect, party members are always moved immediately
+		MoveBetweenAreasCore(tar, parameters->resref1Parameter, parameters->pointParameter, -1, true);
+	}
+	i = game->GetNPCCount();
+	while (i--) {
+		Actor* tar = game->GetNPC(i);
+		//if the actor isn't in the source area, we don't care
+		if (tar->AreaName != parameters->resref0Parameter) {
+			continue;
+		}
+		//if the actor is currently in a loaded area, remove it from there
+		Map* map = tar->GetCurrentArea();
+		if (map) {
+			map->RemoveActor(tar);
+		}
+		//update the target's area to the destination
+		tar->AreaName = parameters->resref1Parameter;
+		//if the destination area is currently loaded, move the actor there now
+		if (game->FindMap(tar->AreaName)) {
+			MoveBetweenAreasCore(tar, parameters->resref1Parameter, parameters->pointParameter, -1, true);
+		}
+	}
+}
+
+void GameScript::MoveGlobal(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return;
+	}
+
+	if (actor->Persistent() || !CreateMovementEffect(actor, parameters->resref0Parameter, parameters->pointParameter, 0)) {
+		MoveBetweenAreasCore(actor, parameters->resref0Parameter, parameters->pointParameter, -1, true);
+	}
+}
+
+//we also allow moving to door, container
+void GameScript::MoveGlobalObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	MoveGlobalObjectCore(Sender, std::move(parameters), 0);
+}
+
+void GameScript::MoveGlobalObjectOffScreen(Scriptable* Sender, Holder<Action> parameters)
+{
+	MoveGlobalObjectCore(Sender, std::move(parameters), CC_OFFSCREEN);
+}
 
 //don't use offset from Sender
 void GameScript::CreateCreature(Scriptable* Sender, Holder<Action> parameters)
@@ -1413,6 +1522,27 @@ void GameScript::StorePartyLocation(Scriptable* /*Sender*/, Holder<Action> /*par
 	}
 }
 
+void GameScript::RestorePartyLocation(Scriptable* /*Sender*/, Holder<Action> /*parameters*/)
+{
+	Game* game = core->GetGame();
+	for (int i = 0; i < game->GetPartySize(false); i++) {
+		Actor* act = game->GetPC(i, false);
+		if (act) {
+			const GAMLocationEntry* gle;
+			if (game->GetSavedLocationCount() <= (unsigned int) i) {
+				// no location, meaning the actor joined the party after the save
+				// reuse the last valid location
+				gle = game->GetSavedLocationEntry(game->GetSavedLocationCount() - 1);
+			} else {
+				gle = game->GetSavedLocationEntry(i);
+			}
+			MoveBetweenAreasCore(act, gle->AreaResRef, gle->Pos, -1, true);
+		}
+	}
+
+	// presumably this is correct
+	game->ClearSavedLocations();
+}
 
 void GameScript::MoveToCenterOfScreen(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -2271,6 +2401,20 @@ void GameScript::ContainerEnable(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::MoveBetweenAreas(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return;
+	}
+	if (!parameters->resref1Parameter.IsEmpty()) {
+		CreateVisualEffectCore(Sender, Sender->Pos, parameters->resref1Parameter, 0);
+	}
+
+	if (actor->Persistent() || !CreateMovementEffect(actor, parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter)) {
+		MoveBetweenAreasCore(actor, parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter, true);
+	}
+}
 
 
 
@@ -2633,7 +2777,47 @@ void GameScript::ForceHide(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetBase(IE_AVATARREMOVAL, 1);
 }
 
+void GameScript::ForceLeaveAreaLUA(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return;
+	}
 
+	//the LoadMos ResRef may be empty
+	if (!parameters->resref1Parameter.IsEmpty()) {
+		core->GetGame()->LoadMos = parameters->resref1Parameter;
+	}
+	if (actor->Persistent() || !CreateMovementEffect(actor, parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter)) {
+		MoveBetweenAreasCore(actor, parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter, true);
+
+		const Actor* protagonist = core->GetGame()->GetPC(0, false);
+		if (actor == protagonist) {
+			core->GetGame()->MoveFamiliars(parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter);
+		}
+	}
+}
+
+void GameScript::LeaveAreaLUA(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		return;
+	}
+	//the LoadMos ResRef may be empty
+	if (!parameters->resref1Parameter.IsEmpty()) {
+		core->GetGame()->LoadMos = parameters->resref1Parameter;
+	}
+	if (actor->Persistent() || !CreateMovementEffect(actor, parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter)) {
+		MoveBetweenAreasCore(actor, parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter, true);
+
+		const Actor* protagonist = core->GetGame()->GetPC(0, false);
+		if (actor == protagonist) {
+			core->GetGame()->MoveFamiliars(parameters->resref0Parameter, parameters->pointParameter, parameters->int0Parameter);
+		}
+	}
+}
 
 //this is a blocking action, because we have to move to the Entry
 void GameScript::LeaveAreaLUAEntry(Scriptable* Sender, Holder<Action> parameters)
@@ -4087,9 +4271,44 @@ void GameScript::Calm(Scriptable* Sender, Holder<Action> /*parameters*/)
 	core->ApplyEffect(std::move(fx), act, Sender);
 }
 
+void GameScript::RevealAreaOnMap(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	WorldMap* worldmap = core->GetWorldMap();
+	if (!worldmap) {
+		error("GameScript", "Can't find worldmap!");
+	}
+	// WMP_ENTRY_ADJACENT because otherwise revealed bg2 areas are unreachable from city gates
+	worldmap->SetAreaStatus(parameters->resref0Parameter, WMP_ENTRY_VISIBLE | WMP_ENTRY_ADJACENT, BitOp::OR);
+	displaymsg->DisplayConstantString(HCStrings::WorldmapChange, GUIColors::XPCHANGE);
+}
 
+void GameScript::HideAreaOnMap(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	WorldMap* worldmap = core->GetWorldMap();
+	if (!worldmap) {
+		error("GameScript", "Can't find worldmap!");
+	}
+	// WMP_ENTRY_ADJACENT because otherwise revealed bg2 areas are unreachable from city gates
+	worldmap->SetAreaStatus(parameters->resref0Parameter, WMP_ENTRY_VISIBLE | WMP_ENTRY_ADJACENT, BitOp::NAND);
+}
 
+void GameScript::AddWorldmapAreaFlag(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	WorldMap* worldmap = core->GetWorldMap();
+	if (!worldmap) {
+		error("GameScript", "Can't find worldmap!");
+	}
+	worldmap->SetAreaStatus(parameters->resref0Parameter, parameters->int0Parameter, BitOp::OR);
+}
 
+void GameScript::RemoveWorldmapAreaFlag(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	WorldMap* worldmap = core->GetWorldMap();
+	if (!worldmap) {
+		error("GameScript", "Can't find worldmap!");
+	}
+	worldmap->SetAreaStatus(parameters->resref0Parameter, parameters->int0Parameter, BitOp::NAND);
+}
 
 void GameScript::SendTrigger(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -5216,6 +5435,19 @@ void GameScript::EscapeAreaObjectNoSee(Scriptable* Sender, Holder<Action> parame
 
 
 
+void GameScript::SetEncounterProbability(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	WorldMap* wmap = core->GetWorldMap(parameters->resref0Parameter);
+	if (!wmap) {
+		//no such starting area
+		return;
+	}
+	WMPAreaLink* link = wmap->GetLink(parameters->resref0Parameter, parameters->resref1Parameter);
+	if (!link) {
+		return;
+	}
+	link->EncounterChance = parameters->int0Parameter;
+}
 
 void GameScript::SpawnPtActivate(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -6482,6 +6714,21 @@ void GameScript::SetOriginalClass(Scriptable* Sender, Holder<Action> parameters)
 }
 
 
+void GameScript::ForceRandomEncounter(Scriptable* Sender, Holder<Action> parameters)
+{
+	WorldMap* worldMap = core->GetWorldMap();
+	// potentially wrong area, should we postpone until the worldmap is brought up for traveling?
+	WMPAreaLink* link = worldMap->GetLink(Sender->GetCurrentArea()->GetScriptName(), parameters->resref0Parameter);
+	if (!link) {
+		return;
+	}
+	if (!parameters->variable1Parameter.IsEmpty()) {
+		link->DestEntryPoint = parameters->variable1Parameter;
+		core->GetGame()->RandomEncounterEntry = parameters->variable1Parameter;
+	}
+	worldMap->SetEncounterArea(parameters->resref0Parameter, link);
+	core->GetGame()->RandomEncounterArea = parameters->resref0Parameter;
+}
 
 
 

@@ -39,12 +39,14 @@ var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (f
 var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through GemRB
 var next_click_tick := 60
 var scripted := false
+var last_click_frame := 0
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
 	var root := ProjectSettings.globalize_path("res://").path_join("..")
 	res.open(root.path_join("external/bg2demo-game"), root.path_join("gemrb/gemrb"), "bg2")
 	add_child(area)
+	area.area_changed.connect(_on_area_changed)
 	add_child(overlay)
 	overlay.z_index = 1
 	overlay.draw.connect(_draw_overlay)
@@ -164,7 +166,7 @@ func _update_label() -> void:
 	var names := []
 	for a in selected: names.append(a.get_creature_name())
 	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), click door: open/close, R run, P paths, W walls, O objects, F fog, H hour, Space pause" % [
-		areas[index], "" if area.has_navigation() else "NO SEARCH MAP", area.get_hour(), area.get_game_ticks(),
+		area.get_are_name().to_upper(), "" if area.has_navigation() else "NO SEARCH MAP", area.get_hour(), area.get_game_ticks(),
 		"RUN" if running else "walk", ", ".join(names)]
 
 func _scripted_clicks() -> void:
@@ -188,6 +190,7 @@ func _scripted_clicks() -> void:
 	for a in selected: names.append(a.get_creature_name())
 	print("click ", at, " tick ", area.get_game_ticks(), " cursor ", cursor, " door '", door, "' open ", door_was, " selected ", names)
 	next_click_tick = area.get_game_ticks() + 90
+	last_click_frame = Engine.get_process_frames()
 	if door != "": _report_door_later(door, door_was)
 	else: _report_party_later(at)
 
@@ -197,6 +200,13 @@ func _report_door_later(door: String, was: bool) -> void:
 	var where := []
 	for a in party: where.append(a.get_map_position())
 	print("  door '", door, "' was open ", was, ", now open ", area.is_door_open(door), "; party at ", where)
+
+# GemRB moved the party to another area (a travel region): follow it
+func _on_area_changed(from: String, to: String) -> void:
+	var where := []
+	for a in party: where.append(a.get_map_position())
+	print("area changed ", from, " -> ", to, " at tick ", area.get_game_ticks(), "; party at ", where)
+	if not party.is_empty(): cam.position = Vector2(party[0].get_map_position())
 
 func _report_party_later(at: Vector2) -> void:
 	var until := area.get_game_ticks() + 85
@@ -221,7 +231,7 @@ func _process(delta: float) -> void:
 		if demo and area.get_game_ticks() >= demo_ticks and not area.paused:
 			area.paused = true # freeze the walk so the picture is one consistent tick
 			frames = 0
-		if (demo and area.paused and frames == 20) or (not demo and clicks.is_empty() and area.get_game_ticks() > next_click_tick and frames > 30):
+		if (demo and area.paused and frames == 20) or (not demo and clicks.is_empty() and frames > 30 and (area.get_game_ticks() > next_click_tick or Engine.get_process_frames() - last_click_frame > 600)):
 			_update_label()
 			overlay.queue_redraw()
 			await RenderingServer.frame_post_draw

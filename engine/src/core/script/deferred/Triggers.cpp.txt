@@ -302,13 +302,3 @@ int GameScript::INI(Scriptable* /*Sender*/, const Trigger* parameters)
 	return 0;
 }
 
-// ---- deferred: no member named 'GetWorldMap' in 'ie::Interface'
-// true only if a random encounter to the specified area has been initialized by
-// a preceding call of ForceRandomEncounter() or ForceRandomEncounterEntry()
-// we cheat a bit, assuming it's always a new area
-int GameScript::IsForcedRandomEncounterActive(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	WorldMap* worldMap = core->GetWorldMap();
-	return worldMap->GetArea(parameters->resref0Parameter) != nullptr;
-}
-

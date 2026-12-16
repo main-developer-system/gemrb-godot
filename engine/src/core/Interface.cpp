@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+
+#include "WorldMap.h"
+#include "WorldMapMgr.h"
 #include "ie_cursors.h"
 #include <cstring>
 #include "Variables.h"
@@ -98,9 +101,32 @@ void Interface::Init(GameData& gd)
 
 	projServer = std::make_unique<ProjectileServer>();
 
-	// Interface::LoadGame (a new game): "game = new Game();"
+	// Interface::LoadGame (a new game): "game = new Game();" and the default world map
 	delete game;
 	game = new Game();
+	{
+		DataStream* wmpStr1 = gamedata->GetResourceStream(WorldMapName[0], IE_WMP_CLASS_ID);
+		DataStream* wmpStr2 = nullptr;
+		if (!WorldMapName[1].IsEmpty()) {
+			wmpStr2 = gamedata->GetResourceStream(WorldMapName[1], IE_WMP_CLASS_ID);
+		}
+		PluginHolder<WorldMapMgr> wmpMgr = MakePluginHolder<WorldMapMgr>(IE_WMP_CLASS_ID);
+		if (!wmpMgr || !(wmpStr1 || wmpStr2) || !wmpMgr->Open(wmpStr1, wmpStr2)) {
+			error("Core", "Unable to load game.");
+		}
+		worldmap = wmpMgr->GetWorldMapArray();
+	}
+}
+
+WorldMap* Interface::GetWorldMap() const
+{
+	return GetWorldMap(game->CurrentArea);
+}
+
+WorldMap* Interface::GetWorldMap(const ResRef& area) const
+{
+	size_t index = worldmap->FindAndSetCurrentMap(area);
+	return worldmap->GetWorldMap(index);
 }
 
 } // namespace ie
@@ -171,6 +197,7 @@ void Interface::Shutdown()
 	PathFinderScheduler::Stop();
 	delete game;
 	game = nullptr;
+	worldmap.reset();
 }
 
 int Interface::LoadSymbol(const ResRef& name)

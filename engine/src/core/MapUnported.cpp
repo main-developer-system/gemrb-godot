@@ -17,11 +17,13 @@
 #include "Particles.h"
 #include "Projectile.h"
 #include "RNG.h"
+#include "SaveGameIterator.h"
 #include "ScriptedAnimation.h"
 #include "TileMap.h"
 #include "VEFObject.h"
 #include "Ambient.h"
 #include "GameControl.h"
+#include "WindowManager.h"
 #include "script/GSUtils.h"
 #include "Log.h"
 #include "Container.h"
@@ -36,21 +38,6 @@ namespace ie {
 Map::~Map(void)
 {
 	ReportUnported("Map::~Map");
-}
-
-void Map::MoveToNewArea(const ResRef& newArea, const ieVariable& entrance, unsigned int direction, int EveryOne, Actor* actor) const
-{
-	ReportUnported("Map::MoveToNewArea");
-}
-
-void Map::BlockSearchMapFor(const Movable* actor)
-{
-	ReportUnported("Map::BlockSearchMapFor");
-}
-
-void Map::ClearSearchMapFor(const Movable* actor)
-{
-	ReportUnported("Map::ClearSearchMapFor");
 }
 
 void Map::DrawMap(const Region& viewport, FogRenderer& fogRenderer, uint32_t dFlags)

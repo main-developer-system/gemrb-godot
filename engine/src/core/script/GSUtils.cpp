@@ -794,6 +794,44 @@ bool CreateMovementEffect(Actor* actor, const ResRef& area, const Point& positio
 	return true;
 }
 
+void MoveBetweenAreasCore(Actor* actor, const ResRef& area, const Point& position, int face, bool adjust)
+{
+	Log(LogLevel::Message, "GameScript", "MoveBetweenAreas: {} to {} [{}.{}] face: {}",
+	    fmt::WideToChar { actor->GetShortName() }, area, position.x, position.y, face);
+	Map* map1 = actor->GetCurrentArea();
+	Map* map2;
+	Game* game = core->GetGame();
+
+	if (!area.IsEmpty() && (!map1 || area != map1->GetScriptRef())) { //do we need to switch area?
+		//we have to change the pathfinder
+		//to the target area if adjust==true
+		map2 = game->GetMap(area, false);
+		if (map1) {
+			map1->RemoveActor(actor);
+		}
+		map2->AddActor(actor, true);
+
+		// update the worldmap if needed
+		if (actor->InParty) {
+			WorldMap* worldmap = core->GetWorldMap(area);
+			WMPAreaEntry* entry = worldmap->GetArea(area);
+			// make sure the area is marked as revealed and visited
+			if (entry && !(entry->GetAreaStatus() & WMP_ENTRY_VISITED)) {
+				entry->SetAreaStatus(WMP_ENTRY_VISIBLE | WMP_ENTRY_VISITED, BitOp::OR);
+			}
+		}
+	}
+	actor->SetPosition(position, adjust);
+	actor->SetStance(IE_ANI_READY);
+	if (face != -1) {
+		actor->SetOrientation(ClampToOrientation(face), false);
+	}
+	// should this perhaps be a 'selected' check or similar instead?
+	if (actor->InParty) {
+		GameControl* gc = core->GetGameControl();
+		gc->SetScreenFlags(ScreenFlags::CenterOnActor, BitOp::OR);
+	}
+}
 
 //repeat movement, until goal isn't reached
 //if int0parameter is !=0, then it will try only x times
@@ -1608,6 +1646,34 @@ void RunAwayFromCore(Scriptable* Sender, const Holder<Action>& parameters, int f
 	}
 }
 
+void MoveGlobalObjectCore(Scriptable* Sender, const Holder<Action>& parameters, int flags)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return;
+	}
+	const Scriptable* to = GetScriptableFromObject2(Sender, parameters);
+	if (!to) return;
+	const Map* map = to->GetCurrentArea();
+	if (!map) return;
+
+	Point dest = to->Pos;
+	if (flags & CC_OFFSCREEN) {
+		dest = FindOffScreenPoint(to, CC_OBJECT, 0);
+		if (dest.IsZero()) {
+			dest = FindOffScreenPoint(to, CC_OBJECT, 1);
+		}
+	}
+
+	if (actor->Persistent() || !CreateMovementEffect(actor, map->GetScriptRef(), dest, 0)) {
+		MoveBetweenAreasCore(actor, map->GetScriptRef(), dest, -1, true);
+		const Actor* protagonist = core->GetGame()->GetPC(0, false);
+		if (actor == protagonist) {
+			core->GetGame()->MoveFamiliars(map->GetScriptRef(), dest, -1);
+		}
+	}
+}
 
 // account for iwd2 stats.ids differences
 int OverrideStatsIDS(int stat)
