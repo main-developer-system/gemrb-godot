@@ -544,6 +544,12 @@ public:
 	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
 	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }
 	// Interface::GetDictionary: the engine variables (gemrb.cfg, baldur.ini and the GUI's)
+	/** GemRB Interface::ApplyTooltipDelay: the "Tooltips" variable to the window manager's delay */
+	void ApplyTooltipDelay() const;
+	/** GemRB Interface::SaveConfig */
+	bool SaveConfig();
+	/** GemRB Interface::QuitFlag: the main loop's QF_ bits (handled by the host) */
+	int QuitFlag = QF_NORMAL;
 	variables_t& GetDictionary();
 	const variables_t& GetDictionary() const;
 	Game* GetGame() const { return game; }

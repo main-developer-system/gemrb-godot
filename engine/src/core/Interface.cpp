@@ -29,6 +29,8 @@
 #include "Tooltip.h"
 #include "WindowManager.h"
 
+#include <limits>
+
 #include <algorithm>
 #include <thread>
 
@@ -563,6 +565,28 @@ void Interface::UpdateTimers(tick_t time)
 			it = timers.erase(it);
 		}
 	}
+}
+
+void Interface::ApplyTooltipDelay() const
+{
+	ieDword tooltipDelay = GetDictionary().Get("Tooltips", 0);
+
+	// PST: [0, 119] -> [0, 2500]
+	// everything else: [0, 10] * 10 -> [0, 2500]
+	// with the highest value meaning "never"
+	int delay = 0;
+	if (HasFeature(GFFlags::PST_STATE_FLAGS)) {
+		delay = tooltipDelay >= 119 ? std::numeric_limits<int>::max() : int(tooltipDelay * 21);
+	} else {
+		delay = tooltipDelay >= 100 ? std::numeric_limits<int>::max() : int(tooltipDelay * 25);
+	}
+
+	WindowManager::SetTooltipDelay(delay);
+}
+
+bool Interface::SaveConfig()
+{
+	return gamedata->SaveConfig();
 }
 
 } // namespace ie

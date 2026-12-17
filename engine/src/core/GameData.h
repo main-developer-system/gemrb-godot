@@ -272,6 +272,10 @@ public:
 	// GemRB's game dictionary values that rendering reads ("Translucent Shadows" ...).
 	int GetVar(const std::string& name, int def = 0) const;
 	void SetVar(const std::string& name, int value) { vars.Set(name, value); }
+	/** GemRB Interface::SaveConfig: writes the defaults.ini keys with their current values to gem-<INIConfig> in the game folder */
+	bool SaveConfig() const;
+	const std::string& IniConfig() const { return iniConfig; }
+	const std::string& ConfigPath() const { return configPath; }
 	variables_t vars; // GemRB Interface::vars (Interface::GetDictionary returns it): case-insensitive, as GemRB
 
 private:
@@ -280,6 +284,8 @@ private:
 
 	const ResourceManager& rm;
 	std::string gameType;
+	std::string configPath; // the game folder
+	std::string iniConfig;  // INIConfig from gemrb.ini (baldur.ini...)
 	IniFile gemrbIni;
 	std::unique_ptr<IniFile> resdata;
 	std::vector<ColorPal<16>> palettes16;

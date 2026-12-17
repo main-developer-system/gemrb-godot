@@ -16,6 +16,8 @@
 #include "ImageMgr.h"
 #include "Video.h"
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 
 namespace ie {
 
@@ -44,7 +46,15 @@ GameData::GameData(const ResourceManager& rm_, const std::string& gamePath, cons
 	bool haveDefaults = false, haveOverrides = false;
 	if (auto s = rm.Get(ResRef("defaults"), RES_INI)) haveDefaults = defaults.Open(*s);
 	std::string cfg = gemrbIni.GetString("resources", "INIConfig", "baldur.ini");
-	if (auto s = DataStream::OpenFile(ResolveCasePath(gamePath, cfg))) haveOverrides = overrides.Open(*s);
+	configPath = gamePath;
+	iniConfig = cfg;
+	// read from our version of the config if it is present (Interface::Init)
+	std::string gemCfg = "gem-" + cfg;
+	if (auto s = DataStream::OpenFile(ResolveCasePath(gamePath, gemCfg))) {
+		haveOverrides = overrides.Open(*s);
+	} else if (auto s2 = DataStream::OpenFile(ResolveCasePath(gamePath, cfg))) {
+		haveOverrides = overrides.Open(*s2);
+	}
 	if (haveDefaults) {
 		for (const auto& group : defaults.Sections()) {
 			for (const auto& key : group.keyOrder) {
@@ -54,6 +64,36 @@ GameData::GameData(const ResourceManager& rm_, const std::string& gamePath, cons
 			}
 		}
 	}
+}
+
+bool GameData::SaveConfig() const
+{
+	std::string gemrbINI = iniConfig;
+	if (iniConfig.compare(0, 4, "gem-") != 0) {
+		gemrbINI = "gem-" + iniConfig;
+	}
+	const std::string iniPath = (std::filesystem::path(configPath) / gemrbINI).string();
+	std::ofstream fs(iniPath, std::ios::binary | std::ios::trunc);
+	if (!fs) {
+		return false;
+	}
+
+	IniFile defaultsINI;
+	auto s = rm.Get(ResRef("defaults"), RES_INI);
+	if (s && defaultsINI.Open(*s)) {
+		// dump the formatted default config options to the file
+		std::string contents;
+		for (const auto& group : defaultsINI.Sections()) {
+			contents += "[" + group.name + "]\n";
+			for (const auto& key : group.keyOrder) {
+				contents += key + " = " + std::to_string(vars.Get(key, 0)) + "\n";
+			}
+		}
+		fs.write(contents.data(), std::streamsize(contents.size()));
+	} else {
+		Log(LogLevel::Error, "Core", "Unable to open GemRB defaults. Cannot determine what values to write to " + iniPath + ".");
+	}
+	return true;
 }
 
 template<int SIZE>

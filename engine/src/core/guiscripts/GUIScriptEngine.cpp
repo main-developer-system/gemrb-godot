@@ -103,6 +103,16 @@ const std::map<std::string, Function>& Functions()
 			 gs::GUIPR::TogglePriestWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
 			 return Parameter();
 		 } },
+		{ "GUIOPT.ToggleOptionsWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIOPT", "ToggleOptionsWindow");
+			 gs::GUIOPT::ToggleOptionsWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIOPT.OpenOptionsWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIOPT", "OpenOptionsWindow");
+			 gs::GUIOPT::OpenOptionsWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
 		{ "GUIPR.OpenPriestWindow", [](const auto& params) {
 			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIPR", "OpenPriestWindow");
 			 gs::GUIPR::OpenPriestWindow(params.empty() ? nullptr : params[0].template Value<Control*>());

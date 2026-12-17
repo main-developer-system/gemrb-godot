@@ -591,6 +591,11 @@ Window* TogglePriestWindow(Control* btn);
 Window* OpenPriestWindow(Control* btn);
 }
 
+namespace GUIOPT {
+Window* ToggleOptionsWindow(Control* btn);
+Window* OpenOptionsWindow(Control* btn);
+}
+
 namespace GUIRECCommon {
 void OpenCustomizeWindow();
 void OpenExportWindow();

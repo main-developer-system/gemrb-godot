@@ -79,3 +79,10 @@
 - The "Actor not found" errors at exit come from window close handlers running while the viewer tears the game down. GemRB's ~Interface also resets the window manager after the game is gone, so this is kept as in GemRB.
 - GUIPR.OpenPriestSpellRemoveWindow is not ported: nothing in GemRB opens it.
 - No effect opcodes are registered yet (FXOpcodes is PLAN step 9). Until then "Spell:Learn", "CastSpellOnCondition" and "Sequencer:Store" do not resolve: scrolls show no Write Magic button and the contingency button stays disabled, as GemRB would behave without its opcode plugin.
+
+## Options port (2026-12-17)
+- GUIOPT, GUIOPTControls and GUIOPTExtra are one C++ file. Python passed either a strref or a plain string to the help text; a small variant (TextRef) keeps that.
+- The INI editor reads gem-<INIConfig> with our IniFile instead of Python's configparser. Inline ';' comments are not stripped, as our IniFile does not; GemRB's own writer never puts comments in that file.
+- GemRB.Version is the string of the GemRB tree we port from ("GemRB v0.9.5-git").
+- The hidden-options window is taller than the screen. GemRB relies on the window scrolling; our Window does not scroll its own content yet, so the lower rows are cut off for now.
+- Load, Save, Quit to start screen and the volume updates go through RunPending until saving, loading, the start screen and the music and ambient managers exist.
