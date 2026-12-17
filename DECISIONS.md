@@ -74,3 +74,8 @@
 - GetCombatDetails leaves out DamageOpcodes: only the iwd2 and pst record sheets read it. pst and iwd2 have their own GUIREC.py, so those games get RunPending.
 - GameCheck::IsBG2Demo copies bg2/Autodetect.py: the demo is the game whose folder (or data folder) or resources hold BENEVENT.TTF and FEINE22.TTF. It decides NOPORTMD vs NOPORTLG on the record portrait.
 - The customize sub-windows that list folders (portraits, voices, scripts, exports) and the export writer wait for GemRB's DirectoryIterator and Interface::WriteCharacter; their buttons report "not ported yet" rather than being hidden.
+
+## Spellbook port (2026-12-17)
+- The "Actor not found" errors at exit come from window close handlers running while the viewer tears the game down. GemRB's ~Interface also resets the window manager after the game is gone, so this is kept as in GemRB.
+- GUIPR.OpenPriestSpellRemoveWindow is not ported: nothing in GemRB opens it.
+- No effect opcodes are registered yet (FXOpcodes is PLAN step 9). Until then "Spell:Learn", "CastSpellOnCondition" and "Sequencer:Store" do not resolve: scrolls show no Write Magic button and the contingency button stays disabled, as GemRB would behave without its opcode plugin.

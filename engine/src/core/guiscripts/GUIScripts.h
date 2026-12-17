@@ -537,6 +537,58 @@ void MoveToNewArea();
 
 namespace Spellbook {
 int HasSpell(int actor, int spellType, int level, const ResRef& ref);
+int HasSorcererBook(int pc);
+// Spellbook.GetMemorizedSpells: GetSpell's dict plus the counts
+struct MemoSpell {
+	GemRB::SpellInfo info;
+	int KnownCount = 0, MemoCount = 0, SpellIndex = 0;
+};
+std::vector<MemoSpell> GetMemorizedSpells(int actor, int BookType, int level);
+}
+
+namespace GemRB {
+struct MemorizedSpell {
+	ResRef SpellResRef;
+	int Flags = 0;
+};
+struct EffectInfo {
+	ieDword Param1 = 0, Param2 = 0;
+	ResRef Resource1, Resource2, Resource3;
+	ResRef Spell1Icon, Spell2Icon, Spell3Icon;
+};
+ResRef GetKnownSpell(int globalID, int spellType, int level, int index);
+int GetKnownSpellsCount(int globalID, int spellType, int level = -1);
+MemorizedSpell GetMemorizedSpell(int globalID, int spellType, int level, int index);
+int GetMemorizedSpellsCount(int globalID, int spellType, int level, bool castable);
+bool MemorizeSpell(int globalID, int spellType, int level, int index, bool enabled = false);
+bool UnmemorizeSpell(int globalID, int spellType, int level, int index, uint8_t onlyDepleted = 0);
+bool RemoveSpell(int globalID, const ResRef& spellRef);
+bool RemoveSpell(int globalID, int spellType, int level, int index);
+void ApplyEffect(int globalID, const char* opcodeName, int param1, int param2, const ResRef& resref1 = ResRef(), const ResRef& resref2 = ResRef(), const ResRef& resref3 = ResRef(), const ResRef& source = ResRef(), ieWord timing = FX_DURATION_INSTANT_PERMANENT_AFTER_BONUSES);
+int CountEffects(int globalID, const char* opcodeName, int param1, int param2, const ResRef& resref = ResRef(), const ResRef& sourceRef = ResRef());
+void DispelEffect(int globalID, const char* effectName, int param2);
+std::vector<EffectInfo> GetEffects(int globalID, const char* opcodeName);
+ResRef GetSpellCastOn(int globalID);
+}
+
+namespace GUICommon {
+bool CantUseSpellbookWindow(int pc, bool priest = false);
+int GetGUISpellButtonCount();
+void AdjustWindowVisibility(Window* window, int pc, bool additionalCheck);
+}
+
+namespace GUIMG {
+Window* ToggleSpellWindow(Control* btn);
+Window* ToggleMageWindow(Control* btn);
+Window* OpenMageWindow(Control* btn);
+Window* ToggleSorcererWindow(Control* btn);
+Window* OpenSorcererWindow(Control* btn);
+void OpenSequencerWindow();
+}
+
+namespace GUIPR {
+Window* TogglePriestWindow(Control* btn);
+Window* OpenPriestWindow(Control* btn);
 }
 
 namespace GUIRECCommon {

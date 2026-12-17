@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Loads every CRE through GemRB's creature importer (GameData::GetCreature) and checks
 // its animation builds.
+#include "Spellbook.h"
 #include "../src/core/Interface.h"
 #include "../src/core/Actor.h"
 #include "../src/core/ie_stats.h"
@@ -53,6 +54,14 @@ int main(int argc, char** argv)
 			std::printf("\n");
 			for (unsigned int s = 0; s < a->inventory.GetSlotCount(); ++s) {
 				if (const CREItem* it = a->inventory.GetSlotItem(s)) std::printf("  slot %u: %s\n", s, it->ItemResRef.c_str());
+			}
+			for (int type = 0; type < 3; ++type) {
+				for (unsigned int lvl = 0; lvl < 9; ++lvl) {
+					const unsigned known = a->spellbook.GetKnownSpellsCount(type, lvl);
+					const unsigned memo = a->spellbook.GetMemorizedSpellsCount(type, lvl, false);
+					const int slots = a->spellbook.GetMemorizableSpellsCount(ieSpellType(type), lvl, false);
+					if (known || memo || slots) std::printf("  spells type %d level %u: known %u memorized %u slots %d\n", type, lvl + 1, known, memo, slots);
+				}
 			}
 		}
 	}

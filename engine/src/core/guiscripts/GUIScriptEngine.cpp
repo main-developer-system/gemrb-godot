@@ -78,6 +78,36 @@ const std::map<std::string, Function>& Functions()
 			 return Parameter();
 		 } },
 		{ "GUIMA.ShowMap", Call<gs::GUIMA::ShowMap> },
+		{ "GUIMG.ToggleSpellWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIMG", "ToggleSpellWindow");
+			 gs::GUIMG::ToggleSpellWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIMG.OpenMageWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIMG", "OpenMageWindow");
+			 gs::GUIMG::OpenMageWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIMG.OpenSorcererWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIMG", "OpenSorcererWindow");
+			 gs::GUIMG::OpenSorcererWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIMG.OpenSequencerWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIMG", "OpenSequencerWindow");
+			 gs::GUIMG::OpenSequencerWindow();
+			 return Parameter();
+		 } },
+		{ "GUIPR.TogglePriestWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIPR", "TogglePriestWindow");
+			 gs::GUIPR::TogglePriestWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIPR.OpenPriestWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIPR", "OpenPriestWindow");
+			 gs::GUIPR::OpenPriestWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
 		{ "GUIREC.ToggleRecordsWindow", [](const auto& params) {
 			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIREC", "ToggleRecordsWindow");
 			 gs::GUIREC::ToggleRecordsWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
