@@ -331,10 +331,160 @@ ResRef GetActorPaperDoll(int pc)
 	return GetActorPaperDoll0(pc);
 }
 
-void SelectPickerColor(int /*stat*/)
+static AutoTable& ColorTable()
 {
-	// the color picker window (SelectColorForPC) comes with the item windows
-	RunPending("PaperDoll", "SelectPickerColor");
+	static AutoTable table = core->gamedata->LoadTable("clowncol", true);
+	return table;
+}
+
+void SaveStats(const std::map<unsigned int, int>& stats, int pc)
+{
+	for (const auto& [stat, color] : stats) {
+		GemRB::SetPlayerStat(pc, stat, color);
+	}
+}
+
+void ResetStats(int pc)
+{
+	const std::map<unsigned int, int> nullStats {
+		{ IE_MINOR_COLOR, 0 }, { IE_MAJOR_COLOR, 0 }, { IE_SKIN_COLOR, 0 },
+		{ IE_HAIR_COLOR, 0 }, { IE_LEATHER_COLOR, 0 }, { IE_ARMOR_COLOR, 0 }, { IE_METAL_COLOR, 0 }
+	};
+	SaveStats(nullStats, pc);
+}
+
+// the table cell, or nullopt for "*"
+static std::optional<int> GetMyColor(int row, int i, int offset, const AutoTable& table)
+{
+	auto cell = [](const AutoTable& t, Table2DA::index_t r, Table2DA::index_t c) -> std::optional<int> {
+		const std::string& v = t->QueryField(r, c);
+		if (v == "*") return std::nullopt;
+		return int(std::strtol(v.c_str(), nullptr, 0));
+	};
+	if (!GameCheck::IsIWD2()) {
+		return cell(ColorTable(), row, i - offset);
+	}
+
+	if (row < 2) {
+		return cell(table, i, 0);
+	}
+	return cell(ColorTable(), row, i);
+}
+
+Window* OpenColorPicker(int row, int pc, int PickedColor, std::string pack)
+{
+	ScriptingId winID;
+	int first = 0;
+	int last = 34;
+	int offset = 0;
+	if (pack == "GUICG") {
+		winID = 14;
+	} else if (pack == "GUIINV") {
+		winID = 3;
+	} else {
+		// only GUIREC remains valid so treat everything else as GUIREC
+		pack = "GUIREC";
+		winID = 22;
+		first = 1;
+		last = 35;
+		offset = 1;
+	}
+
+	Window* ColorPicker = GemRB::LoadWindow(winID, pack.c_str());
+	// reset to single color (band) to match table values
+	// needed for when the value comes from a saved stat
+	PickedColor = PickedColor & 0xFF;
+	GemRB::SetVar("PickedColor", ieDword(PickedColor));
+
+	for (int i = first; i < last; ++i) {
+		Button* button = GetControl<Button>(ColorPicker, i);
+		SetState(button, IE_GUI_BUTTON_LOCKED);
+		SetFlags(button, IE_GUI_BUTTON_PICTURE | IE_GUI_BUTTON_RADIOBUTTON, BitOp::OR);
+	}
+
+	AutoTable table = ColorTable();
+	if (GameCheck::IsIWD2()) {
+		AutoTable SRTable = core->gamedata->LoadTable("srlist", true);
+		const std::string RaceName = GUICommon::GetRaceRowName(pc);
+		const auto RaceIdx = SRTable->FindTableValue("ROWNAME", RaceName);
+		const std::string RaceRow = SRTable->GetRowName(RaceIdx);
+		AutoTable HairTable = core->gamedata->LoadTable(ResRef(SRTable->QueryField(RaceRow, "HAIRCLRFILE")), true);
+		AutoTable SkinTable = core->gamedata->LoadTable(ResRef(SRTable->QueryField(RaceRow, "SKINCLRFILE")), true);
+		if (row == 0) {
+			first = 0;
+			last = int(HairTable->GetRowCount());
+			table = HairTable;
+		} else if (row == 1) {
+			first = 0;
+			last = int(SkinTable->GetRowCount());
+			table = SkinTable;
+		}
+	}
+
+	Button* selectedBtn = nullptr; // radiobutton hack
+	for (int i = first; i < last; ++i) {
+		const std::optional<int> MyColor = GetMyColor(row, i, offset, table);
+		if (!MyColor) {
+			break;
+		}
+		Button* button = GetControl<Button>(ColorPicker, i);
+		SetBAM(button, "COLGRAD", 2, 0, *MyColor);
+
+		SetState(button, IE_GUI_BUTTON_ENABLED);
+		SetVarAssoc(button, "PickedColor", Control::value_t(*MyColor));
+		if (PickedColor == *MyColor) {
+			selectedBtn = button;
+		}
+		OnPress(button, [ColorPicker](Control*) { ColorPicker->Close(); });
+	}
+
+	// restore value after SetVarAssoc
+	GemRB::SetVar("PickedColor", ieDword(PickedColor));
+	if (selectedBtn) {
+		SetState(selectedBtn, IE_GUI_BUTTON_SELECTED);
+	}
+
+	if (pack == "GUICG" && GameCheck::IsBG2()) {
+		// CharGenCommon.PositionCharGenWin comes with character generation
+		RunPending("CharGenCommon", "PositionCharGenWin");
+	}
+
+	if (GameCheck::IsIWD2()) {
+		Button* CancelButton = GetControl<Button>(ColorPicker, 35);
+		SetText(CancelButton, ieStrRef(13727));
+		OnPress(CancelButton, [ColorPicker](Control*) { ColorPicker->Close(); });
+		MakeEscape(CancelButton);
+	}
+
+	return ColorPicker;
+}
+
+Window* SelectColorForPC(unsigned int stat, int pc, const std::string& pack)
+{
+	std::map<unsigned int, int> stats = ColorStatsFromPC(pc);
+
+	int row = 0; // hair
+	if (stat == IE_SKIN_COLOR) {
+		row = 1;
+	} else if (stat == IE_MAJOR_COLOR) {
+		row = 2;
+	} else if (stat == IE_MINOR_COLOR) {
+		row = 3;
+	}
+
+	Window* Picker = OpenColorPicker(row, pc, stats[stat], pack);
+	if (!GameCheck::IsBG2()) {
+		Picker->DisplayModal(Window::ModalShadow::Gray);
+	}
+
+	return Picker;
+}
+
+void SelectPickerColor(int stat)
+{
+	const int pc = GemRB::GameGetSelectedPCSingle();
+	Window* Picker = SelectColorForPC(unsigned(stat), pc, "GUIINV");
+	SetWindowAction(Picker, [pc, stat](Window*) { GemRB::SetPlayerStat(pc, unsigned(stat), long(GemRB::GetVar("PickedColor"))); }, Window::Closed);
 }
 
 // overlay more images for weapons, shields and helmets

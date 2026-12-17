@@ -160,6 +160,27 @@ std::string GetClassRowNameByClass(int classID)
 	return CommonTables::ClassText->GetRowName(classIndex);
 }
 
+// GUICommon.GetRaceRowName; an empty name stands for None
+std::string GetRaceRowName(int actor, int race)
+{
+	CommonTables::Load();
+	Table2DA::index_t raceIndex;
+	if (race != -1) {
+		raceIndex = CommonTables::Races->FindTableValue("ID", long(race));
+	} else if (GameCheck::IsIWD2()) {
+		// IDLUCommon.GetRace comes with the iwd2 level-up scripts
+		RunPending("IDLUCommon", "GetRace");
+		return "";
+	} else {
+		race = GemRB::GetPlayerStat(actor, IE_RACE, true);
+		raceIndex = CommonTables::Races->FindTableValue("ID", long(race));
+	}
+	if (raceIndex == Table2DA::npos) {
+		return "";
+	}
+	return CommonTables::Races->GetRowName(raceIndex);
+}
+
 // GUICommon.GetClassRowName(actor)
 std::string GetClassRowName(int actor)
 {

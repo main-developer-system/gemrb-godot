@@ -385,6 +385,7 @@ void SetButtonAnchor(Button* btn, int x = 4, int y = 4);
 void UpdateMageSchool(int pc);
 // classes.2da/clastext.2da row names; "" for a class with no row
 std::string GetClassRowName(int globalID);
+std::string GetRaceRowName(int actor, int race = -1);
 std::string GetClassRowNameByClass(int classID);
 int HasMultiClassBits(int actor);
 struct DualInfo {
