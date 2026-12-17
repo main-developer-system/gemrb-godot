@@ -34,6 +34,11 @@
 #include <string>
 #include <vector>
 
+namespace ie {
+class MapControl;
+class WorldMapControl;
+}
+
 namespace ie::gs {
 
 using Parameter = ScriptEngine::Parameter;
@@ -444,6 +449,38 @@ void SnapPortraitWindow(bool snap);
 
 namespace InventoryCommon {
 void OnDropItemToPC(int pc);
+}
+
+namespace GemRB {
+void RevealArea(int x, int y, int radius, int value);
+void SetMapnote(int x, int y, ieWord color, String text);
+void CreateMovement(const ResRef& area, const std::string& entrance, int direction = 0);
+std::string GetGameString(int index);
+struct DestinationArea {
+	ResRef Target, Destination;
+	std::string Entrance;
+	int Direction = 0;
+	int Distance = 0;
+};
+std::optional<DestinationArea> GetDestinationArea(const WorldMapControl* wmc, bool eval = false);
+void Scroll(View* view, int x, int y, bool relative = true);
+}
+
+namespace GUIClasses {
+MapControl* ReplaceWithMapControl(Window* win, ScriptingId id, Control* label);
+WorldMapControl* ReplaceWithWorldMapControl(Window* win, ScriptingId id, const ResRef& font, const ResRef& anim, const Color* normal, const Color* selected, const Color* notvisited);
+}
+
+namespace GUIMA {
+Window* ToggleMapWindow(Control* btn);
+Window* OpenMapWindow(Control* btn);
+void OpenTravelWindow(std::optional<int> travel);
+void ShowMap();
+WorldMapControl* GetWorldMapControl();
+}
+
+namespace GUIMACommon {
+void MoveToNewArea();
 }
 
 namespace GUIContainer { // Container.py

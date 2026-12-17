@@ -15,6 +15,7 @@
 
 #include "EventMgr.h"
 #include "Font.h"
+#include "Log.h"
 
 namespace ie {
 
@@ -257,5 +258,76 @@ bool WorldMapControl::OnKeyPress(const KeyboardEvent& Key, unsigned short /*Mod*
 	}
 	return true;
 }
+
+/** Mouse Over Event */
+bool WorldMapControl::OnMouseOver(const MouseEvent& me)
+{
+	if (GetValue() == INVALID_VALUE) {
+		return true;
+	}
+
+	SetCursor(core->Cursors[IE_CURSOR_GRAB]);
+	WorldMap* worldmap = core->GetWorldMap();
+	Point p = ConvertPointFromScreen(me.Pos());
+	Point mapOff = p + Pos;
+
+	const WMPAreaEntry* oldArea = Area;
+	Area = nullptr;
+
+	unsigned int ec = worldmap->GetEntryCount();
+	WMPAreaEntry* closest = nullptr;
+	unsigned int closestDist = 0;
+	for (unsigned int i = 0; i < ec; i++) {
+		WMPAreaEntry* ae = worldmap->GetEntry(i);
+
+		if ((ae->GetAreaStatus() & WMP_ENTRY_WALKABLE) != WMP_ENTRY_WALKABLE) {
+			continue; //invisible or inaccessible
+		}
+
+		const Holder<Sprite2D> icon = ae->GetMapIcon(worldmap->bam.get());
+		Region rgn(ae->pos, Size());
+		if (icon) {
+			rgn.x -= icon->Frame.x;
+			rgn.y -= icon->Frame.y;
+			rgn.w = icon->Frame.w;
+			rgn.h = icon->Frame.h;
+		}
+		if (ftext) {
+			Size ts = ftext->StringSize(ae->GetCaption());
+			ts.w += 10;
+			if (ts.w > rgn.w) {
+				rgn.x -= (ts.w - rgn.w) / 2;
+				rgn.w = ts.w;
+			}
+			rgn.h += ts.h + ftext->LineHeight;
+		}
+		if (!rgn.PointInside(mapOff)) continue;
+
+		unsigned int dist = SquaredDistance(mapOff, ae->pos);
+		if (!closest || dist < closestDist) {
+			closest = ae;
+			closestDist = dist;
+		}
+	}
+
+	if (closest) {
+		SetCursor(core->Cursors[IE_CURSOR_NORMAL]);
+		Area = closest;
+		if (oldArea != closest) {
+			const String str = core->GetString(HCStrings::TravelTime);
+			int hours = worldmap->GetDistance(Area->AreaName);
+			if (!str.empty() && hours >= 0) {
+				const std::string h = std::to_string(hours);
+				SetTooltip(str + u": " + String(h.begin(), h.end()));
+			}
+		}
+	}
+	if (Area == nullptr) {
+		SetTooltip(u"");
+	}
+
+	return true;
+}
+
 
 }

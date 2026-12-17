@@ -331,6 +331,11 @@ String Interface::GetString(ieStrRef strref, STRING_FLAGS options) const
 }
 
 
+String Interface::GetString(HCStrings idx, STRING_FLAGS options) const
+{
+	return GetString(DisplayMessage::GetStringReference(idx), options);
+}
+
 bool Interface::IsAvailable(int filetype) const
 {
 	switch (filetype) {

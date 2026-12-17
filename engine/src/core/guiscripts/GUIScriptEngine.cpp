@@ -63,6 +63,50 @@ const std::map<std::string, Function>& Functions()
 			 return Parameter();
 		 } },
 		{ "Clock.UpdateClock", Call<gs::Clock::UpdateClock> },
+		{ "GUIMA.ToggleMapWindow", [](const auto& params) {
+			 gs::GUIMA::ToggleMapWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIMA.OpenMapWindow", [](const auto& params) {
+			 gs::GUIMA::OpenMapWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIMA.ShowMap", Call<gs::GUIMA::ShowMap> },
+		{ "GUIMA.OpenTravelWindow", [](const auto& params) {
+			 // GameScript passes the travel direction (WMPDirection, an enum, so an integer)
+			 std::optional<int> travel;
+			 if (!params.empty() && !params[0].IsNull()) {
+				 if (params[0].Type() == typeid(long)) {
+					 travel = int(params[0].template Value<long>());
+				 } else if (params[0].Type() == typeid(unsigned long)) {
+					 travel = int(params[0].template Value<unsigned long>());
+				 }
+			 }
+			 gs::GUIMA::OpenTravelWindow(travel);
+			 return Parameter();
+		 } },
+		{ "GUIMA.ToggleMapWindow", [](const auto& params) {
+			 gs::GUIMA::ToggleMapWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIMA.OpenMapWindow", [](const auto& params) {
+			 gs::GUIMA::OpenMapWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIMA.ShowMap", Call<gs::GUIMA::ShowMap> },
+		{ "GUIMA.OpenTravelWindow", [](const auto& params) {
+			 // GameScript passes the travel direction (WMPDirection, an enum, so an integer)
+			 std::optional<int> travel;
+			 if (!params.empty() && !params[0].IsNull()) {
+				 if (params[0].Type() == typeid(long)) {
+					 travel = int(params[0].template Value<long>());
+				 } else if (params[0].Type() == typeid(unsigned long)) {
+					 travel = int(params[0].template Value<unsigned long>());
+				 }
+			 }
+			 gs::GUIMA::OpenTravelWindow(travel);
+			 return Parameter();
+		 } },
 		{ "Container.OpenContainerWindow", Call<gs::GUIContainer::OpenContainerWindow> },
 		{ "Container.CloseContainerWindow", Call<gs::GUIContainer::CloseContainerWindow> },
 		{ "GUISTORE.OpenStoreWindow", Call<gs::GUISTORE::OpenStoreWindow> },

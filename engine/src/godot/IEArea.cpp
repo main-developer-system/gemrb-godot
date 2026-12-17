@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "WorldMap.h"
 #include "Interface.h"
 #include "IEArea.h"
 #include "TextArea.h"
@@ -130,6 +131,16 @@ void EnterGame(Node* node)
 		node->add_child(layer);
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
+		// GemRB loads the game after the video driver, so the world map pictures (WMPImporter's
+		// MOS sprites) are driver sprites; the viewer loads the game first, so make them now
+		if (ie::core->worldmap) {
+			for (size_t i = 0; i < ie::core->worldmap->GetMapCount(); ++i) {
+				ie::WorldMap* wm = ie::core->worldmap->GetWorldMap(i);
+				if (auto mos = ie::core->gamedata->GetResourceHolder<ie::ImageMgr>(wm->MapResRef)) {
+					wm->SetMapMOS(mos->GetSprite2D());
+				}
+			}
+		}
 	}
 	ie::core->SetEventFlag(EF_EXPANSION);
 	ie::GameControl* gc = ie::core->StartGameControl();

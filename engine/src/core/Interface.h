@@ -475,6 +475,7 @@ public:
 	// string table (IEResources) and lends it here.
 	const TlkFile* strings = nullptr;
 	String GetString(ieStrRef strref, STRING_FLAGS options = STRING_FLAGS::NONE) const;
+	String GetString(HCStrings idx, STRING_FLAGS options = STRING_FLAGS::NONE) const;
 	std::string GetMBString(ieStrRef strref, STRING_FLAGS options = STRING_FLAGS::NONE) const;
 
 	// Interface::LoadInitialValues: an area's starting locals from PST's var.var

@@ -11,7 +11,7 @@
 #       place=X,Y (where the party starts) walls=1 objects=1 toggle=DOORNAME
 #       click=X,Y;X,Y... (area points GemRB's GameControl gets left clicks on, one each
 #       action=SLOT:ACTION (a GemRB script action run as that party member at tick 30, e.g.
-#         action=2:GiveItemCreate("SW1H01",Myself,1,0,0))
+#         action=2:GiveItemCreate("SW1H01",Myself,1,0,0)); actiontick=N runs them at tick N
 #         sX,Y is a left click on a screen point (a GUI control), rX,Y a right click, hX,Y shift+left
 #       60 ticks after the area loads; the result is printed)
 extends Node2D
@@ -45,6 +45,7 @@ var screen_clicks: Array[int] = []  # click=sX,Y (left) or rX,Y (right): a scree
 var next_click_tick := 60
 const SHIFT_LEFT := 100  # click=hX,Y: a shift+left click on a screen point
 var actions: Array[String] = []  # action=SLOT:ACTION (repeatable): GemRB script actions run as that party member at tick 30
+var action_tick := 30  # actiontick=N: run them at tick N instead (after the opening dialog, say)
 var scripted := false
 var last_click_frame := 0
 var shooting := false
@@ -98,6 +99,7 @@ func _ready() -> void:
 			place_at = Vector2i(int(pxy[0]), int(pxy[1]))
 		if a.begins_with("hour="): hour = int(a.substr(5))
 		if a.begins_with("action="): actions.append(a.substr(7))
+		if a.begins_with("actiontick="): action_tick = int(a.substr(11))
 		if a.begins_with("window="): windows.append(a.substr(7))
 		if a.begins_with("at="):
 			var xy := a.substr(3).split(",")
@@ -188,7 +190,7 @@ func _update_label() -> void:
 		"RUN" if running else "walk", ", ".join(names)]
 
 func _scripted_actions() -> void:
-	if actions.is_empty() or area.get_game_ticks() < 30: return
+	if actions.is_empty() or area.get_game_ticks() < action_tick: return
 	for a in actions:
 		var colon := a.find(":")
 		var ok: bool = area.run_action(a.substr(colon + 1), int(a.substr(0, colon)))
