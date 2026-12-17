@@ -124,8 +124,10 @@ public:
 	// Decoded 8-bit pixels of a frame, cached after the first call.
 	const Image& FrameImage(index_t index) const;
 
-private:
+	// GemRB FactoryObject::resRef is public (ScriptedAnimation reads it)
 	std::string resRef;
+
+private:
 	std::vector<Holder<Sprite2D>> frames;
 	std::vector<CycleEntry> cycles;
 	std::vector<index_t> FLTable;

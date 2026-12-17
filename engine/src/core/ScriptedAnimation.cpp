@@ -78,6 +78,114 @@ Holder<Animation> ScriptedAnimation::PrepareAnimation(const AnimationFactory& af
 	return anim;
 }
 
+/* Creating animation from BAM */
+void ScriptedAnimation::LoadAnimationFactory(const AnimationFactory& af, int gettwin)
+{
+	//getcycle returns NULL if there is no such cycle
+	//special case, PST double animations
+
+	ResName = af.resRef;
+	// some anims like FIREL.BAM in IWD contain empty cycles
+	unsigned int cCount = 0;
+	for (AnimationFactory::index_t i = 0; i < af.GetCycleCount() && af.GetCycleSize(i) > 0; ++i) {
+		++cCount;
+	}
+
+	if (cCount >= cTypes.size()) {
+		cCount = 1;
+	}
+
+	CycleType type = cTypes[cCount];
+	switch (gettwin) {
+		case 2:
+			if (type == CycleType::Two) {
+				type = CycleType::One | CycleType::Double;
+			}
+			gettwin = 0;
+			break;
+		case 1:
+			type = CycleType::One | CycleType::Double;
+			break;
+		default:
+			break;
+	}
+
+	if (type == CycleType::Illegal) {
+		cCount = 1;
+		type = CycleType::One;
+	} else if (type & CycleType::Double) {
+		cCount /= 2;
+	}
+
+	//these fields mark that the anim cycles should 'follow' the target's orientation
+	if (type & CycleType::Five) {
+		NumOrientations = 5;
+		cCount = MAX_ORIENT * (type & 3);
+	} else if (type & CycleType::Nine) {
+		NumOrientations = 9;
+		cCount = MAX_ORIENT * (type & 3);
+	} else {
+		NumOrientations = 0;
+	}
+
+	for (Animation::index_t i = 0; i < cCount; i++) {
+		BlitFlags mirrorFlags = BlitFlags::NONE;
+		Animation::index_t c = i;
+		int p = i;
+		if (type & CycleType::Double) {
+			c <<= 1;
+			if (gettwin) c++;
+			//this is needed for PST twin animations that contain 2 or 3 phases
+			assert(p < 3);
+			p *= MAX_ORIENT;
+		} else if (type & CycleType::Five) {
+			c = SixteenToFive[c % MAX_ORIENT] + 5 * (c / MAX_ORIENT);
+			if ((i & 15) >= 5) mirrorFlags = BlitFlags::MIRRORX;
+		} else if (type & CycleType::Nine) {
+			c = SixteenToNine[c % MAX_ORIENT] + 9 * (c / MAX_ORIENT);
+			if ((i & 15) >= 9) mirrorFlags = BlitFlags::MIRRORX;
+		} else if (!(type & CycleType::SevenEyes2)) {
+			assert(p < 3);
+			p *= MAX_ORIENT;
+		}
+
+		anims[p] = af.GetCycle(c);
+		if (anims[p]) {
+			anims[p]->frameIdx = 0;
+			anims[p]->MirrorAnimation(mirrorFlags);
+			anims[p]->gameAnimation = true;
+		}
+	}
+
+	for (unsigned int o = 0; o < MAX_ORIENT; o++) {
+		unsigned int p_hold = P_HOLD * MAX_ORIENT + o;
+		unsigned int p_onset = P_ONSET * MAX_ORIENT + o;
+		unsigned int p_release = P_RELEASE * MAX_ORIENT + o;
+		//if there is no hold anim, move the onset anim there
+		if (!anims[p_hold]) {
+			anims[p_hold] = anims[p_onset];
+			anims[p_onset] = nullptr;
+		}
+		//onset and release phases are to be played only once
+		if (anims[p_onset])
+			anims[p_onset]->flags |= S_ANI_PLAYONCE;
+		if (anims[p_release])
+			anims[p_release]->flags |= S_ANI_PLAYONCE;
+	}
+	SequenceFlags = IE_VVC_BAM | IE_VVC_LOOP;
+
+	//we are getting a twin, no need of going further,
+	//if there is any more common initialisation, it should
+	//go above this point
+	if (gettwin) {
+		return;
+	}
+	if (type & CycleType::Double) {
+		twin = std::make_unique<ScriptedAnimation>();
+		twin->LoadAnimationFactory(af, 1);
+	}
+	SetPhase(P_ONSET);
+}
 
 /* Creating animation from VVC */
 ScriptedAnimation::ScriptedAnimation(DataStream* stream)
@@ -414,7 +522,41 @@ void ScriptedAnimation::StopSound()
 	}
 }
 
+void ScriptedAnimation::UpdateSound()
+{
+	if (Delay > 0 || SoundPhase > P_RELEASE) {
+		return;
+	}
 
+	Point currentSoundPos { Pos.x + XOffset, Pos.y + YOffset };
+	if (!soundHandle || !soundHandle->IsPlaying()) {
+		while (SoundPhase <= P_RELEASE && sounds[SoundPhase].IsEmpty()) {
+			SoundPhase++;
+		}
+
+		if (SoundPhase <= P_RELEASE) {
+			bool loop = SoundPhase == P_HOLD && (SequenceFlags & IE_VVC_LOOP);
+			auto config = core->GetAudioSettings().ConfigPresetByChannel(SFXChannel::Hits, currentSoundPos);
+			config.loop = loop;
+
+			soundHandle = core->GetAudioPlayback().Play(sounds[SoundPhase], config);
+			SoundPhase++;
+		}
+	} else if (soundPos != currentSoundPos) {
+		soundHandle->SetPosition(currentSoundPos);
+		core->GetAudioSpatialMonitor().UpdateSoundForHandle(soundHandle);
+		soundPos = currentSoundPos;
+	}
+}
+
+void ScriptedAnimation::IncrementPhase()
+{
+	if (Phase == P_HOLD && soundHandle && (SequenceFlags & IE_VVC_LOOP)) {
+		// kill looping sound
+		soundHandle->StopLooping();
+	}
+	Phase++;
+}
 
 bool ScriptedAnimation::UpdateDrawingState(orient_t orientation)
 {

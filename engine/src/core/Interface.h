@@ -328,6 +328,7 @@ public:
 	// replaces it with GemRB's SpatialMonitor.cpp.
 	struct SpatialMonitor {
 		void UpdateSoundEffects() {}
+		void UpdateSoundForHandle(const std::shared_ptr<PlaybackHandle>&) {}
 	};
 	SpatialMonitor& GetAudioSpatialMonitor() { return spatialMonitor; }
 	SpatialMonitor spatialMonitor;

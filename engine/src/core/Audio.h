@@ -23,6 +23,7 @@ public:
 	tick_t GetLengthMs() const { return 0; }
 	bool IsPlaying() const { return false; }
 	void SetPosition(const Point&) {}
+	void StopLooping() {}
 };
 
 // GemRB Audio/AudioBackend.h, the part the game calls before sound arrives (stage 12): the
