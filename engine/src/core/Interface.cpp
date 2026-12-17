@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+#include "Store.h"
+#include "DialogMgr.h"
+#include "Dialog.h"
+#include "script/GameScript.h"
 #include "KeyMap.h"
 #include "BAMFontManager.h"
 
@@ -188,6 +192,65 @@ void Interface::SetCurrentContainer(const Actor* actor, Container* arg, bool fla
 	}
 	CurrentContainer = arg;
 	UseContainer = flag;
+}
+
+Store* Interface::GetCurrentStore()
+{
+	return CurrentStore;
+}
+
+void Interface::CloseCurrentStore()
+{
+	gamedata->SaveStore(CurrentStore);
+	CurrentStore = nullptr;
+	GetDictionary().Set("BARTER_PC", 0);
+}
+
+Store* Interface::SetCurrentStore(const ResRef& resName, ieDword owner)
+{
+	if (CurrentStore) {
+		if (CurrentStore->Name == resName) {
+			return CurrentStore;
+		}
+
+		//not simply delete the old store, but save it
+		CloseCurrentStore();
+	}
+
+	CurrentStore = gamedata->GetStore(resName);
+	if (CurrentStore == nullptr) {
+		GetDictionary().Set("BARTER_PC", 0);
+		return nullptr;
+	}
+	// this is set when opening the store and not updated when changing PC
+	GetDictionary().Set("BARTER_PC", game->GetSelectedPCSingle());
+	if (owner) {
+		CurrentStore->SetOwnerID(owner);
+	}
+	return CurrentStore;
+}
+
+ieStrRef Interface::GetRumour(const ResRef& dlgref)
+{
+	PluginHolder<DialogMgr> dm = GetImporter<DialogMgr>(IE_DLG_CLASS_ID);
+	dm->Open(gamedata->GetResourceStream(dlgref, IE_DLG_CLASS_ID));
+	Holder<Dialog> dlg = dm->GetDialog();
+
+	if (!dlg) {
+		Log(LogLevel::Error, "Interface", "Cannot load dialog: {}", dlgref);
+		return ieStrRef(-1);
+	}
+	Scriptable* pc = game->GetSelectedPCSingle(false);
+
+	// forcefully rerandomize
+	RandomNumValue = RAND<int>();
+	ieStrRef ret = ieStrRef(-1);
+
+	int i = dlg->FindRandomState(pc);
+	if (i >= 0) {
+		ret = dlg->GetState(i)->StrRef;
+	}
+	return ret;
 }
 
 Actor* Interface::GetFirstSelectedPC(bool forced)

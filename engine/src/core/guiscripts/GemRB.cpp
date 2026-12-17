@@ -338,6 +338,20 @@ ieDword GetVar(const char* name)
 	return core->GetDictionary().Get(name, 0);
 }
 
+// GemRB.GetVar returns None for an unset variable
+std::optional<ieDword> GetVarOpt(const char* name)
+{
+	const int32_t* v = core->GetDictionary().Get(name);
+	if (!v) return std::nullopt;
+	return ieDword(*v);
+}
+
+// GemRB.SetVar(name, None) removes the variable
+void UnsetVar(const char* name)
+{
+	core->GetDictionary().Erase(name);
+}
+
 }
 
 // ---- GameCheck.py ----

@@ -4,6 +4,7 @@
 
 // Port of GemRB core/GameScript/Actions.cpp, made by tools/port_script_unit.py; the
 // definitions that need classes not ported yet are in deferred/Actions.cpp.txt.
+#include "Store.h"
 #include "GSUtils.h"
 
 #include "ScriptUnported.h"
@@ -7156,5 +7157,46 @@ void GameScript::RestoreZoomLevel(Scriptable* /*Sender*/, Holder<Action> /*param
 //
 // 471 PlaySoundThroughVoice(S:Sound*)
 // 	Plays the specified sound through the actor's voice channel.
+
+// ported from deferred/Actions.cpp.txt with the current store
+void GameScript::StartStore(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (core->GetCurrentStore()) {
+		return;
+	}
+	core->SetCurrentStore(parameters->resref0Parameter, Sender->GetGlobalID());
+	core->SetEventFlag(EF_OPENSTORE);
+	//sorry, i have absolutely no idea when i should do this :)
+	Sender->ReleaseCurrentAction();
+}
+
+void GameScript::ChangeStoreMarkup(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	bool has_current = false;
+	ResRef current;
+	ieDword owner;
+
+	Store* store = core->GetCurrentStore();
+	if (!store) {
+		store = core->SetCurrentStore(parameters->resref0Parameter, 0);
+	} else {
+		if (store->Name != parameters->resref0Parameter) {
+			//not the current store, we need some dirty hack
+			has_current = true;
+			current = store->Name;
+			owner = store->GetOwnerID();
+			store = core->SetCurrentStore(parameters->resref0Parameter, 0);
+		}
+	}
+	store->SellMarkup = parameters->int0Parameter;
+	store->BuyMarkup = parameters->int1Parameter;
+	// additional markup, is this depreciation? Yes
+	store->DepreciationRate = parameters->int2Parameter;
+	core->CloseCurrentStore(); // will also save it
+	if (has_current) {
+		//setting back old store (this will save our current store)
+		core->SetCurrentStore(current, owner);
+	}
+}
 
 }

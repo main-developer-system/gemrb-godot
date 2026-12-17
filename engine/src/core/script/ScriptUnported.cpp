@@ -61,13 +61,6 @@ int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::PCInStore(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PCInStore");
-	return 0;
-}
 
 void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -90,12 +83,6 @@ void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("AmbientActivate");
 }
 
-void GameScript::ChangeStoreMarkup(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ChangeStoreMarkup");
-}
 
 void GameScript::CreateCreatureObject(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -417,12 +404,6 @@ void GameScript::StartSong(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("StartSong");
 }
 
-void GameScript::StartStore(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartStore");
-}
 
 void GameScript::VerbalConstant(Scriptable* Sender, Holder<Action> parameters)
 {

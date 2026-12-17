@@ -785,10 +785,10 @@ static void ReadItemWindow(const GemRB::SlotItem& item, int pc)
 	OpenErrorWindow(ieStrRef(strref));
 }
 
-static void OpenItemWindow(const GemRB::SlotItem& /*slotItem*/)
+static void OpenItemWindow(const GemRB::SlotItem& slotItem)
 {
-	// bags are stores: GemRB.EnterStore comes with the store window
-	RunPending("InventoryCommon", "OpenItemWindow (GemRB.EnterStore)");
+	// Displays information about the item.
+	GemRB::EnterStore(slotItem.ItemResRef);
 }
 
 static void DialogItemWindow(const GemRB::SlotItem& slotItem, int pc)

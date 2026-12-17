@@ -42,6 +42,8 @@
 
 namespace ie {
 
+class Store;
+
 class KeyMap;
 
 class WorldMap;
@@ -342,6 +344,12 @@ public:
 	Container* CurrentContainer = nullptr;
 	bool UseContainer = false;
 	Container* GetCurrentContainer() { return CurrentContainer; }
+	// GemRB Interface: the store the GUI shows (stores, bags)
+	Store* CurrentStore = nullptr;
+	Store* GetCurrentStore();
+	void CloseCurrentStore();
+	Store* SetCurrentStore(const ResRef& resName, ieDword owner);
+	ieStrRef GetRumour(const ResRef& dlgref);
 	int CloseCurrentContainer();
 	void SetCurrentContainer(const Actor* actor, Container* arg, bool flag = false);
 	Actor* GetFirstSelectedPC(bool forced);
@@ -375,6 +383,7 @@ public:
 
 	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
 	void SetEventFlag(int flag) { EventFlag |= flag; }
+	void ResetEventFlag(int flag) { EventFlag &= ~flag; }
 	// GemRB Interface::LoadSprites: the cursors (MainCursorsImage's cycles) and the PST
 	// ground circle bitmaps; the Godot side draws them
 	ResRef MainCursorsImage;

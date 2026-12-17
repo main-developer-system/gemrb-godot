@@ -39,6 +39,13 @@ public:
 	std::shared_ptr<PlaybackHandle> Play(std::string_view resource, AudioPreset preset, SFXChannel channel);
 	// GemRB's overloads that take a finished AudioSettings config
 	std::shared_ptr<PlaybackHandle> Play(std::string_view resource, const AudioPlaybackConfig& config);
+	// GemRB AudioPlayback::PlaySpeech: one speech source, a new line stops the last. Until the
+	// audio backend arrives this plays like any other sound and returns no length.
+	time_t PlaySpeech(std::string_view resource, const AudioPlaybackConfig& config, bool /*interrupt*/ = true)
+	{
+		Play(resource, config);
+		return 0;
+	}
 	std::shared_ptr<PlaybackHandle> PlayDirectional(std::string_view resource, SFXChannel channel, const Point& point, orient_t orientation);
 	std::shared_ptr<PlaybackHandle> PlayDefaultSound(size_t index, const AudioPlaybackConfig& config)
 	{

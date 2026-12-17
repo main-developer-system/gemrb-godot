@@ -141,6 +141,8 @@ void GameSetProtagonistMode(int mode);
 Size GetSpriteSize(const ResRef& name);
 void SetVar(const char* name, ieDword value);
 ieDword GetVar(const char* name);
+std::optional<ieDword> GetVarOpt(const char* name);
+void UnsetVar(const char* name);
 void SetToken(const char* name, const String& value);
 String GetString(ieStrRef strref, int flags = 0);
 Holder<Sprite2D> GetSprite(const ResRef& name, int pal = -1, int cycle = 0, int frame = 0);
@@ -252,6 +254,70 @@ void SetupQuickItemSlot(int globalID, int qslotID, int slot, int headerIndex = 0
 int LearnSpell(int globalID, const ResRef& spell, int flags = 0, int booktype = -1, int level = -1);
 bool RemoveItem(int globalID, int slot, int count = 0);
 void PlayDefaultSound(int index, const char* channel = nullptr);
+// the store calls (GemRBItems.cpp)
+struct StoreInfo {
+	int StoreType = 0;
+	ieStrRef StoreName = ieStrRef::INVALID;
+	int StoreDrinkCount = 0, StoreCureCount = 0, StoreItemCount = 0, StoreCapacity = 0, StoreOwner = 0;
+	std::array<std::optional<int>, 4> StoreRoomPrices {}; // None for rooms the store lacks
+	std::array<std::optional<int>, 7> StoreButtons {};
+	int StoreFlags = 0;
+	ResRef TavernRumour, TempleRumour;
+	int IDPrice = 0, Lore = 0, Depreciation = 0, SellMarkup = 0, BuyMarkup = 0, StealFailure = 0;
+};
+struct StoreItem {
+	ResRef ItemResRef;
+	std::array<int, 3> Usages {};
+	ieDword Flags = 0;
+	int Purchased = 0;
+	int Amount = 0; // -1 for an infinite supply
+	ieStrRef ItemName = ieStrRef::INVALID, ItemDesc = ieStrRef::INVALID;
+	int Price = 0;
+};
+struct StoreDrink {
+	ieStrRef DrinkName = ieStrRef::INVALID;
+	int Price = 0;
+	int Strength = 0;
+};
+struct StoreCure {
+	ResRef CureResRef;
+	int Price = 0;
+	ieStrRef Description = ieStrRef::INVALID;
+};
+struct SpellInfo {
+	int SpellType = 0;
+	ieStrRef SpellName = ieStrRef::INVALID, SpellDesc = ieStrRef::INVALID;
+	ResRef SpellbookIcon;
+	int SpellExclusion = 0, SpellDivine = 0, SpellSchool = 0, SpellSecondary = 0, SpellLevel = 0;
+	ResRef Completion;
+	int SpellTargetType = 0, SpellLocation = 0, HeaderFlags = 0;
+	bool NonHostile = false;
+	ResRef SpellResRef;
+};
+void EnterStore(const ResRef& storeRef);
+void LeaveStore();
+void LoadRighthandStore(const ResRef& storeRef);
+void CloseRighthandStore();
+std::optional<StoreInfo> GetStore(bool rh = false);
+int IsValidStoreItem(int globalID, int slot, int type = 0);
+int FindStoreItem(const ResRef& resref);
+void SetPurchasedAmount(int slot, int amount, int type = 0);
+int ChangeStoreItem(int globalID, int slot, int action);
+std::optional<StoreItem> GetStoreItem(int index, bool rh = false);
+std::optional<StoreDrink> GetStoreDrink(int index);
+std::optional<StoreCure> GetStoreCure(int index);
+ieStrRef GetRumour(int percent, const ResRef& rumourRef);
+void StealFailed();
+std::vector<int> GetSlots(int globalID, int slotType, int flag = 1);
+std::optional<SpellInfo> GetSpell(const ResRef& resref, bool silent = false);
+int HasFeat(int globalID, int feat);
+void ApplySpell(int globalID, const ResRef& spell, int casterID = 0);
+int Roll(int dice, int size, int add);
+int IncreaseReputation(int donation);
+int GetAbilityBonus(int stat, int column, int value, int ex = 0);
+int GameGetReputation();
+void GameSetPartyGold(int gold, bool add = false);
+void SetPlayerStat(int globalID, unsigned int stat, long value, bool pcf = true);
 bool ValidTarget(int globalID, int flags);
 ResRef GetAvatarsValue(int globalID, int col);
 std::optional<int> GetCombatDetailsStyle(int globalID, int leftorright);
@@ -376,6 +442,11 @@ void SnapPortraitWindow(bool snap);
 
 namespace InventoryCommon {
 void OnDropItemToPC(int pc);
+}
+
+namespace GUISTORE {
+void OpenStoreWindow();
+void CloseStoreWindow();
 }
 
 namespace GUIINV {

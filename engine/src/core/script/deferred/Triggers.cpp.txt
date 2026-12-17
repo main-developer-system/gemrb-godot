@@ -34,14 +34,6 @@ int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
 	}
 }
 
-// ---- deferred: no member named 'GetCurrentStore' in 'ie::Interface'
-int GameScript::PCInStore(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	if (core->GetCurrentStore()) {
-		return 1;
-	}
-	return 0;
-}
 
 // ---- deferred: no member named 'GetCalendar' in 'ie::Interface'
 // gemrb extension

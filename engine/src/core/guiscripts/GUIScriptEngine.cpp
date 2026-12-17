@@ -63,6 +63,8 @@ const std::map<std::string, Function>& Functions()
 			 return Parameter();
 		 } },
 		{ "Clock.UpdateClock", Call<gs::Clock::UpdateClock> },
+		{ "GUISTORE.OpenStoreWindow", Call<gs::GUISTORE::OpenStoreWindow> },
+		{ "GUISTORE.CloseStoreWindow", Call<gs::GUISTORE::CloseStoreWindow> },
 		{ "MenuWindow.RestPress", Call<gs::MenuWindow::RestPress> },
 		{ "MenuWindow.AIPress", [](const auto&) {
 			 gs::MenuWindow::AIPress();

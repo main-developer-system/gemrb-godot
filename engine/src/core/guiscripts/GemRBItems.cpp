@@ -20,6 +20,9 @@
 #include "Label.h"
 #include "Log.h"
 #include "Map.h"
+#include "Spell.h"
+#include "Store.h"
+#include "ie_feats.h"
 #include "PalettedImageMgr.h"
 #include "SClassID.h"
 #include "script/GSUtils.h"
@@ -955,6 +958,829 @@ std::optional<int> GetCombatDetailsStyle(int globalID, int leftorright)
 		return std::nullopt;
 	}
 	return style;
+}
+
+
+// ---------------------------------------------------------------- stores
+// GemRB GUIScript.cpp: the store calls GUISTORE uses
+
+static Store* rhstore = nullptr;
+
+static Store* CurrentStoreOrThrow()
+{
+	Store* store = core->GetCurrentStore();
+	if (!store) throw std::runtime_error("No current store!");
+	return store;
+}
+
+// GemRB_EnterStore
+void EnterStore(const ResRef& storeRef)
+{
+	//stores are cached, bags could be opened while in shops
+	//so better just switch to the requested store silently
+	//the core will be intelligent enough to not do excess work
+	core->SetCurrentStore(storeRef, 0);
+
+	core->SetEventFlag(EF_OPENSTORE);
+}
+
+// GemRB_LeaveStore
+void LeaveStore()
+{
+	core->CloseCurrentStore();
+	core->ResetEventFlag(EF_OPENSTORE);
+	core->SetEventFlag(EF_PORTRAIT);
+}
+
+// GemRB_LoadRighthandStore
+void LoadRighthandStore(const ResRef& storeRef)
+{
+	Store* newrhstore = core->gamedata->GetStore(storeRef);
+	if (rhstore && rhstore != newrhstore) {
+		core->gamedata->SaveStore(rhstore);
+	}
+	rhstore = newrhstore;
+}
+
+// GemRB_CloseRighthandStore
+void CloseRighthandStore()
+{
+	core->gamedata->SaveStore(rhstore);
+	rhstore = nullptr;
+}
+
+constexpr size_t STORE_BUTTON_COUNT = 7;
+using StoreButtons = std::array<StoreActionType, STORE_BUTTON_COUNT>;
+static EnumArray<StoreType, StoreButtons> storebuttons {
+	StoreButtons { //store
+		       StoreActionType::BuySell,
+		       StoreActionType::Identify | StoreActionType::Optional,
+		       StoreActionType::Steal | StoreActionType::Optional,
+		       StoreActionType::Donate | StoreActionType::Optional,
+		       StoreActionType::Cure | StoreActionType::Optional,
+		       StoreActionType::Drink | StoreActionType::Optional,
+		       StoreActionType::RoomRent | StoreActionType::Optional },
+	StoreButtons { // tavern
+		       StoreActionType::Drink,
+		       StoreActionType::BuySell | StoreActionType::Optional,
+		       StoreActionType::Identify | StoreActionType::Optional,
+		       StoreActionType::Steal | StoreActionType::Optional,
+		       StoreActionType::Donate | StoreActionType::Optional,
+		       StoreActionType::Cure | StoreActionType::Optional,
+		       StoreActionType::RoomRent | StoreActionType::Optional },
+	StoreButtons { // inn
+		       StoreActionType::RoomRent,
+		       StoreActionType::BuySell | StoreActionType::Optional,
+		       StoreActionType::Drink | StoreActionType::Optional,
+		       StoreActionType::Steal | StoreActionType::Optional,
+		       StoreActionType::Identify | StoreActionType::Optional,
+		       StoreActionType::Donate | StoreActionType::Optional,
+		       StoreActionType::Cure | StoreActionType::Optional },
+	StoreButtons { // temple
+		       StoreActionType::Cure,
+		       StoreActionType::Donate | StoreActionType::Optional,
+		       StoreActionType::BuySell | StoreActionType::Optional,
+		       StoreActionType::Identify | StoreActionType::Optional,
+		       StoreActionType::Steal | StoreActionType::Optional,
+		       StoreActionType::Drink | StoreActionType::Optional,
+		       StoreActionType::RoomRent | StoreActionType::Optional },
+	StoreButtons { // iwd container
+		       StoreActionType::BuySell,
+		       StoreActionType::None, StoreActionType::None, StoreActionType::None, StoreActionType::None, StoreActionType::None, StoreActionType::None },
+	StoreButtons { // no need to steal from your own container (original engine had STEAL instead of DRINK)
+		       StoreActionType::BuySell,
+		       StoreActionType::Identify | StoreActionType::Optional,
+		       StoreActionType::Drink | StoreActionType::Optional,
+		       StoreActionType::Cure | StoreActionType::Optional,
+		       StoreActionType::None, StoreActionType::None, StoreActionType::None },
+	StoreButtons { // gemrb specific store type: (temple 2), added steal, removed identify
+		       StoreActionType::BuySell,
+		       StoreActionType::Steal | StoreActionType::Optional,
+		       StoreActionType::Donate | StoreActionType::Optional,
+		       StoreActionType::Cure | StoreActionType::Optional,
+		       StoreActionType::None, StoreActionType::None, StoreActionType::None }
+};
+
+//buy/sell, identify, steal, cure, donate, drink, rent
+static const EnumArray<StoreActionType, StoreActionFlags> storeBits { StoreActionFlags::Buy | StoreActionFlags::Sell, StoreActionFlags::ID, StoreActionFlags::Steal,
+								      StoreActionFlags::Cure, StoreActionFlags::Donate, StoreActionFlags::Drink, StoreActionFlags::Rent };
+
+// GemRB_GetStore
+std::optional<StoreInfo> GetStore(bool rh)
+{
+	Store* store = rh ? rhstore : core->GetCurrentStore();
+	if (!store) {
+		return std::nullopt;
+	}
+	if (store->Type > StoreType::Bag) {
+		store->Type = StoreType::Bag;
+	}
+
+	StoreInfo info;
+	info.StoreType = static_cast<int>(store->Type);
+	info.StoreName = store->StoreName;
+	info.StoreDrinkCount = int(store->DrinksCount);
+	info.StoreCureCount = int(store->CuresCount);
+	info.StoreItemCount = store->GetRealStockSize();
+	info.StoreCapacity = int(store->Capacity);
+	info.StoreOwner = int(store->GetOwnerID());
+	for (size_t i = 0; i < 4; i++) {
+		ieDword bit = 1 << i;
+		if (store->AvailableRooms & bit) {
+			info.StoreRoomPrices[i] = int(store->RoomPrices[i]);
+		}
+	}
+
+	size_t i = 0;
+	for (auto bit : storebuttons[store->Type]) {
+		if (bool(bit & StoreActionType::Optional)) {
+			bit &= ~StoreActionType::Optional;
+			//check if the type was disabled
+			if (!(store->Flags & storeBits[bit])) {
+				continue;
+			}
+		} else if (bit == StoreActionType::None) {
+			continue;
+		}
+		info.StoreButtons[i++] = int(under_t<StoreActionType>(bit));
+	}
+
+	info.StoreFlags = int(under_t<StoreActionFlags>(store->Flags));
+	info.TavernRumour = store->RumoursTavern;
+	info.TempleRumour = store->RumoursTemple;
+	info.IDPrice = int(store->IDPrice);
+	info.Lore = int(store->Lore);
+	info.Depreciation = int(store->DepreciationRate);
+	info.SellMarkup = int(store->SellMarkup);
+	info.BuyMarkup = int(store->BuyMarkup);
+	info.StealFailure = int(store->StealFailureChance);
+	return info;
+}
+
+// GemRB_IsValidStoreItem
+int IsValidStoreItem(int globalID, int Slot, int type)
+{
+	const Actor* actor = GetActor(globalID);
+	const Store* store = CurrentStoreOrThrow();
+
+	ResRef ItemResRef;
+	ieDword Flags;
+
+	if (type) {
+		const STOItem* si = nullptr;
+		if (type != 2) {
+			si = store->GetItem(Slot, true);
+		} else if (rhstore) {
+			si = rhstore->GetItem(Slot, true);
+		}
+		if (!si) {
+			return 0;
+		}
+		ItemResRef = si->ItemResRef;
+		Flags = si->Flags;
+	} else {
+		const CREItem* si = actor->inventory.GetSlotItem(core->QuerySlot(Slot));
+		if (!si) {
+			return 0;
+		}
+		ItemResRef = si->ItemResRef;
+		Flags = si->Flags;
+	}
+	const Item* item = core->gamedata->GetItem(ItemResRef, true);
+	if (!item) {
+		Log(LogLevel::Error, "GUIScript", "Invalid resource reference: {}", ItemResRef);
+		return 0;
+	}
+
+	StoreActionFlags ret = store->AcceptableItemType(item->ItemType, Flags, type == 0 || type == 2);
+	if (actor->GetBase(IE_PICKPOCKET) <= 0) {
+		ret &= ~StoreActionFlags::Steal;
+	}
+
+	//don't allow putting a bag into itself
+	if (ItemResRef == store->Name) {
+		ret &= ~StoreActionFlags::Sell;
+	}
+	//this is a hack to report on selected items
+	if (Flags & IE_INV_ITEM_SELECTED) {
+		ret |= StoreActionFlags::Select;
+	}
+
+	//don't allow overstuffing bags
+	if (store->Capacity && store->Capacity <= store->GetRealStockSize()) {
+		ret = (ret | StoreActionFlags::Capacity) & ~StoreActionFlags::Sell;
+	}
+
+	//buying into bags respects bags' limitations
+	if (rhstore && type != 0) {
+		StoreActionFlags accept = rhstore->AcceptableItemType(item->ItemType, Flags, true);
+		if (!(accept & StoreActionFlags::Sell)) {
+			ret &= ~StoreActionFlags::Buy;
+		}
+		//probably won't happen in sane games, but doesn't hurt to check
+		if (!(accept & StoreActionFlags::Buy)) {
+			ret &= ~StoreActionFlags::Sell;
+		}
+
+		if (rhstore->Capacity && rhstore->Capacity <= rhstore->GetRealStockSize()) {
+			ret = (ret | StoreActionFlags::Capacity) & ~StoreActionFlags::Buy;
+		}
+	}
+
+	core->gamedata->FreeItem(item, ItemResRef, false);
+	return int(under_t<StoreActionFlags>(ret));
+}
+
+// GemRB_FindStoreItem
+int FindStoreItem(const ResRef& resref)
+{
+	const Store* store = CurrentStoreOrThrow();
+
+	int Slot = int(store->FindItem(resref, false));
+	if (Slot == -1) {
+		return 0;
+	}
+	const STOItem* si = store->GetItem(Slot, true);
+	if (!si) {
+		// shouldn't be possible, item vanished
+		return 0;
+	}
+
+	if (si->InfiniteSupply == -1) {
+		// change this if it is ever needed for something else than depreciation calculation
+		return 0;
+	} else {
+		return int(si->AmountInStock);
+	}
+}
+
+// GemRB_SetPurchasedAmount
+void SetPurchasedAmount(int Slot, int tmp, int type)
+{
+	ieDword amount = (ieDword) tmp;
+	const Store* store = type ? rhstore : core->GetCurrentStore();
+	if (!store) {
+		throw std::runtime_error("No current store!");
+	}
+	STOItem* si = store->GetItem(Slot, true);
+	if (!si) {
+		throw std::runtime_error("Store item not found!");
+	}
+
+	if (si->InfiniteSupply != -1) {
+		if (si->AmountInStock < amount) {
+			amount = si->AmountInStock;
+		}
+	}
+	si->PurchasedAmount = static_cast<ieWord>(amount);
+	if (amount) {
+		si->Flags |= IE_INV_ITEM_SELECTED;
+	} else {
+		si->Flags &= ~IE_INV_ITEM_SELECTED;
+	}
+}
+
+// a bunch of duplicated code moved from GemRB_ChangeStoreItem()
+static int SellBetweenStores(STOItem* si, StoreActionFlags action, Store* store)
+{
+	CREItem ci(si);
+	ci.Flags &= ~IE_INV_ITEM_SELECTED;
+	if (action == StoreActionFlags::Steal) {
+		ci.Flags |= IE_INV_ITEM_STOLEN;
+	}
+
+	while (si->PurchasedAmount) {
+		//store/bag is at full capacity
+		if (store->Capacity && (store->Capacity <= store->GetRealStockSize())) {
+			Log(LogLevel::Message, "GUIScript", "Store is full.");
+			return ASI_FAILED;
+		}
+		if (si->InfiniteSupply != -1) {
+			if (!si->AmountInStock) {
+				break;
+			}
+			si->AmountInStock--;
+		}
+		si->PurchasedAmount--;
+		store->AddItem(&ci);
+	}
+	return ASI_SUCCESS;
+}
+
+static int ChangeSelectedStoreItem(Store* store, int slot, Actor* actor, StoreActionFlags action)
+{
+	int res = ASI_FAILED;
+
+	switch (action) {
+		case StoreActionFlags::Buy:
+		case StoreActionFlags::Steal:
+			{
+				STOItem* si = store->GetItem(slot, true);
+				if (!si) {
+					throw std::runtime_error("Store item not found!");
+				}
+				si->Flags ^= IE_INV_ITEM_SELECTED;
+				if (si->Flags & IE_INV_ITEM_SELECTED) {
+					si->PurchasedAmount = 1;
+				} else {
+					si->PurchasedAmount = 0;
+				}
+				res = ASI_SUCCESS;
+				break;
+			}
+		case StoreActionFlags::Sell:
+		case StoreActionFlags::ID:
+			{
+				if (!rhstore) {
+					//this is not removeitem, because the item is just marked
+					CREItem* si = actor->inventory.GetSlotItem(core->QuerySlot(slot));
+					if (!si) {
+						throw std::runtime_error("Item not found!");
+					}
+					si->Flags ^= IE_INV_ITEM_SELECTED;
+				} else {
+					STOItem* si = rhstore->GetItem(slot, true);
+					if (!si) {
+						throw std::runtime_error("Bag item not found!");
+					}
+					si->Flags ^= IE_INV_ITEM_SELECTED;
+					if (si->Flags & IE_INV_ITEM_SELECTED) {
+						si->PurchasedAmount = 1;
+					} else {
+						si->PurchasedAmount = 0;
+					}
+				}
+				res = ASI_SUCCESS;
+				break;
+			}
+		default:
+			break;
+	}
+	return res;
+}
+
+static int ChangeStoreItem(Store* store, int slot, Actor* actor, StoreActionFlags action)
+{
+	int res = ASI_FAILED;
+
+	switch (action) {
+		case StoreActionFlags::Steal:
+		case StoreActionFlags::Buy:
+			{
+				STOItem* si = store->GetItem(slot, true);
+				if (!si) {
+					throw std::runtime_error("Store item not found!");
+				}
+				//always stealing only one item
+				if (action == StoreActionFlags::Steal) {
+					si->PurchasedAmount = 1;
+				}
+				if (!rhstore) {
+					//the amount of items is stored in si->PurchasedAmount
+					//it will adjust AmountInStock/PurchasedAmount
+					actor->inventory.AddStoreItem(si, action == StoreActionFlags::Steal ? StoreActionType::Steal : StoreActionType::BuySell);
+				} else {
+					SellBetweenStores(si, action, rhstore);
+				}
+				if (si->PurchasedAmount) {
+					//was not able to buy it due to lack of space
+					res = ASI_FAILED;
+					break;
+				}
+				// save the resref, since the pointer may get freed
+				ResRef itemResRef = si->ItemResRef;
+				//if no item remained, remove it
+				if (si->AmountInStock) {
+					si->Flags &= ~IE_INV_ITEM_SELECTED;
+				} else {
+					store->RemoveItem(si);
+					delete si;
+				}
+
+				// play the item's inventory sound
+				ResRef SoundItem;
+				OverrideSound(itemResRef, SoundItem, IS_DROP);
+				if (!SoundItem.IsEmpty()) {
+					// speech means we'll only play the last sound if multiple items were bought
+					core->GetAudioPlayback().PlaySpeech(SoundItem.c_str(), core->GetAudioSettings().ConfigPresetScreenAction(SFXChannel::GUI));
+				}
+				res = ASI_SUCCESS;
+				break;
+			}
+		case StoreActionFlags::ID:
+			{
+				if (!rhstore) {
+					CREItem* si = actor->inventory.GetSlotItem(core->QuerySlot(slot));
+					if (!si) {
+						throw std::runtime_error("Item not found!");
+					}
+					si->Flags |= IE_INV_ITEM_IDENTIFIED;
+				} else {
+					STOItem* si = rhstore->GetItem(slot, true);
+					if (!si) {
+						throw std::runtime_error("Bag item not found!");
+					}
+					si->Flags |= IE_INV_ITEM_IDENTIFIED;
+				}
+				res = ASI_SUCCESS;
+				break;
+			}
+		case StoreActionFlags::Sell:
+			{
+				//store/bag is at full capacity
+				if (store->Capacity && (store->Capacity <= store->GetRealStockSize())) {
+					Log(LogLevel::Message, "GUIScript", "Store is full.");
+					res = ASI_FAILED;
+					break;
+				}
+
+				if (rhstore) {
+					STOItem* si = rhstore->GetItem(slot, true);
+					if (!si) {
+						throw std::runtime_error("Bag item not found!");
+					}
+					res = SellBetweenStores(si, action, store);
+
+					//if no item remained, remove it
+					if (si->AmountInStock) {
+						si->Flags &= ~IE_INV_ITEM_SELECTED;
+					} else {
+						rhstore->RemoveItem(si);
+						delete si;
+					}
+				} else {
+					//this is removeitem, because the item leaves our inventory
+					CREItem* si = actor->inventory.RemoveItem(core->QuerySlot(slot));
+					if (!si) {
+						throw std::runtime_error("Item not found!");
+					}
+					//well, it shouldn't be sold at all, but if it is here
+					//it will vanish!!!
+					if (!si->Expired && (si->Flags & IE_INV_ITEM_RESELLABLE)) {
+						si->Flags &= ~IE_INV_ITEM_SELECTED;
+						store->AddItem(si);
+					}
+					delete si;
+					res = ASI_SUCCESS;
+				}
+				break;
+			}
+		default:
+			break;
+	}
+	return res;
+}
+
+// GemRB_ChangeStoreItem
+int ChangeStoreItem(int globalID, int slot, int actint)
+{
+	Actor* actor = GetActor(globalID);
+	Store* store = CurrentStoreOrThrow();
+
+	StoreActionFlags action = static_cast<StoreActionFlags>(actint);
+	if (bool(action & StoreActionFlags::Select)) {
+		return ChangeSelectedStoreItem(store, slot, actor, action ^ StoreActionFlags::Select);
+	}
+
+	return ChangeStoreItem(store, slot, actor, action);
+}
+
+// GemRB_GetStoreItem
+std::optional<StoreItem> GetStoreItem(int index, bool rh)
+{
+	const Store* store = rh ? rhstore : core->GetCurrentStore();
+	if (!store) {
+		throw std::runtime_error("No current store!");
+	}
+	if (index >= store->GetRealStockSize()) {
+		Log(LogLevel::Warning, "GUIScript", "Item is not available???");
+		return std::nullopt;
+	}
+
+	const STOItem* si = store->GetItem(index, true);
+	if (!si) {
+		Log(LogLevel::Warning, "GUIScript", "Item is not available???");
+		return std::nullopt;
+	}
+
+	StoreItem out;
+	out.ItemResRef = si->ItemResRef;
+	out.Usages = { int(si->Usages[0]), int(si->Usages[1]), int(si->Usages[2]) };
+	out.Flags = si->Flags;
+	out.Purchased = int(si->PurchasedAmount);
+
+	if (si->InfiniteSupply == -1) {
+		out.Amount = -1;
+	} else {
+		out.Amount = int(si->AmountInStock);
+	}
+
+	const Item* item = core->gamedata->GetItem(si->ItemResRef, true);
+	if (!item) {
+		Log(LogLevel::Warning, "GUIScript", "Item is not available???");
+		return std::nullopt;
+	}
+
+	int identified = !!(si->Flags & IE_INV_ITEM_IDENTIFIED);
+	out.ItemName = item->GetItemName(identified);
+	out.ItemDesc = item->GetItemDesc(identified);
+
+	int price = int(item->Price * store->SellMarkup / 100);
+	// depreciation is handled on the GUISTORE side
+
+	price *= si->Usages[0];
+
+	//is this correct?
+	if (price < 1) {
+		price = 1;
+	}
+	out.Price = price;
+
+	core->gamedata->FreeItem(item, si->ItemResRef, false);
+	return out;
+}
+
+// GemRB_GetStoreDrink
+std::optional<StoreDrink> GetStoreDrink(int index)
+{
+	const Store* store = CurrentStoreOrThrow();
+	if (index >= (int) store->DrinksCount) {
+		return std::nullopt;
+	}
+
+	const STODrink* drink = store->GetDrink(index);
+	return StoreDrink { drink->DrinkName, int(drink->Price), int(drink->Strength) };
+}
+
+static ieStrRef GetSpellDesc(const ResRef& CureResRef)
+{
+	AutoTable tab = core->gamedata->LoadTable("speldesc");
+	if (!tab) {
+		return ieStrRef::INVALID;
+	}
+	return tab->QueryFieldAsStrRef(CureResRef, "DESCRIPTION");
+}
+
+// GemRB_GetStoreCure
+std::optional<StoreCure> GetStoreCure(int index)
+{
+	const Store* store = CurrentStoreOrThrow();
+	if (index >= (int) store->CuresCount) {
+		return std::nullopt;
+	}
+	const STOCure* cure = store->GetCure(index);
+	return StoreCure { cure->CureResRef, int(cure->Price), GetSpellDesc(cure->CureResRef) };
+}
+
+// GemRB_GetRumour
+ieStrRef GetRumour(int percent, const ResRef& rumourRef)
+{
+	if (RAND(0, 99) >= percent) {
+		return ieStrRef(-1);
+	}
+
+	return core->GetRumour(rumourRef);
+}
+
+// GemRB_StealFailed
+void StealFailed()
+{
+	ie::Game* game = core->GetGame();
+	if (!game) throw std::runtime_error("No game loaded!");
+
+	const Store* store = CurrentStoreOrThrow();
+	const Map* map = game->GetCurrentArea();
+	if (!map) throw std::runtime_error("No current area!");
+
+	Actor* owner = map->GetActorByGlobalID(store->GetOwnerID());
+	if (!owner) owner = game->GetActorByGlobalID(store->GetOwnerID());
+	if (!owner) {
+		Log(LogLevel::Warning, "GUIScript", "No owner found!");
+		return;
+	}
+	const Actor* attacker = game->FindPC(game->GetSelectedPCSingle());
+	if (!attacker) {
+		Log(LogLevel::Warning, "GUIScript", "No thief found!");
+		return;
+	}
+
+	// apply the reputation penalty
+	int repmod = core->gamedata->GetReputationMod(2);
+	if (repmod) {
+		game->SetReputation(game->Reputation + repmod);
+	}
+
+	//not sure if this is ok
+	//owner->LastDisarmFailed = attacker->GetGlobalID();
+	if (core->HasFeature(GFFlags::STEAL_IS_ATTACK)) {
+		owner->AttackedBy(attacker);
+	}
+	owner->AddTrigger(TriggerEntry(trigger_stealfailed, attacker->GetGlobalID()));
+}
+
+// GemRB_GetSlots
+std::vector<int> GetSlots(int globalID, int SlotType, int flag)
+{
+	const Actor* actor = GetActor(globalID);
+
+	std::vector<int> out;
+	int MaxCount = static_cast<int>(core->SlotTypes);
+	for (int i = 0; i < MaxCount; i++) {
+		int id = core->QuerySlot(i);
+		if ((core->QuerySlotType(id) & (ieDword) SlotType) != (ieDword) SlotType) {
+			continue;
+		}
+		const CREItem* slot = actor->inventory.GetSlotItem(id);
+		if (flag) {
+			if (flag < 0 && slot) continue;
+			if (flag > 0 && !slot) continue;
+		}
+		out.push_back(i);
+	}
+	return out;
+}
+
+// GemRB_GetSpell
+std::optional<SpellInfo> GetSpell(const ResRef& resref, bool silent)
+{
+	if (silent && !core->gamedata->Exists(resref, IE_SPL_CLASS_ID, true)) {
+		return std::nullopt;
+	}
+
+	const Spell* spell = core->gamedata->GetSpell(resref, silent);
+	if (!spell) {
+		return std::nullopt;
+	}
+
+	SpellInfo info;
+	info.SpellType = int(spell->SpellType);
+	info.SpellName = spell->SpellName;
+	info.SpellDesc = spell->SpellDesc;
+	info.SpellbookIcon = spell->SpellbookIcon;
+	info.SpellExclusion = int(spell->ExclusionSchool); //this will list school exclusions and alignment
+	info.SpellDivine = int(spell->PriestType); //this will tell apart a priest spell from a druid spell
+	info.SpellSchool = int(spell->PrimaryType);
+	info.SpellSecondary = int(spell->SecondaryType);
+	info.SpellLevel = int(spell->SpellLevel);
+	info.Completion = spell->CompletionSound;
+	info.SpellTargetType = int(spell->GetExtHeader(0)->Target);
+	info.SpellLocation = int(spell->GetExtHeader(0)->Location);
+	info.HeaderFlags = int(spell->Flags);
+	info.NonHostile = !(spell->Flags & SF_HOSTILE) && !spell->ContainsDamageOpcode();
+	info.SpellResRef = spell->Name;
+	core->gamedata->FreeSpell(spell, resref, false);
+	return info;
+}
+
+// GemRB_HasFeat
+int HasFeat(int globalID, int featindex)
+{
+	const Actor* actor = GetActor(globalID);
+	return actor->GetFeat(static_cast<Feat>(featindex));
+}
+
+// GemRB_ApplySpell
+void ApplySpell(int globalID, const ResRef& spell, int casterID)
+{
+	Actor* actor = GetActor(globalID);
+	ie::Game* game = core->GetGame();
+
+	Actor* caster = nullptr;
+	const Map* map = game->GetCurrentArea();
+	if (casterID < 1000) {
+		caster = game->FindPC(casterID);
+	} else if (map) {
+		caster = map->GetActorByGlobalID(casterID);
+	}
+	if (!caster) caster = game->GetActorByGlobalID(casterID);
+	if (!caster) caster = actor;
+
+	core->ApplySpell(spell, actor, caster, 0);
+}
+
+// GemRB_Roll
+int Roll(int Dice, int Size, int Add)
+{
+	return core->Roll(Dice, Size, Add);
+}
+
+// GemRB_IncreaseReputation
+int IncreaseReputation(int Donation)
+{
+	ie::Game* game = core->GetGame();
+	if (!game) throw std::runtime_error("No game loaded!");
+
+	int Limit = core->gamedata->GetReputationMod(8);
+	if (Limit > Donation) {
+		return 0;
+	}
+	int Increase = core->gamedata->GetReputationMod(4);
+	if (Increase) {
+		game->SetReputation(game->Reputation + Increase);
+	}
+	return Increase;
+}
+
+// GemRB_GetAbilityBonus
+int GetAbilityBonus(int stat, int column, int value, int ex)
+{
+	ie::Game* game = core->GetGame();
+	if (!game) throw std::runtime_error("No game loaded!");
+
+	const Actor* actor = game->FindPC(game->GetSelectedPCSingle());
+	if (!actor) {
+		throw std::runtime_error("Actor not found!");
+	}
+
+	switch (stat) {
+		case IE_STR:
+			return core->GetStrengthBonus(column, value, ex);
+		case IE_INT:
+			return core->GetIntelligenceBonus(column, value);
+		case IE_DEX:
+			return core->GetDexterityBonus(column, value);
+		case IE_CON:
+			return core->GetConstitutionBonus(column, value);
+		case IE_CHR:
+			return core->GetCharismaBonus(column, value);
+		case IE_LORE:
+			return core->GetLoreBonus(column, value);
+		case IE_REPUTATION: //both chr and reputation affect the reaction, but chr is already taken
+			return GetReaction(actor, nullptr); // this is used only for display, so the null is fine
+		case IE_WIS:
+			return core->GetWisdomBonus(column, value);
+		default:
+			throw std::runtime_error("Invalid ability!");
+	}
+}
+
+// GemRB_GameGetReputation
+int GameGetReputation()
+{
+	ie::Game* game = core->GetGame();
+	if (!game) throw std::runtime_error("No game loaded!");
+	return (int) game->Reputation;
+}
+
+// GemRB_GameSetPartyGold
+void GameSetPartyGold(int Gold, bool flag)
+{
+	ie::Game* game = core->GetGame();
+	if (!game) throw std::runtime_error("No game loaded!");
+
+	if (flag) {
+		game->AddGold(Gold);
+	} else {
+		game->PartyGold = Gold;
+	}
+}
+
+// GemRB SetCreatureStat
+//bit used in SetCreatureStat to access some fields
+#define EXTRASETTINGS 0x1000
+
+static int SetCreatureStat(Actor* actor, unsigned int StatID, Actor::stat_t StatValue, bool pcf)
+{
+	// special AC handling
+	if (StatID == IE_ARMORCLASS) {
+		actor->AC.SetNatural(StatValue);
+		return 1;
+	} else if (StatID == IE_TOHIT) {
+		actor->ToHit.SetBase(StatValue);
+		return 1;
+	}
+	//this is a hack, if more PCStats fields are needed, improve it
+	if (StatID & EXTRASETTINGS) {
+		const auto& ps = actor->PCStats;
+		if (!ps) {
+			return 0;
+		}
+		StatID &= 15;
+		ps->ExtraSettings[StatID] = StatValue;
+		actor->ApplyExtraSettings();
+		return 1;
+	}
+
+	// handle pst's weird visual range
+	if (StatID == IE_LEVELFIGHTER && core->HasFeature(GFFlags::PST_STATE_FLAGS) && actor->GetStat(IE_SPECIFIC) == 2) {
+		Scriptable::VOODOO_VISUAL_RANGE = (14 + StatValue) * 2;
+	}
+
+	if (pcf) {
+		actor->SetBase(StatID, StatValue);
+	} else {
+		actor->SetBaseNoPCF(StatID, StatValue);
+	}
+	actor->CreateDerivedStats();
+	return 1;
+}
+
+// GemRB_SetPlayerStat
+void SetPlayerStat(int globalID, unsigned int StatID, long StatValue, bool pcf)
+{
+	Actor* actor = GetActor(globalID);
+	//Setting the creature's base stat
+	SetCreatureStat(actor, StatID, static_cast<Actor::stat_t>(StatValue), pcf);
 }
 
 }

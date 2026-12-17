@@ -4810,4 +4810,12 @@ int GameScript::Reset(Scriptable* Sender, const Trigger* parameters)
 	return Sender->MatchTrigger(trigger_reset, trap->GetGlobalID());
 }
 
+int GameScript::PCInStore(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	if (core->GetCurrentStore()) {
+		return 1;
+	}
+	return 0;
+}
+
 }
