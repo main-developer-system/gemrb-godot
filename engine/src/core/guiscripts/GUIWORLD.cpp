@@ -48,7 +48,7 @@ void DialogStarted()
 {
 	// try to force-close anything which is open
 	GUICommonWindows::CloseTopWindow();
-	RunPending("Container", "CloseContainerWindow");
+	GUIContainer::CloseContainerWindow();
 
 	// opening control size to maximum, enabling dialog window
 	CommonWindow::SetGameGUIHidden(false);

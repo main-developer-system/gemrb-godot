@@ -245,6 +245,7 @@ int GetEquippedAmmunition(int globalID);
 int GetMaxEncumbrance(int globalID);
 int GameGetPartyGold();
 void LeaveContainer();
+void ChangeContainerItem(int globalID, int slot, int action);
 bool EvaluateString(const char* string, bool quiet = false);
 void SetGlobal(const char* variable, const char* context, int value);
 bool ChangeItemFlag(int globalID, int slot, int flags, BitOp mode);
@@ -443,6 +444,11 @@ void SnapPortraitWindow(bool snap);
 
 namespace InventoryCommon {
 void OnDropItemToPC(int pc);
+}
+
+namespace GUIContainer { // Container.py
+void OpenContainerWindow();
+void CloseContainerWindow();
 }
 
 namespace GUISTORE {

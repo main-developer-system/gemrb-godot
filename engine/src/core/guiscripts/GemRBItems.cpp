@@ -9,6 +9,7 @@
 #include "Audio.h"
 #include "CharAnimations.h"
 #include "Container.h"
+#include "TileMap.h"
 #include "DisplayMessage.h"
 #include "EffectQueue.h"
 #include "Game.h"
@@ -689,6 +690,101 @@ int GameGetPartyGold()
 void LeaveContainer()
 {
 	core->CloseCurrentContainer();
+}
+
+// GemRB_ChangeContainerItem
+void ChangeContainerItem(int globalID, int Slot, int action)
+{
+	ie::Game* game = core->GetGame();
+	if (!game) throw std::runtime_error("No game loaded!");
+
+	Container* container;
+	Actor* actor = nullptr;
+
+	if (globalID) {
+		if (globalID > 1000) {
+			actor = game->GetActorByGlobalID(globalID);
+		} else {
+			actor = game->FindPC(globalID);
+		}
+		if (!actor) throw std::runtime_error("Actor not found!");
+		const Map* map = actor->GetCurrentArea();
+		if (!map) throw std::runtime_error("No current area!");
+		container = map->TMap->GetContainer(actor->Pos, IE_CONTAINER_PILE);
+	} else {
+		actor = core->GetFirstSelectedPC(false);
+		container = core->GetCurrentContainer();
+	}
+	if (!actor) throw std::runtime_error("Actor not found!");
+	if (!container) throw std::runtime_error("No current container!");
+
+	ResRef Sound;
+	CREItem* si;
+	int res;
+
+	if (action) { //get stuff from container
+		if (Slot < 0 || Slot >= int(container->inventory.GetSlotCount())) {
+			throw std::runtime_error("Invalid Container slot!");
+		}
+
+		si = container->inventory.GetSlotItem(Slot);
+		res = core->CanMoveItem(si);
+		if (!res) { //cannot move
+			Log(LogLevel::Message, "GUIScript", "Cannot move item, it is undroppable!");
+			return;
+		}
+
+		// check for full inventory up front to prevent unnecessary shuffling of container
+		// items; note that shuffling will still occur when picking up stacked items where
+		// not the entire stack fits
+		if (res == -1) { // not gold
+			if (actor->inventory.FindCandidateSlot(SLOT_INVENTORY, 0, si->ItemResRef) == -1) {
+				return;
+			}
+		}
+
+		//this will update the container
+		si = container->RemoveItem(Slot, 0);
+		if (!si) {
+			Log(LogLevel::Warning, "GUIScript", "Cannot move item, there is something weird!");
+			return;
+		}
+		OverrideSound(si->ItemResRef, Sound, IS_DROP);
+		if (res != -1) { //it is gold!
+			game->PartyGold += res;
+			delete si;
+		} else {
+			res = actor->inventory.AddSlotItem(si, SLOT_ONLYINVENTORY);
+			if (res != ASI_SUCCESS) { //putting it back
+				container->AddItem(si);
+			}
+		}
+	} else { //put stuff in container, simple!
+		res = core->CanMoveItem(actor->inventory.GetSlotItem(core->QuerySlot(Slot)));
+		if (!res) { //cannot move
+			Log(LogLevel::Message, "GUIScript", "Cannot move item, it is undroppable!");
+			return;
+		}
+
+		si = actor->inventory.RemoveItem(core->QuerySlot(Slot));
+		if (!si) {
+			Log(LogLevel::Warning, "GUIScript", "Cannot move item, there is something weird!");
+			return;
+		}
+		OverrideSound(si->ItemResRef, Sound, IS_GET);
+		actor->ReinitQuickSlots();
+
+		if (res != -1) { //it is gold!
+			game->PartyGold += res;
+			delete si;
+		} else {
+			container->AddItem(si);
+		}
+	}
+
+	if (!Sound.IsEmpty()) {
+		core->GetAudioPlayback().Play(Sound, AudioPreset::ScreenAction, SFXChannel::GUI);
+	}
 }
 
 // GemRB_EvaluateString

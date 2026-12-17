@@ -319,7 +319,7 @@ void SelectionChanged()
 	}
 
 	PortraitWindow::UpdatePortraitWindow();
-	RunPending("Container", "CloseContainerWindow");
+	GUIContainer::CloseContainerWindow();
 	if (SelectionChangeHandler) {
 		SelectionChangeHandler();
 	}
