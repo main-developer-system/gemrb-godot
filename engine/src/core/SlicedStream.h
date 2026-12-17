@@ -13,6 +13,15 @@
 
 namespace ie {
 
+// GemRB SlicedStream(str, startpos, size): a window of str that reads on its own
+class SlicedStream : public DataStream {
+public:
+	SlicedStream(const DataStream* str, strpos_t startpos, strpos_t size)
+		: DataStream(std::move(*str->Slice(startpos, size)))
+	{
+	}
+};
+
 inline DataStream* SliceStream(DataStream* str, strpos_t startpos, strpos_t size, bool preservepos = false)
 {
 	if (!str) return nullptr;

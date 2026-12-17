@@ -59,6 +59,19 @@ void Interface::Init(GameData& gd)
 		gameFlags[i] = gd.HasFeature(GameFlagNames[i]);
 	}
 	deathVarFormat = HasFeature(GFFlags::IWD2_DEATHVARFORMAT) ? "_DEAD{}" : "SPRITE_IS_DEAD{}";
+	// GemRB Interface::Init: the INIConfig without its extension names the GAM and SAV files
+	{
+		std::string tmp = gd.IniConfig();
+		GameNameResRef = ResRef(tmp.substr(0, tmp.find('.')));
+	}
+	if (HasFeature(GFFlags::HAS_BEASTS_INI)) {
+		Log(LogLevel::Message, "Core", "Loading beasts definition File...");
+		INIbeasts = std::make_unique<IniFile>();
+		auto fs = DataStream::OpenFile(PathJoin(config.GamePath, "beast.ini"));
+		if (!fs || !INIbeasts->Open(*fs)) {
+			Log(LogLevel::Warning, "Core", "Failed to load beast definitions.");
+		}
+	}
 	// Interface::LoadGemRBINI
 	MaximumAbility = gd.GemRBIni().GetInt("resources", "MaximumAbility", 25);
 	features.startActive = gd.HasFeature("StartActive");
@@ -587,6 +600,43 @@ void Interface::ApplyTooltipDelay() const
 bool Interface::SaveConfig()
 {
 	return gamedata->SaveConfig();
+}
+
+std::string TLKStringFromString(const String& string)
+{
+	std::string newString;
+	if (core && core->strings) {
+		newString = core->strings->Encode(MBStringFromString(string));
+	} else { // ISO-8859-1
+		for (char16_t ch : string) newString.push_back(ch < 256 ? char(ch) : '?');
+	}
+
+	auto zero = newString.find('\0');
+	if (zero != std::string::npos) {
+		newString.resize(zero);
+	}
+	return newString;
+}
+
+static const char* const saved_extensions[] = { ".are", ".sto", ".wmp", ".blb", nullptr };
+static const char* const saved_extensions_last[] = { ".tot", ".toh", nullptr };
+
+//returns the priority of the file to be saved
+//2 - save
+//1 - save last
+//0 - don't save
+int Interface::SavedExtension(const path_t& filename) const
+{
+	size_t pos = filename.find_first_of('.');
+	if (pos == path_t::npos) return 0;
+
+	for (const auto ext : saved_extensions) {
+		if (ext && !strcasecmp(ext, &filename[pos])) return 2;
+	}
+	for (const auto ext : saved_extensions_last) {
+		if (ext && !strcasecmp(ext, &filename[pos])) return 1;
+	}
+	return 0;
 }
 
 } // namespace ie

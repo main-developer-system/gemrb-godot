@@ -75,6 +75,52 @@ std::unique_ptr<DataStream> DataStream::OpenFile(const std::string& path)
 	return std::make_unique<DataStream>(std::move(buf), 0, len, slash == std::string::npos ? path : path.substr(slash + 1));
 }
 
+struct DataStream::WritableBuffer : ByteBuffer {
+	std::string bytes;
+	void Sync()
+	{
+		data = reinterpret_cast<const uint8_t*>(bytes.data());
+		size = bytes.size();
+	}
+};
+
+std::unique_ptr<DataStream> DataStream::CreateWritable(size_t size, std::string name)
+{
+	auto buf = std::make_shared<WritableBuffer>();
+	buf->bytes.assign(size, '\0');
+	buf->Sync();
+	auto s = std::make_unique<DataStream>(buf, 0, size, std::move(name));
+	s->writable = std::move(buf);
+	return s;
+}
+
+DataStream::strret_t DataStream::Write(const void* src, size_t n)
+{
+	if (!writable) return -1;
+	if (pos + n > writable->bytes.size()) {
+		writable->bytes.resize(pos + n, '\0');
+	}
+	if (n) std::memcpy(writable->bytes.data() + pos, src, n);
+	writable->Sync();
+	pos += n;
+	if (pos > length) length = pos;
+	return strret_t(n);
+}
+
+DataStream::strret_t DataStream::WriteFilling(size_t len)
+{
+	static const char zerobuf[256] = {};
+
+	strret_t ret = 0;
+	while (len >= sizeof(zerobuf)) {
+		ret += Write(zerobuf, sizeof(zerobuf));
+		len -= sizeof(zerobuf);
+	}
+
+	ret += Write(zerobuf, len);
+	return ret;
+}
+
 bool DataStream::Read(void* dst, size_t n)
 {
 	if (pos + n > length) return false;

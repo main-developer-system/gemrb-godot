@@ -29,12 +29,17 @@ protected:
 class DirectorySource : public ResourceSource {
 public:
 	bool Open(const std::string& path, std::string desc);
+	// GemRB DirectoryImporter (not cached): looks the file up on every call, for folders
+	// that change while the game runs (the cache). Files are read whole, not mapped, since
+	// the game rewrites them.
+	bool OpenLive(const std::string& path, std::string desc);
 	bool Has(const ResRef& ref, uint16_t type) const override;
 	std::unique_ptr<DataStream> Get(const ResRef& ref, uint16_t type) override;
 	size_t FileCount() const { return files.size(); }
 
 private:
 	std::string root;
+	bool live = false;
 	std::unordered_map<std::string, std::string> files; // lowercased name -> real name
 };
 

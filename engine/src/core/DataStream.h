@@ -8,7 +8,20 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <cctype>
+#include <string_view>
 #include <type_traits>
+
+#define WriteWord            WriteScalar<ieWord>
+#define WriteDword           WriteScalar<ieDword>
+#define WriteStrRef          WriteEnum<ieStrRef>
+#define WriteResRef(str)     WriteString(str, str.Size)
+#define WriteResRefLC(str)   WriteStringLC(str, str.Size)
+#define WriteResRefUC(str)   WriteStringUC(str, str.Size)
+#define WriteVariable(str)   WriteString(str, str.Size)
+#define WriteVariableLC(str) WriteStringLC(str, str.Size)
+#define WriteVariableUC(str) WriteStringUC(str, str.Size)
+#define WriteArray(arr)      Write(arr.data(), arr.size() * sizeof(decltype(arr)::value_type))
 
 #define GEM_CURRENT_POS  0
 #define GEM_STREAM_START 1
@@ -39,6 +52,14 @@ public:
 
 	DataStream() = default;
 	DataStream(std::shared_ptr<ByteBuffer> buf, size_t offset, size_t length, std::string name = {});
+	DataStream(DataStream&&) = default;
+	DataStream& operator=(DataStream&&) = default;
+	virtual ~DataStream() = default;
+
+	// GemRB MemoryStream / FileStream::Create: a stream that can also be written. The bytes
+	// live in memory and grow on write past the end; FileStream flushes them to its file.
+	static std::unique_ptr<DataStream> CreateWritable(size_t size = 0, std::string name = {});
+	bool IsWritable() const { return writable != nullptr; }
 
 	static std::unique_ptr<DataStream> OpenFile(const std::string& path);
 
@@ -138,11 +159,78 @@ public:
 		return ret;
 	}
 
+	// GemRB DataStream writing: no partial writes; strret_t is the byte count or -1.
+	// Writing works only on a writable stream (CreateWritable, FileStream::Create).
+	strret_t Write(const void* src, size_t n);
+	template<typename T>
+	strret_t WriteScalar(const T& src) { return Write(&src, sizeof(T)); } // host is LE
+	template<typename SRC, typename DST>
+	strret_t WriteScalar(const SRC& src)
+	{
+		static_assert(sizeof(SRC) >= sizeof(DST), "This flavor of WriteScalar requires SRC to be >= DST.");
+		DST dst = static_cast<DST>(src);
+		return WriteScalar<DST>(dst);
+	}
+	template<typename ENUM>
+		requires std::is_enum_v<ENUM>
+	strret_t WriteEnum(const ENUM& src)
+	{
+		return WriteScalar(static_cast<std::underlying_type_t<ENUM>>(src));
+	}
+	strret_t WriteFilling(size_t len);
+	template<typename STR>
+	strret_t WriteString(const STR& src)
+	{
+		auto beg = std::begin(src);
+		return Write(&*beg, size_t(std::end(src) - beg));
+	}
+	// a fixed-width field: the string's bytes, NUL-padded to len (GemRB writes len bytes of c_str)
+	template<typename STR>
+	strret_t WriteString(const STR& src, size_t len)
+	{
+		std::string raw(len, '\0');
+		const char* s = src.c_str();
+		std::memcpy(raw.data(), s, strnlen(s, len));
+		return Write(raw.data(), len);
+	}
+	template<typename STR>
+	strret_t WriteStringLC(const STR& src, size_t len)
+	{
+		std::string raw(len, '\0');
+		const char* s = src.c_str();
+		std::memcpy(raw.data(), s, strnlen(s, len));
+		for (char& ch : raw) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+		return Write(raw.data(), len);
+	}
+	template<typename STR>
+	strret_t WriteStringUC(const STR& src, size_t len)
+	{
+		std::string raw(len, '\0');
+		const char* s = src.c_str();
+		std::memcpy(raw.data(), s, strnlen(s, len));
+		for (char& ch : raw) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+		return Write(raw.data(), len);
+	}
+	template<typename P>
+	strret_t WritePoint(const P& p)
+	{
+		// in the data files Points are 16bit per coord as opposed to our 32ish
+		strret_t ret = WriteScalar<int, int16_t>(p.x);
+		ret += WriteScalar<int, int16_t>(p.y);
+		return ret;
+	}
+	// the written bytes (a writable stream's whole buffer)
+	std::string_view Bytes() const { return { reinterpret_cast<const char*>(base()), length }; }
+
 	std::unique_ptr<DataStream> Slice(size_t offset, size_t len) const;
 	const uint8_t* Ptr() const { return base() + pos; } // direct access, no copy
 	const uint8_t* Data() const { return base(); }
 
 	std::string filename;
+
+protected:
+	struct WritableBuffer;
+	std::shared_ptr<WritableBuffer> writable; // set when this stream may be written
 
 private:
 	const uint8_t* base() const { return buffer ? buffer->data + offset : nullptr; }

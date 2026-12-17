@@ -503,6 +503,121 @@ void CREImporter::SetupSlotCounts()
 	}
 }
 
+void CREImporter::WriteChrHeader(DataStream* stream, const Actor* act)
+{
+	char Signature[8];
+	ieDword CRESize;
+	ieDword hdrSize = 0;
+
+	CRESize = GetStoredFileSize(act);
+	switch (version) {
+		case CREVersion::V9_0: // iwd/HoW
+			memcpy(Signature, "CHR V1.0", 8);
+			hdrSize = 0x64; //headersize
+			TotSCEFF = 1;
+			break;
+		case CREVersion::V1_0: // bg1
+			memcpy(Signature, "CHR V1.0", 8);
+			hdrSize = 0x64; //headersize
+			TotSCEFF = 0;
+			break;
+		case CREVersion::V1_1: // bg2 (fake)
+			memcpy(Signature, "CHR V2.0", 8);
+			hdrSize = 0x64; //headersize
+			TotSCEFF = 1;
+			break;
+		case CREVersion::V1_2: // pst
+			memcpy(Signature, "CHR V1.2", 8);
+			hdrSize = 0x68; //headersize
+			TotSCEFF = 0;
+			break;
+		case CREVersion::V2_2: // iwd2
+			memcpy(Signature, "CHR V2.2", 8);
+			hdrSize = 0x21c; //headersize
+			TotSCEFF = 1;
+			break;
+		case CREVersion::GemRB: // own format
+			memcpy(Signature, "CHR V0.0", 8);
+			hdrSize = 0x1dc; //headersize (iwd2-9x8+8)
+			TotSCEFF = 1;
+			break;
+		default:
+			Log(LogLevel::Error, "CREImporter", "Unknown CHR version!");
+			return;
+	}
+	stream->Write(Signature, 8);
+	std::string tmpstr = TLKStringFromString(act->GetShortName());
+	stream->WriteVariable(ieVariable(tmpstr));
+	stream->WriteDword(hdrSize); //cre offset (chr header size)
+	stream->WriteDword(CRESize); //cre size
+
+	SetupSlotCounts();
+	for (int i = 0; i < QWPCount; i++) {
+		stream->WriteWord(act->PCStats->QuickWeaponSlots[i]);
+	}
+	for (int i = 0; i < QWPCount; i++) {
+		stream->WriteWord(act->PCStats->QuickWeaponHeaders[i]);
+	}
+	for (int i = 0; i < QSPCount; i++) {
+		stream->WriteResRef(act->PCStats->QuickSpells[i]);
+	}
+	//This is 9 for IWD2 and GemRB
+	if (QSPCount == 9) {
+		//NOTE: the gemrb internal format stores
+		//0xff or 0xfe in case of innates and bardsongs
+		for (ieByte qbyte : act->PCStats->QuickSpellBookType) {
+			if (qbyte >= 0xfe) {
+				stream->WriteScalar<ieByte>(0);
+			} else {
+				stream->WriteScalar(qbyte);
+			}
+		}
+		stream->WriteScalar<ieByte>(0); // null terminator
+	}
+	for (int i = 0; i < QITCount; i++) {
+		stream->WriteWord(act->PCStats->QuickItemSlots[i]);
+	}
+	for (int i = 0; i < QITCount; i++) {
+		stream->WriteWord(act->PCStats->QuickItemHeaders[i]);
+	}
+	switch (version) {
+		case CREVersion::V2_2:
+			//gemrb format doesn't save these redundantly
+			for (int i = 0; i < QSPCount; i++) {
+				if (act->PCStats->QuickSpellBookType[i] == 0xff) {
+					stream->WriteResRef(act->PCStats->QuickSpells[i]);
+				} else {
+					stream->WriteFilling(8);
+				}
+			}
+			for (int i = 0; i < QSPCount; i++) {
+				if (act->PCStats->QuickSpellBookType[i] == 0xfe) {
+					stream->WriteResRef(act->PCStats->QuickSpells[i]);
+				} else {
+					stream->WriteFilling(8);
+				}
+			}
+			//fallthrough
+		case CREVersion::GemRB:
+			for (int i = 0; i < QSPCount; i++) {
+				stream->WriteDword(act->PCStats->QSlots[i + 3]);
+			}
+			stream->WriteFilling(26);
+			{
+				auto soundFolder = TLKStringFromString(act->PCStats->SoundFolder);
+				stream->WriteStringLC(std::move(soundFolder), ieVariable::Size);
+			}
+			stream->WriteResRef(act->PCStats->SoundSet);
+			for (const auto& setting : act->PCStats->ExtraSettings) {
+				stream->WriteDword(setting);
+			}
+			//Reserved
+			stream->WriteFilling(64);
+			break;
+		default:
+			break;
+	}
+}
 
 void CREImporter::ReadChrHeader(Actor* act)
 {
@@ -1826,17 +1941,648 @@ int CREImporter::GetStoredFileSize(const Actor* actor)
 	return headersize;
 }
 
+int CREImporter::PutInventory(DataStream* stream, const Actor* actor, unsigned int size) const
+{
+	ieWord ItemCount = 0;
+	std::vector<ieWord> indices(size, -1);
+	AutoTable slotTypeTable = core->gamedata->LoadTable("slottype", true);
 
+	// the cloak slot ruins the otherwise predictable order
+	for (unsigned int i = 0; i < size; i++) {
+		// skipping fists is embedded in the table values and is the reason for the -1 below
+		TableMgr::index_t row = slotTypeTable->FindTableValue("SAVEORDER", i);
+		if (row == TableMgr::npos) {
+			continue;
+		}
+		unsigned int j = core->QuerySlot(row);
+		const CREItem* it = actor->inventory.GetSlotItem(j);
+		if (it) {
+			indices[row - 1] = ItemCount++;
+		}
+	}
+	for (unsigned int i = 0; i < size; i++) {
+		stream->WriteWord(indices[i]);
+	}
 
+	ieWord equipped = actor->inventory.GetEquipped();
+	// translate index back to weapon set stored format
+	if (actor->creVersion == CREVersion::V2_2 && equipped > 0 && equipped <= 3) {
+		equipped *= 2;
+	}
+	stream->WriteScalar<int, ieWord>(equipped);
+	stream->WriteScalar<int, ieWord>(actor->inventory.GetEquippedHeader());
 
+	for (unsigned int i = 0; i < size; i++) {
+		//ignore first element, getinventorysize makes space for fist
+		TableMgr::index_t row = slotTypeTable->FindTableValue("SAVEORDER", i);
+		if (row == TableMgr::npos) {
+			continue;
+		}
+		unsigned int j = core->QuerySlot(row);
+		const CREItem* it = actor->inventory.GetSlotItem(j);
+		if (!it) {
+			continue;
+		}
+		stream->WriteResRef(it->ItemResRef);
+		stream->WriteWord(it->Expired);
+		stream->WriteWord(it->Usages[0]);
+		stream->WriteWord(it->Usages[1]);
+		stream->WriteWord(it->Usages[2]);
+		ieDword tmpDword = it->Flags;
+		//IWD uses this bit differently
+		if (core->HasFeature(GFFlags::MAGICBIT)) {
+			if (it->Flags & IE_INV_ITEM_MAGICAL) {
+				tmpDword |= IE_INV_ITEM_UNDROPPABLE;
+			} else {
+				tmpDword &= ~IE_INV_ITEM_UNDROPPABLE;
+			}
+		}
+		// bg1 saved only the first 3 bits!?
+		// it's more complicated, but too complicated right now, bg2ee test save shows both behaviours
+		bool force = actor->GetLongName() != u"Cespenar"; // HACK
+		if (force && (actor->creVersion == CREVersion::V1_0 || actor->creVersion == CREVersion::V1_1 || actor->creVersion == CREVersion::V1_2)) {
+			stream->WriteDword(tmpDword & (IE_INV_ITEM_UNDROPPABLE - 1));
+		} else if (!force || actor->creVersion == CREVersion::V9_0 || actor->creVersion == CREVersion::V2_2) {
+			stream->WriteDword(tmpDword & (IE_INV_ITEM_ACQUIRED - 1));
+		} else {
+			stream->WriteDword(tmpDword);
+		}
+	}
+	return 0;
+}
 
+int CREImporter::PutHeader(DataStream* stream, const Actor* actor) const
+{
+	char Signature[8];
 
+	memcpy(Signature, "CRE V0.0", 8);
+	Signature[5] += static_cast<int>(version) / 10;
+	if (actor->creVersion != CREVersion::V1_1) {
+		Signature[7] += static_cast<int>(version) % 10;
+	}
+	stream->Write(Signature, 8);
+	stream->WriteStrRef(actor->LongStrRef);
+	stream->WriteStrRef(actor->ShortStrRef);
+	stream->WriteDword(actor->BaseStats[IE_MC_FLAGS]);
+	if (version == CREVersion::V2_2) {
+		stream->WriteDword(actor->ignoredFields.iwd2XPValue);
+	} else {
+		stream->WriteDword(actor->BaseStats[IE_XPVALUE]);
+	}
+	stream->WriteDword(actor->BaseStats[IE_XP]);
+	stream->WriteDword(actor->BaseStats[IE_GOLD]);
+	stream->WriteDword(actor->BaseStats[IE_STATE_ID]);
+	ieWord tmpWord = static_cast<ieWord>(actor->BaseStats[IE_HITPOINTS]);
+	//decrease the hp back to the one without constitution bonus
+	// (but only player classes can have it)
+	tmpWord = (ieWord) (tmpWord - actor->GetHpAdjustment(actor->GetXPLevel(false), false));
+	stream->WriteWord(tmpWord);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_MAXHITPOINTS]);
+	stream->WriteDword(actor->BaseStats[IE_ANIMATION_ID]);
+	for (int i = 0; i < 7; i++) {
+		if (actor->creVersion == CREVersion::V1_2) {
+			Signature[i] = actor->ignoredFields.pstBG1colors[i];
+		} else {
+			Signature[i] = (char) actor->BaseStats[IE_COLORS + i];
+		}
+	}
 
+	//old effect type
+	Signature[7] = TotSCEFF;
+	stream->Write(Signature, 8);
 
+	// see the read above, this just ensures save compatibility
+	ResRef smallPortrait = actor->SmallPortrait;
+	if (core->HasFeature(GFFlags::HAS_EE_EFFECTS) && *actor->LargePortrait.rbegin() != 'M' && actor->SmallPortrait != "NONE") {
+		*smallPortrait.rbegin() = 'M';
+	}
+	stream->WriteResRef(smallPortrait);
+	stream->WriteResRef(actor->LargePortrait);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_REPUTATION]);
+	if (actor->creVersion == CREVersion::V2_2) {
+		stream->WriteFilling(1);
+	} else {
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_HIDEINSHADOWS]);
+	}
+	//from here it differs, slightly
+	stream->WriteScalar<int, ieWord>(actor->AC.GetNatural());
+	//iwd2 doesn't store this a second time,
+	//probably gemrb format shouldn't either?
+	if (actor->creVersion != CREVersion::V2_2) {
+		stream->WriteScalar<int, ieWord>(actor->AC.GetNatural());
+	}
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_ACCRUSHINGMOD]);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_ACMISSILEMOD]);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_ACPIERCINGMOD]);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_ACSLASHINGMOD]);
+	stream->WriteScalar<int, ieByte>(actor->ToHit.GetBase());
 
+	ieByte tmpByte = static_cast<ieByte>(actor->BaseStats[IE_NUMBEROFATTACKS]);
+	if (actor->creVersion != CREVersion::V2_2 && actor->InParty && actor->HasPlayerClass()) {
+		// not setting to 2 just in case they got a permanent APR change applied
+		bool eligible;
+		int extra = actor->GetStyleExtraAPR(eligible);
+		tmpByte -= 2 * actor->IsDualWielding() + extra;
+		if (tmpByte != 2) {
+			Log(LogLevel::Debug, "CREImporter", "Detected creature '{}' with uncommon APR: {}", fmt::WideToChar { actor->GetName() }, tmpByte / 2);
+		}
+	}
 
+	if (actor->creVersion == CREVersion::V2_2) {
+		stream->Write(&tmpByte, 1);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEFORTITUDE]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEREFLEX]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEWILL]);
+	} else {
+		if (actor->creVersion != CREVersion::GemRB) {
+			if (tmpByte & 1)
+				tmpByte = tmpByte / 2 + 6;
+			else
+				tmpByte /= 2;
+		}
+		stream->Write(&tmpByte, 1);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEVSDEATH]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEVSWANDS]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEVSPOLY]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEVSBREATH]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SAVEVSSPELL]);
+	}
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTFIRE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTCOLD]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTELECTRICITY]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTACID]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTMAGIC]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTMAGICFIRE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTMAGICCOLD]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTSLASHING]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTCRUSHING]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTPIERCING]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RESISTMISSILE]);
+	if (actor->creVersion == CREVersion::V2_2) {
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_MAGICDAMAGERESISTANCE]);
+		stream->WriteFilling(4);
+	} else {
+		if (actor->creVersion == CREVersion::V1_2) {
+			stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_FREESLOTS]);
+		} else {
+			stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_DETECTILLUSIONS]);
+		}
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SETTRAPS]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LORE]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LOCKPICKING]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_STEALTH]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_TRAPS]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_PICKPOCKET]);
+	}
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_FATIGUE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_INTOXICATION]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LUCK]);
 
+	if (actor->creVersion == CREVersion::V2_2) {
+		//this is rather fuzzy
+		//turnundead level, + 33 bytes of zero
+		stream->WriteFilling(34);
+		//total levels
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CLASSLEVELSUM]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELBARBARIAN]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELBARD]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELCLERIC]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELDRUID]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELFIGHTER]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELMONK]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELPALADIN]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELRANGER]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELTHIEF]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELSORCERER]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVELMAGE]);
+		//some stuffing
+		stream->WriteFilling(22);
+		//string references
+		for (int i = 0; i < 64; i++) {
+			stream->WriteStrRef(actor->StrRefs[i]);
+		}
+		stream->WriteResRef(actor->GetScript(SCR_SPECIFICS));
+		stream->WriteResRef(actor->GetScript(SCR_AREA));
+		stream->Write(&actor->ignoredFields.iwd2DRLevel, 1);
+		//unknowns before feats
+		stream->WriteFilling(3);
+		//feats
+		stream->WriteDword(actor->BaseStats[IE_FEATS1]);
+		stream->WriteDword(actor->BaseStats[IE_FEATS2]);
+		stream->WriteDword(actor->BaseStats[IE_FEATS3]);
+		stream->WriteFilling(12);
+		//proficiencies
+		for (int i = 0; i < 26; i++) {
+			stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_PROFICIENCYBASTARDSWORD + i]);
+		}
+		stream->WriteFilling(38);
+		//alchemy
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_ALCHEMY]);
+		//animals
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_ANIMALS]);
+		//bluff
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_BLUFF]);
+		//concentration
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CONCENTRATION]);
+		//diplomacy
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_DIPLOMACY]);
+		//disarm trap
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_TRAPS]);
+		//hide
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_HIDEINSHADOWS]);
+		//intimidate
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_INTIMIDATE]);
+		//lore
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LORE]);
+		//move silently
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_STEALTH]);
+		//open lock
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LOCKPICKING]);
+		//pickpocket
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_PICKPOCKET]);
+		//search
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SEARCH]);
+		//spellcraft
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPELLCRAFT]);
+		//use magic device
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_MAGICDEVICE]);
+		//tracking
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_TRACKING]);
+		stream->WriteFilling(50);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CR]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_HATEDRACE]);
+		for (int i = 0; i < 7; i++) {
+			stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_HATEDRACE2 + i]);
+		}
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SUBRACE]);
+		stream->WriteFilling(1); //unknown
+		stream->Write(&actor->ignoredFields.IgnoredGender, 1);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_STR]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_INT]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_WIS]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_DEX]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CON]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CHR]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_MORALE]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_MORALEBREAK]);
+		tmpByte = actor->BaseStats[IE_MORALERECOVERYTIME];
+		tmpByte /= 60;
+		stream->WriteScalar<Actor::stat_t, ieByte>(tmpByte);
+		// unknown byte
+		stream->WriteFilling(1);
+		// no kit word order magic for iwd2
+		stream->WriteDword(actor->BaseStats[IE_KIT]);
+		stream->WriteResRef(actor->GetScript(SCR_OVERRIDE, true));
+		stream->WriteResRef(actor->GetScript(SCR_CLASS, true));
+		stream->WriteResRef(actor->GetScript(SCR_RACE, true));
+		stream->WriteResRef(actor->GetScript(SCR_GENERAL, true));
+		stream->WriteResRef(actor->GetScript(SCR_DEFAULT, true));
+	} else {
+		for (int i = 0; i < 21; i++) {
+			stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_PROFICIENCYBASTARDSWORD + i]);
+		}
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_TRACKING]);
+		stream->WriteFilling(32);
+		for (const auto& ref : actor->StrRefs) {
+			stream->WriteStrRef(ref);
+		}
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVEL]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVEL2]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_LEVEL3]);
+		stream->Write(&actor->ignoredFields.IgnoredGender, 1);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_STR]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_STREXTRA]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_INT]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_WIS]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_DEX]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CON]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CHR]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_MORALE]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_MORALEBREAK]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_HATEDRACE]);
+		stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_MORALERECOVERYTIME]);
+		// unknown byte
+		stream->WriteFilling(1);
+		if (actor->creVersion == CREVersion::V1_2) {
+			// no reordering in pst
+			stream->WriteDword(actor->BaseStats[IE_KIT]);
+		} else {
+			ieDword tmpDword = ((actor->BaseStats[IE_KIT] & 0xffff) << 16) +
+				((actor->BaseStats[IE_KIT] & 0xffff0000) >> 16);
+			stream->WriteDword(tmpDword);
+		}
+		stream->WriteResRef(actor->GetScript(SCR_OVERRIDE, true));
+		stream->WriteResRef(actor->GetScript(SCR_CLASS, true));
+		stream->WriteResRef(actor->GetScript(SCR_RACE, true));
+		stream->WriteResRef(actor->GetScript(SCR_GENERAL, true));
+		stream->WriteResRef(actor->GetScript(SCR_DEFAULT, true));
+	}
+	//now follows the fuzzy part in separate putactor... functions
+	return 0;
+}
 
+int CREImporter::PutActorGemRB(DataStream* stream, const Actor* actor, ieDword InvSize) const
+{
+	//similar in all engines
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_EA]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_GENERAL]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RACE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CLASS]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPECIFIC]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SEX]);
+	stream->WriteFilling(5); //unknown bytes
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_ALIGNMENT]);
+	stream->WriteDword(InvSize); //saving the inventory size to this unused part
+	stream->WriteVariable(actor->GetScriptName());
+	return 0;
+}
+
+int CREImporter::PutActorBG(DataStream* stream, const Actor* actor) const
+{
+	//similar in all engines
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_EA]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_GENERAL]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RACE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CLASS]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPECIFIC]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SEX]);
+	stream->WriteFilling(5); //unknown bytes
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_ALIGNMENT]);
+	stream->WriteScalar(actor->ignoredFields.saveGlobalID);
+	stream->WriteScalar(actor->ignoredFields.savelocalID);
+	stream->WriteVariable(actor->ignoredFields.origScriptName);
+	return 0;
+}
+
+int CREImporter::PutActorPST(DataStream* stream, const Actor* actor) const
+{
+	stream->WriteArray(actor->ignoredFields.pstDwords);
+	stream->WriteDword(actor->ignoredFields.pstOverlayOffset);
+	stream->WriteDword(OverlayMemorySize);
+	stream->WriteDword(actor->BaseStats[IE_XP_MAGE]);
+	stream->WriteDword(actor->BaseStats[IE_XP_THIEF]);
+	for (int i = 0; i < 10; i++) {
+		stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_INTERNAL_0 + i]);
+	}
+	for (const auto& counter : actor->DeathCounters) {
+		stream->WriteScalar(counter);
+	}
+	stream->WriteVariable(actor->KillVar);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_DIALOGRANGE]);
+	stream->Write(&actor->ignoredFields.pstPersonalSpace, 1);
+	stream->WriteFilling(1); //unknown
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_COLORCOUNT]);
+	stream->WriteDword(actor->AppearanceFlags);
+
+	for (int i = 0; i < 7; i++) {
+		// ignore IE_COLORCOUNT conflict with IE_HAIR_COLOR by ignoring the latter, just like on load
+		stream->WriteScalar<Actor::stat_t, ieWord>(i < 6 ? actor->BaseStats[IE_COLORS + i] : 0);
+	}
+	stream->Write(actor->ignoredFields.pstColorBytes, 10);
+	stream->WriteFilling(16);
+	stream->WriteWord(actor->ignoredFields.pstWord1);
+	stream->WriteWord(actor->ignoredFields.pstWord2);
+	stream->WriteFilling(1);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPECIES]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_TEAM]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_FACTION]);
+	//similar in all engines
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_EA]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_GENERAL]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RACE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CLASS]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPECIFIC]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SEX]);
+	stream->WriteFilling(5); //unknown bytes
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_ALIGNMENT]);
+	stream->WriteScalar(actor->ignoredFields.saveGlobalID);
+	stream->WriteScalar(actor->ignoredFields.savelocalID);
+	stream->WriteVariable(actor->ignoredFields.origScriptName);
+	return 0;
+}
+
+int CREImporter::PutActorIWD1(DataStream* stream, const Actor* actor) const
+{
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_AVATARREMOVAL]);
+	stream->Write(&actor->SetDeathVar, 1);
+	stream->Write(&actor->IncKillCount, 1);
+	stream->Write(&actor->ignoredFields.unknownIWDByte1, 1);
+	for (int i = 0; i < 5; i++) {
+		stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_INTERNAL_0 + i]);
+	}
+	stream->WriteVariable(actor->KillVar); // some variable names in iwd
+	stream->WriteVariable(actor->IncKillVar); // some variable names in iwd
+	stream->WriteWord(actor->ignoredFields.IWDAutoSaveLoc);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_SAVEDXPOS]);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_SAVEDYPOS]);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_SAVEDFACE]);
+	stream->WriteArray(actor->ignoredFields.IWDUnknowns);
+	stream->WriteArray(actor->ignoredFields.IWDUnknowns2);
+	//similar in all engines
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_EA]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_GENERAL]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RACE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CLASS]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPECIFIC]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SEX]);
+	stream->WriteFilling(5); //unknown bytes
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_ALIGNMENT]);
+	stream->WriteScalar(actor->ignoredFields.saveGlobalID);
+	stream->WriteScalar(actor->ignoredFields.savelocalID);
+	stream->WriteVariable(actor->ignoredFields.origScriptName);
+	return 0;
+}
+
+int CREImporter::PutActorIWD2(DataStream* stream, const Actor* actor) const
+{
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_AVATARREMOVAL]);
+	stream->WriteScalar(actor->SetDeathVar);
+	stream->WriteScalar(actor->IncKillCount);
+	stream->WriteScalar(actor->ignoredFields.unknownIWDByte1);
+	for (int i = 0; i < 5; i++) {
+		stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_INTERNAL_0 + i]);
+	}
+	stream->WriteVariable(actor->KillVar); // some variable names in iwd
+	stream->WriteVariable(actor->IncKillVar); // some variable names in iwd
+	stream->WriteWord(actor->ignoredFields.IWDAutoSaveLoc);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_SAVEDXPOS]);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_SAVEDYPOS]);
+	stream->WriteScalar<Actor::stat_t, ieWord>(actor->BaseStats[IE_SAVEDFACE]);
+	stream->WriteArray(actor->ignoredFields.IWDUnknowns);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_TRANSLUCENT]);
+	stream->WriteFilling(1); //fade speed
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPECFLAGS]);
+	stream->WriteFilling(3); //invisible, 2 unknowns
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_UNUSED_SKILLPTS]);
+	stream->WriteFilling(124);
+	//similar in all engines
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_EA]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_GENERAL]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_RACE]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CLASS]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SPECIFIC]);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_SEX]);
+	stream->WriteFilling(5); //unknown bytes
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_ALIGNMENT]);
+	stream->WriteScalar(actor->ignoredFields.saveGlobalID);
+	stream->WriteScalar(actor->ignoredFields.savelocalID);
+	stream->WriteVariable(actor->ignoredFields.origScriptName);
+	stream->WriteScalar<Actor::stat_t, ieByte>(actor->BaseStats[IE_CLASS]);
+	stream->WriteFilling(1);
+	stream->WriteScalar<int, ieDword>(actor->GetClassMask());
+	return 0;
+}
+
+int CREImporter::PutKnownSpells(DataStream* stream, const Actor* actor) const
+{
+	int type = actor->spellbook.GetTypes();
+	for (int i = 0; i < type; i++) {
+		unsigned int level = actor->spellbook.GetSpellLevelCount(i);
+		for (unsigned int j = 0; j < level; j++) {
+			unsigned int knownCount = actor->spellbook.GetKnownSpellsCount(i, j);
+			if (!knownCount) continue;
+			for (int k = knownCount - 1; k >= 0; k--) {
+				auto ck = actor->spellbook.GetKnownSpell(i, j, k);
+				assert(ck);
+				stream->WriteResRef(ck->SpellResRef);
+				stream->WriteWord(ck->Level);
+				stream->WriteWord(ck->Type);
+			}
+		}
+	}
+	return 0;
+}
+
+int CREImporter::PutSpellPages(DataStream* stream, const Actor* actor) const
+{
+	ieDword SpellIndex = 0;
+	const auto& bonuses = core->gamedata->GetBonusSpells(actor->GetStat(IE_WIS));
+
+	int type = actor->spellbook.GetTypes();
+	for (int i = 0; i < type; i++) {
+		unsigned int level = actor->spellbook.GetSpellLevelCount(i);
+		for (ieWord j = 0; j < level; ++j) {
+			stream->WriteScalar(j);
+			ieDword tmpDword = actor->spellbook.GetMemorizedSpellsCount(i, j, false);
+			int tmp = actor->spellbook.GetMemorizableSpellsCount(i, j, false);
+			stream->WriteScalar<int, ieWord>(tmp);
+			// bg1 apparently counted only the wisdom bonus, not anything extra from effects (Edwin or the ring of holiness)
+			// we always reconstruct it on load, so it doesn't matter to us
+			if (actor->creVersion == CREVersion::V1_1 || actor->creVersion == CREVersion::V1_2 || (actor->creVersion == CREVersion::V9_0 && core->config.GameType == "how")) {
+				// pst didn't use the table, even though it kept a copy from bg1
+				// iwd1:how didn't store the bonus, iwd1 did??
+				// bg2ee also appears to skip the wisdom bonus
+			} else if (tmp && i == IE_SPELL_TYPE_PRIEST && !bonuses.empty() && (actor->GetClericLevel() || actor->GetDruidLevel())) {
+				tmp += bonuses[j];
+			}
+			stream->WriteScalar<int, ieWord>(tmp);
+			stream->WriteScalar<int, ieWord>(i);
+			stream->WriteDword(SpellIndex);
+			stream->WriteDword(tmpDword);
+			SpellIndex += tmpDword;
+		}
+	}
+	return 0;
+}
+
+int CREImporter::PutMemorizedSpells(DataStream* stream, const Actor* actor) const
+{
+	int type = actor->spellbook.GetTypes();
+	for (int i = 0; i < type; i++) {
+		unsigned int level = actor->spellbook.GetSpellLevelCount(i);
+		for (unsigned int j = 0; j < level; j++) {
+			unsigned int memoCount = actor->spellbook.GetMemorizedSpellsCount(i, j, false);
+			for (unsigned int k = 0; k < memoCount; k++) {
+				const CREMemorizedSpell* cm = actor->spellbook.GetMemorizedSpell(i, j, k);
+				assert(cm);
+				stream->WriteResRef(cm->SpellResRef);
+				stream->WriteDword(cm->Flags);
+			}
+		}
+	}
+	return 0;
+}
+
+int CREImporter::PutEffects(DataStream* stream, const Actor* actor) const
+{
+	PluginHolder<EffectMgr> eM = MakePluginHolder<EffectMgr>(IE_EFF_CLASS_ID);
+	assert(eM != nullptr);
+
+	auto f = actor->fxqueue.GetFirstEffect();
+	for (unsigned int i = 0; i < EffectsCount; i++) {
+		const Effect* fx = actor->fxqueue.GetNextSavedEffect(f);
+
+		assert(fx != nullptr);
+
+		if (TotSCEFF) {
+			eM->PutEffectV2(stream, fx);
+		} else {
+			stream->WriteScalar<ieDword, ieWord>(fx->Opcode);
+			stream->WriteScalar<ieDword, ieByte>(fx->Target);
+			stream->WriteScalar<ieDword, ieByte>(fx->Power);
+			stream->WriteDword(fx->Parameter1);
+			stream->WriteDword(fx->Parameter2);
+			stream->WriteScalar<ieDword, ieByte>(fx->TimingMode);
+			stream->WriteScalar<ieDword, ieByte>(fx->Resistance);
+			stream->WriteDword(fx->Duration);
+			stream->WriteScalar<ieDword, ieByte>(fx->ProbabilityRangeMax);
+			stream->WriteScalar<ieDword, ieByte>(fx->ProbabilityRangeMin);
+			stream->WriteResRef(fx->Resource);
+			stream->WriteDword(fx->DiceThrown);
+			stream->WriteDword(fx->DiceSides);
+			stream->WriteDword(fx->SavingThrowType);
+			stream->WriteDword(fx->SavingThrowBonus);
+			//isvariable
+			stream->WriteFilling(4);
+		}
+	}
+	return 0;
+}
+
+// there is actually no variable section
+// local variables are all stored as effects, so we add them as such
+int CREImporter::PutVariables(DataStream* stream, const Actor* actor) const
+{
+	constexpr ieDword FAKE_VARIABLE_MARKER = 1;
+	ieDword value;
+	ieDword tmpDword;
+
+	auto HasVarEffect = [&actor](const ieVariable& var, ieDword value) {
+		auto iter = actor->fxqueue.GetFirstEffect();
+		const Effect* fx = actor->fxqueue.GetNextEffect(iter);
+		while (fx) {
+			if (fx->Opcode == FAKE_VARIABLE_OPCODE && fx->Parameter1 == value && fx->VariableName == var) {
+				return true;
+			}
+			fx = actor->fxqueue.GetNextEffect(iter);
+		}
+		return false;
+	};
+
+	for (const auto& entry : actor->locals) {
+		value = entry.second;
+		// make sure such an effect doesn't already exist - currently we duplicate them
+		if (HasVarEffect(entry.first, value)) continue;
+
+		stream->WriteFilling(8);
+		tmpDword = FAKE_VARIABLE_OPCODE;
+		stream->WriteDword(tmpDword);
+		stream->WriteFilling(8); //type, power
+		stream->WriteDword(value); //param #1
+		stream->WriteFilling(4); //param #2
+		//HoW has an assertion to ensure timing is nonzero (even for variables)
+		value = 1;
+		stream->WriteDword(value); //timing
+		//duration, chance, resource, dices, saves
+		stream->WriteFilling(32);
+		tmpDword = FAKE_VARIABLE_MARKER;
+		stream->WriteDword(tmpDword); //variable marker
+		stream->WriteFilling(92); //23 * 4
+		stream->WriteVariableUC(entry.first);
+		stream->WriteFilling(72); //32 + 72
+	}
+	return 0;
+}
 
 //Don't forget to add 8 for the totals/bonus fields
 ieDword CREImporter::GetIWD2SpellpageSize(const Actor* actor, ieIWD2SpellType type, int level) const
@@ -1844,7 +2590,203 @@ ieDword CREImporter::GetIWD2SpellpageSize(const Actor* actor, ieIWD2SpellType ty
 	return actor->spellbook.GetKnownSpellsCount(type, level);
 }
 
+int CREImporter::PutIWD2Spellpage(DataStream* stream, const Actor* actor, ieIWD2SpellType type, int level) const
+{
+	ieDword max;
+	ieDword known;
 
+	int knownCount = actor->spellbook.GetKnownSpellsCount(type, level);
+	for (int i = 0; i < knownCount; i++) {
+		auto knownSpell = actor->spellbook.GetKnownSpell(type, level, i);
+		ieDword ID = ResolveSpellName(knownSpell->SpellResRef, level, type);
+		stream->WriteDword(ID);
+		max = actor->spellbook.CountSpells(knownSpell->SpellResRef, type, 1);
+		known = actor->spellbook.CountSpells(knownSpell->SpellResRef, type, 0);
+		stream->WriteDword(max);
+		stream->WriteDword(known);
+		//unknown field (always 0)
+		known = 0;
+		stream->WriteDword(known);
+	}
+
+	max = actor->spellbook.GetMemorizableSpellsCount(type, level, false);
+	known = actor->spellbook.GetMemorizableSpellsCount(type, level, true);
+	known = std::min(known, max); // looks like we're double counting the stat bonus
+	if (type == IE_IWD2_SPELL_DOMAIN) { // these don't get stored
+		max = 0;
+		known = 0;
+	} else if (type != IE_IWD2_SPELL_SORCERER && type != IE_IWD2_SPELL_BARD && type != IE_IWD2_SPELL_SHAPE) {
+		// the whole field has to do with sorcerer-style books
+		known = 0;
+	}
+	stream->WriteDword(max);
+	stream->WriteDword(known);
+	return 0;
+}
+
+/* this function expects GetStoredFileSize to be called before */
+int CREImporter::PutActor(DataStream* stream, const Actor* actor, bool chr)
+{
+	int ret;
+
+	if (!stream || !actor) {
+		return -1;
+	}
+
+	IsCharacter = chr;
+	if (chr) {
+		WriteChrHeader(stream, actor);
+	}
+	assert(TotSCEFF == 0 || TotSCEFF == 1);
+
+	CREOffset = static_cast<ieDword>(stream->GetPos()); // for asserts
+
+	ret = PutHeader(stream, actor);
+	if (ret) {
+		return ret;
+	}
+	//here comes the fuzzy part
+	ieDword Inventory_Size;
+
+	switch (version) {
+		case CREVersion::GemRB:
+			//don't add fist
+			Inventory_Size = (ieDword) actor->inventory.GetSlotCount() - 1;
+			ret = PutActorGemRB(stream, actor, Inventory_Size);
+			break;
+		case CREVersion::V1_2:
+			Inventory_Size = 46;
+			ret = PutActorPST(stream, actor);
+			break;
+		case CREVersion::V1_1:
+		case CREVersion::V1_0: // bg1/bg2
+			Inventory_Size = 38;
+			ret = PutActorBG(stream, actor);
+			break;
+		case CREVersion::V2_2:
+			Inventory_Size = 50;
+			ret = PutActorIWD2(stream, actor);
+			break;
+		case CREVersion::V9_0:
+			Inventory_Size = 38;
+			ret = PutActorIWD1(stream, actor);
+			break;
+		default:
+			return -1;
+	}
+	if (ret) {
+		return ret;
+	}
+
+	//writing offsets and counts
+	if (actor->creVersion == CREVersion::V2_2) {
+		ieDword tmpDword = 0;
+		//class spells
+		for (int type = IE_IWD2_SPELL_BARD; type < IE_IWD2_SPELL_DOMAIN; type++)
+			for (int level = 0; level < 9; level++) {
+				tmpDword = GetIWD2SpellpageSize(actor, (ieIWD2SpellType) type, level);
+				stream->WriteDword(KnownSpellsOffset);
+				KnownSpellsOffset += tmpDword * 16 + 8;
+			}
+		for (int type = IE_IWD2_SPELL_BARD; type < IE_IWD2_SPELL_DOMAIN; type++)
+			for (int level = 0; level < 9; level++) {
+				tmpDword = GetIWD2SpellpageSize(actor, (ieIWD2SpellType) type, level);
+				stream->WriteDword(tmpDword);
+			}
+		//domain spells
+		for (int level = 0; level < 9; level++) {
+			tmpDword = GetIWD2SpellpageSize(actor, IE_IWD2_SPELL_DOMAIN, level);
+			stream->WriteDword(KnownSpellsOffset);
+			KnownSpellsOffset += tmpDword * 16 + 8;
+		}
+		for (int level = 0; level < 9; level++) {
+			tmpDword = GetIWD2SpellpageSize(actor, IE_IWD2_SPELL_DOMAIN, level);
+			stream->WriteDword(tmpDword);
+		}
+		//innates, shapes, songs
+		for (int type = IE_IWD2_SPELL_INNATE; type < NUM_IWD2_SPELLTYPES; type++) {
+			tmpDword = GetIWD2SpellpageSize(actor, (ieIWD2SpellType) type, 0);
+			stream->WriteDword(KnownSpellsOffset);
+			KnownSpellsOffset += tmpDword * 16 + 8;
+			stream->WriteDword(tmpDword);
+		}
+	} else {
+		stream->WriteDword(KnownSpellsCount ? KnownSpellsOffset : 0);
+		stream->WriteDword(KnownSpellsCount);
+		stream->WriteDword(SpellMemorizationCount ? SpellMemorizationOffset : 0);
+		stream->WriteDword(SpellMemorizationCount);
+		stream->WriteDword(MemorizedSpellsCount ? MemorizedSpellsOffset : 0);
+		stream->WriteDword(MemorizedSpellsCount);
+	}
+	stream->WriteDword(ItemSlotsOffset);
+	stream->WriteDword(ItemsCount ? ItemsOffset : 0);
+	stream->WriteDword(ItemsCount);
+	stream->WriteDword((EffectsCount + VariablesCount) ? EffectsOffset : 0);
+	stream->WriteDword(EffectsCount + VariablesCount);
+	const ResRef dialog = actor->GetDialog(false);
+	static const ResRef noneDialog { "NONE" };
+	if (dialog.IsEmpty() && actor->creVersion == CREVersion::V1_0) {
+		stream->WriteResRef(noneDialog);
+	} else {
+		stream->WriteResRef(dialog);
+	}
+
+	// spells, spellbook etc
+	if (actor->creVersion == CREVersion::V2_2) {
+		//writing out spell page headers
+		for (int type = IE_IWD2_SPELL_BARD; type < IE_IWD2_SPELL_DOMAIN; type++) {
+			for (int level = 0; level < 9; level++) {
+				PutIWD2Spellpage(stream, actor, (ieIWD2SpellType) type, level);
+			}
+		}
+
+		//writing out domain page headers
+		for (int level = 0; level < 9; level++) {
+			PutIWD2Spellpage(stream, actor, IE_IWD2_SPELL_DOMAIN, level);
+		}
+
+		//innates, shapes, songs
+		for (int type = IE_IWD2_SPELL_INNATE; type < NUM_IWD2_SPELLTYPES; type++) {
+			PutIWD2Spellpage(stream, actor, (ieIWD2SpellType) type, 0);
+		}
+	} else {
+		assert(stream->GetPos() == CREOffset + KnownSpellsOffset);
+		ret = PutKnownSpells(stream, actor);
+		if (ret) {
+			return ret;
+		}
+		assert(stream->GetPos() == CREOffset + SpellMemorizationOffset);
+		ret = PutSpellPages(stream, actor);
+		if (ret) {
+			return ret;
+		}
+		assert(stream->GetPos() == CREOffset + MemorizedSpellsOffset);
+		ret = PutMemorizedSpells(stream, actor);
+		if (ret) {
+			return ret;
+		}
+	}
+
+	//items and inventory slots
+	assert(stream->GetPos() == CREOffset + ItemSlotsOffset);
+	ret = PutInventory(stream, actor, Inventory_Size);
+	if (ret) {
+		return ret;
+	}
+
+	assert(stream->GetPos() == CREOffset + EffectsOffset);
+	ret = PutEffects(stream, actor);
+	if (ret) {
+		return ret;
+	}
+	//effects and variables
+	ret = PutVariables(stream, actor);
+	if (ret) {
+		return ret;
+	}
+
+	return 0;
+}
 
 
 #include "SClassID.h"

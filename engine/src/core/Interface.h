@@ -6,6 +6,8 @@
 #pragma once
 
 #include "SaveGameIterator.h"
+#include "SaveGameAREExtractor.h"
+#include "IniFile.h"
 
 #include "Plugin.h"
 #include "ResourceSource.h"
@@ -371,6 +373,9 @@ public:
 		bool UseAsLibrary = false;
 		int SaveAsOriginal = 1; // if true, saves files in compatible mode
 		std::string GamePath; // the game's install folder (set by the Godot side)
+		std::string CachePath = "Cache2"; // InterfaceConfig: relative to the working folder, as GemRB
+		std::string SavePath; // InterfaceConfig: defaults to GamePath
+		bool KeepCache = false;
 		std::string GameType = "auto";
 		int Width = 640; // InterfaceConfig: the game window (the viewer sets its own)
 		int Height = 480;
@@ -467,6 +472,15 @@ public:
 	WorldMap* GetWorldMap(const ResRef& area) const;
 	/** Get the Save game manager */
 	const std::unique_ptr<SaveGameIterator>& GetSaveGameIterator() const { return sgIterator; }
+	// GemRB Interface: the base name of GAM and SAV files (the INIConfig without its extension)
+	ResRef GameNameResRef = "baldur";
+	// GemRB Interface::saveGameAREExtractor: the save the game was loaded from
+	SaveGameAREExtractor saveGameAREExtractor;
+	// GemRB Interface::INIbeasts (pst's beast.ini); only its presence is asked
+	const IniFile* GetBeastsINI() const { return INIbeasts.get(); }
+	std::unique_ptr<IniFile> INIbeasts;
+	/** GemRB Interface::SavedExtension: 2 for a file saved first, 1 for one saved last, 0 for others */
+	int SavedExtension(const path_t& filename) const;
 	std::unique_ptr<SaveGameIterator> sgIterator = std::make_unique<SaveGameIterator>();
 	AudioSettings audioSettings;
 	AudioPlayback audioPlayback;
@@ -506,6 +520,12 @@ public:
 	using tokens_t = std::unordered_map<ieVariable, String, CstrHashCI>;
 	tokens_t tokens;
 	tokens_t& GetTokenDictionary();
+	const String& GetToken(const ieVariable& key, const String& fallback = {}) const;
+	// GemRB Interface: saving
+	int SwapoutArea(Map* map) const;
+	int WriteGame(const path_t& folder);
+	int WriteWorldMap(const path_t& folder);
+	int CompressSave(const path_t& folder, bool overrideRunning);
 	std::multimap<ieDword, DamageInfoStruct> DamageInfoMap;
 	int MaximumAbility = 25; // gemrb.ini [resources] MaximumAbility
 	int GetMaximumAbility() const { return MaximumAbility; }
@@ -564,8 +584,16 @@ public:
 
 extern Interface* core;
 
+template<typename T>
+void SetTokenAsString(const ieVariable& key, T&& newValue)
+{
+	core->GetTokenDictionary()[key] = StringFromUtf8(std::format("{}", std::forward<T>(newValue)));
+}
+
 // Strings/StringConversion.h StringFromTLK: text stored in the game's TLK encoding
 String StringFromTLK(std::string_view tlkview);
+// StringConversion.h TLKStringFromString: text in the game's TLK encoding, cut at a NUL
+std::string TLKStringFromString(const String& string);
 template<size_t N>
 String StringFromTLK(const FixedString<N>& tlkview)
 {

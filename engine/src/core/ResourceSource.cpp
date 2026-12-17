@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ResourceSource.h"
 
+#include <fstream>
+#include <sys/stat.h>
+
 #include "Log.h"
 
 #include <dirent.h>
@@ -71,13 +74,34 @@ bool DirectorySource::Open(const std::string& path, std::string desc)
 	return true;
 }
 
+bool DirectorySource::OpenLive(const std::string& path, std::string desc)
+{
+	description = std::move(desc);
+	root = path;
+	live = true;
+	struct stat st {};
+	return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 bool DirectorySource::Has(const ResRef& ref, uint16_t type) const
 {
+	if (live) {
+		struct stat st {};
+		return stat((root + "/" + ref.Str() + "." + TypeExt(type)).c_str(), &st) == 0 && S_ISREG(st.st_mode);
+	}
 	return files.count(ref.Str() + "." + TypeExt(type)) != 0;
 }
 
 std::unique_ptr<DataStream> DirectorySource::Get(const ResRef& ref, uint16_t type)
 {
+	if (live) {
+		const std::string name = ref.Str() + "." + TypeExt(type);
+		std::ifstream f(root + "/" + name, std::ios::binary);
+		if (!f) return nullptr;
+		std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+		size_t len = bytes.size();
+		return std::make_unique<DataStream>(OwnBytes(std::move(bytes)), 0, len, name);
+	}
 	auto it = files.find(ref.Str() + "." + TypeExt(type));
 	if (it == files.end()) return nullptr;
 	auto s = DataStream::OpenFile(root + "/" + it->second);

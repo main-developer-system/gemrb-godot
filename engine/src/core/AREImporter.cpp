@@ -1247,6 +1247,61 @@ void AREImporter::GetAutomapNotes(DataStream* str, Map* map) const
 	}
 }
 
+bool AREImporter::GetTrap(DataStream* str, int idx, Map* map) const
+{
+	str->Seek(TrapOffset + idx * 0x1C, GEM_STREAM_START);
+
+	ResRef trapResRef;
+	ieDword trapEffOffset;
+	ieWord trapSize;
+	ieWord proID;
+	ieByte owner;
+	Point dest;
+	ieDword ticks;
+	ieByte targetType;
+
+	str->ReadResRef(trapResRef);
+	str->ReadDword(trapEffOffset);
+	str->ReadWord(trapSize);
+	int trapEffectCount = trapSize / 0x108;
+	if (trapEffectCount * 0x108 != trapSize) {
+		Log(LogLevel::Error, "AREImporter", "TrapEffectSize in game: {} != {}. Clearing it", trapSize, trapEffectCount * 0x108);
+		return false;
+	}
+	str->ReadWord(proID);
+	str->ReadDword(ticks); // actually, delaycount/repetitioncount
+	str->ReadPoint(dest);
+	str->Seek(2, GEM_CURRENT_POS); // unknown/unused 'Z'
+	str->Read(&targetType, 1); // according to dev info, this is 'targettype'; "Enemy-ally targeting" on IESDP
+	str->Read(&owner, 1); // party member index that created this projectile (0-5)
+	// The projectile is always created, the worst that can happen
+	// is a dummy projectile
+	// The projectile ID is 214 for TRAPSNAR
+	// It is off by one compared to projectl.ids, but the same as missile.ids
+	auto pro = core->GetProjectileServer()->GetProjectileByIndex(proID - 1);
+
+	EffectQueue fxqueue = EffectQueue();
+	DataStream* fs = new SlicedStream(str, trapEffOffset, trapSize);
+	ReadEffects(fs, &fxqueue, trapEffectCount);
+	const Actor* caster = core->GetGame()->FindPC(owner + 1);
+	pro->SetEffects(std::move(fxqueue));
+	if (caster) {
+		// Since the level info isn't stored, we assume it's the same as if the trap was just placed.
+		// It matters for the normal thief traps (they scale with level 4 times), while the rest don't scale.
+		// To be more flexible and better handle disabled dualclasses, we don't hardcode it to the thief level.
+		// Perhaps simplify and store the level in Z? Would need a check in the original (don't break saves).
+		ieDword level = caster->GetThiefLevel();
+		pro->SetCaster(caster->GetGlobalID(), level ? level : caster->GetXPLevel(false));
+	}
+	if (core->config.UseAsLibrary) {
+		// currently in tests Projectile::Update() doesn't get to run, so Projectile::state is always NEW.
+		// We need to ensure they get reckognized as traps or CanSave would bail out as if they were AoEs
+		// and we wouldn't resave them either, as they would be considered ephemeral by GetNextTrap
+		pro->SetState(ProjectileState::AWAITING_TRIGGER);
+	}
+	map->AddProjectile(std::move(pro), dest, dest);
+	return true;
+}
 
 void AREImporter::GetTile(DataStream* str, Map* map) const
 {
@@ -1643,21 +1698,617 @@ int AREImporter::GetStoredFileSize(Map* map)
 	return headersize;
 }
 
+void AREImporter::PutHeader(DataStream* stream, const Map* map) const
+{
+	ResRef signature = "AREAV1.0";
 
+	if (map->version == AREVersion::V9_1) {
+		signature[5] = '9';
+		signature[7] = '1';
+	}
+	stream->WriteResRef(signature);
+	stream->WriteResRef(map->WEDResRef);
+	uint32_t time = core->GetGame()->GameTime;
+	stream->WriteDword(core->config.UseAsLibrary ? map->LastSaveTime : time);
+	stream->WriteDword(map->AreaFlags);
 
+	// skipping unused bordering area references and flags
+	stream->WriteFilling(48);
 
+	stream->WriteWord(map->AreaType);
+	stream->WriteWord(map->Rain);
+	stream->WriteWord(map->Snow);
+	stream->WriteWord(map->Fog);
+	stream->WriteWord(map->Lightning);
+	stream->WriteFilling(2);
 
+	if (map->version == AREVersion::V9_1) {
+		stream->WriteDword(map->origAreaDiff);
+		stream->WriteFilling(12);
+	}
 
+	stream->WriteDword(ActorCount ? ActorStubOffset : 0);
+	stream->WriteWord(ActorCount);
+	stream->WriteWord(InfoPointsCount);
+	stream->WriteDword(InfoPointsOffset);
+	stream->WriteDword(SpawnCount ? SpawnOffset : 0);
+	stream->WriteDword(SpawnCount);
+	stream->WriteDword(EntrancesOffset);
+	stream->WriteDword(EntrancesCount);
+	stream->WriteDword(ContainersCount ? ContainersOffset : 0);
+	stream->WriteWord(ContainersCount);
+	stream->WriteWord(ItemsCount);
+	stream->WriteDword(ItemsCount ? ItemsOffset : 0);
+	stream->WriteDword(VerticesOffset);
+	stream->WriteWord(VerticesCount);
+	ieWord ambCount = SavedAmbientCount(map);
+	stream->WriteWord(ambCount);
+	stream->WriteDword(ambCount ? AmbiOffset : 0);
+	stream->WriteDword(VariablesCount ? VariablesOffset : 0);
+	stream->WriteDword(VariablesCount);
+	stream->WriteFilling(4);
 
+	//the saved area script is in the last script slot!
+	const auto& s = map->Scripts[MAX_SCRIPTS - 1];
+	if (s) {
+		stream->WriteResRef(s->GetName());
+	} else {
+		stream->WriteFilling(8);
+	}
+	stream->WriteDword(ExploredBitmapSize);
+	stream->WriteDword(ExploredBitmapOffset);
+	stream->WriteDword(DoorsCount);
+	stream->WriteDword(DoorsCount ? DoorsOffset : 0);
+	stream->WriteDword(AnimCount);
+	stream->WriteDword(AnimCount ? AnimOffset : 0);
+	stream->WriteDword(TileCount);
+	stream->WriteDword(TileCount ? TileOffset : 0);
+	stream->WriteDword(SongHeader);
+	stream->WriteDword(RestHeader);
+	//an empty dword for pst
+	int i = 56;
+	if (core->HasFeature(GFFlags::AUTOMAP_INI)) {
+		stream->WriteDword(0xffffffff);
+		i = 52;
+	}
+	stream->WriteDword(NoteCount ? NoteOffset : 0);
+	stream->WriteDword(NoteCount);
+	stream->WriteDword(TrapCount ? TrapOffset : 0);
+	stream->WriteDword(TrapCount);
+	stream->WriteResRef(map->Dream[0]);
+	stream->WriteResRef(map->Dream[1]);
+	//usually 56 empty bytes (but pst used up 4 elsewhere)
+	stream->WriteFilling(i);
+	assert(stream->GetPos() == SongHeader);
+}
 
+void AREImporter::PutDoors(DataStream* stream, const Map* map, ieDword VertIndex) const
+{
+	for (unsigned int i = 0; i < DoorsCount; i++) {
+		Door* d = map->TMap->GetDoor(i);
 
+		stream->WriteVariable(d->GetOriginalName());
+		stream->WriteResRef(d->ID);
+		ieDword flags = d->Flags;
+		if (map->version == AREVersion::V9_1) {
+			flags = FixIWD2DoorFlags(d->Flags, true);
+		}
+		stream->WriteDword(flags);
+		auto open = d->OpenTriggerArea();
+		ieWord tmpWord = static_cast<ieWord>(open ? open->Count() : 0);
+		stream->WriteDword(tmpWord ? VertIndex : 0);
+		stream->WriteWord(tmpWord);
+		VertIndex += tmpWord;
+		auto closed = d->ClosedTriggerArea();
+		tmpWord = static_cast<ieWord>(closed ? closed->Count() : 0);
+		stream->WriteWord(tmpWord);
+		stream->WriteDword(tmpWord ? VertIndex : 0);
+		VertIndex += tmpWord;
+		//open bounding box
+		stream->WriteWord(d->OpenBBox.x);
+		stream->WriteWord(d->OpenBBox.y);
+		stream->WriteWord(d->OpenBBox.x + d->OpenBBox.w);
+		stream->WriteWord(d->OpenBBox.y + d->OpenBBox.h);
+		//closed bounding box
+		stream->WriteWord(d->ClosedBBox.x);
+		stream->WriteWord(d->ClosedBBox.y);
+		stream->WriteWord(d->ClosedBBox.x + d->ClosedBBox.w);
+		stream->WriteWord(d->ClosedBBox.y + d->ClosedBBox.h);
+		//open and closed impeded blocks
+		tmpWord = (ieWord) d->open_ib.size();
+		stream->WriteDword(tmpWord ? VertIndex : 0);
+		stream->WriteWord(tmpWord);
+		VertIndex += tmpWord;
+		tmpWord = (ieWord) d->closed_ib.size();
+		stream->WriteWord(tmpWord);
+		stream->WriteDword(tmpWord ? VertIndex : 0);
+		VertIndex += tmpWord;
+		stream->WriteWord(d->hp);
+		stream->WriteWord(d->ac);
+		// revert the sounds to empty if we sanitized them
+		if (!d->OpenSound.IsEmpty() &&
+		    d->OpenSound != core->gamedata->defaultSounds[DEF_HOPEN] &&
+		    d->OpenSound != core->gamedata->defaultSounds[DEF_OPEN]) {
+			stream->WriteResRef(d->OpenSound);
+		} else {
+			stream->WriteFilling(8);
+		}
+		if (!d->CloseSound.IsEmpty() &&
+		    d->CloseSound != core->gamedata->defaultSounds[DEF_HCLOSE] &&
+		    d->CloseSound != core->gamedata->defaultSounds[DEF_CLOSE]) {
+			stream->WriteResRef(d->CloseSound);
+		} else {
+			stream->WriteFilling(8);
+		}
+		stream->WriteDword(d->Cursor);
+		stream->WriteWord(d->TrapDetectionDiff);
+		stream->WriteWord(d->TrapRemovalDiff);
+		stream->WriteWord(d->Trapped);
+		stream->WriteWord(d->TrapDetected);
+		stream->WritePoint(d->TrapLaunch);
+		stream->WriteResRef(d->KeyResRef);
+		const auto& s = d->Scripts[0];
+		if (s) {
+			stream->WriteResRef(s->GetName());
+		} else {
+			stream->WriteFilling(8);
+		}
+		stream->WriteDword(d->DiscoveryDiff);
+		//lock difficulty field
+		stream->WriteDword(d->LockDifficulty);
+		//opening locations
+		stream->WritePoint(d->toOpen[0]);
+		stream->WritePoint(d->toOpen[1]);
+		stream->WriteStrRef(d->LockedStrRef);
+		if (core->HasFeature(GFFlags::AUTOMAP_INI)) {
+			stream->WriteString(d->LinkedInfo, 24);
+		} else {
+			stream->WriteVariable(d->LinkedInfo);
+		}
+		stream->WriteStrRef(d->NameStrRef);
+		stream->WriteResRef(d->GetDialog());
+		if (core->HasFeature(GFFlags::AUTOMAP_INI)) {
+			stream->WriteFilling(8);
+		}
+	}
+}
 
+void AREImporter::PutPoints(DataStream* stream, const std::vector<Point>& points) const
+{
+	for (const Point& p : points) {
+		stream->WritePoint(p);
+	}
+}
 
+void AREImporter::PutPoints(DataStream* stream, const std::vector<SearchmapPoint>& points) const
+{
+	for (const SearchmapPoint& p : points) {
+		stream->WritePoint(p);
+	}
+}
 
+// unfortunately it seems bg2 saved infopoints before containers, but their
+// vertices in opposite order, so we can't just monotonically increase an index
+// so we assume containers at Vertex Index 0, then save the other two offsets
+void AREImporter::PutVertices(DataStream* stream, const Map* map, ieDword& regionVertStart, ieDword& doorVertStart) const
+{
+	// containers
+	for (size_t i = 0; i < ContainersCount; i++) {
+		const Container* c = map->TMap->GetContainer(i);
+		if (c->outline) {
+			PutPoints(stream, c->outline->vertices);
+			regionVertStart += c->outline->Count();
+		}
+	}
+	doorVertStart = regionVertStart;
 
+	//doors
+	for (unsigned int i = 0; i < DoorsCount; i++) {
+		const Door* d = map->TMap->GetDoor(i);
+		auto open = d->OpenTriggerArea();
+		auto closed = d->ClosedTriggerArea();
+		if (open) {
+			PutPoints(stream, open->vertices);
+			regionVertStart += open->Count();
+		}
+		if (closed) {
+			PutPoints(stream, closed->vertices);
+			regionVertStart += closed->Count();
+		}
+		PutPoints(stream, d->open_ib);
+		PutPoints(stream, d->closed_ib);
+		regionVertStart += d->open_ib.size() + d->closed_ib.size();
+	}
 
+	// regions
+	for (unsigned int i = 0; i < InfoPointsCount; i++) {
+		const InfoPoint* ip = map->TMap->GetInfoPoint(i);
+		if (ip->outline) {
+			PutPoints(stream, ip->outline->vertices);
+		} else {
+			Point origin = ip->BBox.origin;
+			stream->WritePoint(origin);
+		}
+	}
+}
 
+void AREImporter::PutItems(DataStream* stream, const Map* map) const
+{
+	for (size_t i = 0; i < ContainersCount; i++) {
+		const Container* c = map->TMap->GetContainer(i);
 
+		for (int j = 0; j < c->inventory.GetSlotCount(); j++) {
+			const CREItem* ci = c->inventory.GetSlotItem(j);
+
+			stream->WriteResRefUC(ci->ItemResRef);
+			stream->WriteWord(ci->Expired);
+			stream->WriteWord(ci->Usages[0]);
+			stream->WriteWord(ci->Usages[1]);
+			stream->WriteWord(ci->Usages[2]);
+			ieDword flags = ci->Flags;
+			if (core->HasFeature(GFFlags::MAGICBIT)) {
+				if (flags & IE_INV_ITEM_MAGICAL) {
+					flags |= IE_INV_ITEM_UNDROPPABLE;
+				} else {
+					flags &= ~IE_INV_ITEM_UNDROPPABLE;
+				}
+			}
+			stream->WriteDword(flags & (IE_INV_ITEM_ACQUIRED - 1));
+		}
+	}
+}
+
+void AREImporter::PutContainers(DataStream* stream, const Map* map, ieDword VertIndex) const
+{
+	ieDword ItemIndex = 0;
+
+	for (size_t i = 0; i < ContainersCount; i++) {
+		const Container* c = map->TMap->GetContainer(i);
+
+		//this is the editor name
+		stream->WriteVariable(c->GetOriginalName());
+		stream->WritePoint(c->Pos);
+		stream->WriteWord(c->containerType);
+		stream->WriteWord(c->LockDifficulty);
+		stream->WriteDword(c->Flags);
+		stream->WriteWord(c->TrapDetectionDiff);
+		stream->WriteWord(c->TrapRemovalDiff);
+		stream->WriteWord(c->Trapped);
+		stream->WriteWord(c->TrapDetected);
+		stream->WritePoint(c->TrapLaunch);
+		//outline bounding box
+		stream->WriteWord(c->BBox.x);
+		stream->WriteWord(c->BBox.y);
+		stream->WriteWord(c->BBox.x + c->BBox.w);
+		stream->WriteWord(c->BBox.y + c->BBox.h);
+		//item index and offset
+		ieDword tmpDword = c->inventory.GetSlotCount();
+		stream->WriteDword(tmpDword ? ItemIndex : 0);
+		stream->WriteDword(tmpDword);
+		ItemIndex += tmpDword;
+		const auto& s = c->Scripts[0];
+		if (s) {
+			stream->WriteResRef(s->GetName());
+		} else {
+			stream->WriteFilling(8);
+		}
+		//outline polygon index and count
+		ieWord tmpWord = static_cast<ieWord>(c->outline ? c->outline->Count() : 0);
+		stream->WriteDword(tmpWord ? VertIndex : 0);
+		stream->WriteWord(tmpWord);
+		VertIndex += tmpWord;
+		tmpWord = 0;
+		stream->WriteWord(tmpWord); //vertex count is made short
+		// this was the unused owner's scripting name
+		stream->WriteFilling(32);
+		stream->WriteResRef(c->KeyResRef);
+		stream->WriteDword(0); //unknown80
+		stream->WriteStrRef(c->OpenFail);
+		stream->WriteFilling(56); //unknown or unused stuff
+	}
+}
+
+void AREImporter::PutRegions(DataStream* stream, const Map* map, ieDword& VertIndex) const
+{
+	for (unsigned int i = 0; i < InfoPointsCount; i++) {
+		const InfoPoint* ip = map->TMap->GetInfoPoint(i);
+
+		stream->WriteVariable(ip->GetOriginalName());
+		//this is a hack, we abuse a coincidence
+		//ST_PROXIMITY = 1, ST_TRIGGER = 2, ST_TRAVEL = 3
+		//translates to trap = 0, info = 1, travel = 2
+		stream->WriteWord(((ieWord) ip->Type) - 1);
+		//outline bounding box
+		stream->WriteWord(ip->BBox.x);
+		stream->WriteWord(ip->BBox.y);
+		stream->WriteWord(ip->BBox.x + ip->BBox.w);
+		stream->WriteWord(ip->BBox.y + ip->BBox.h);
+		ieWord tmpWord = static_cast<ieWord>(ip->outline ? ip->outline->Count() : 1);
+		stream->WriteWord(tmpWord);
+		stream->WriteDword(VertIndex);
+		VertIndex += tmpWord;
+		stream->WriteDword(0); //unknown30
+		stream->WriteDword(ip->Cursor);
+		stream->WriteResRefUC(ip->Destination);
+		stream->WriteVariable(ip->EntranceName);
+		stream->WriteDword(ip->Flags);
+		stream->WriteStrRef(ip->StrRef);
+		stream->WriteWord(ip->TrapDetectionDiff);
+		stream->WriteWord(ip->TrapRemovalDiff);
+		stream->WriteWord(ip->Trapped); //unknown???
+		stream->WriteWord(ip->TrapDetected);
+		stream->WritePoint(ip->TrapLaunch);
+		stream->WriteResRef(ip->KeyResRef);
+		const auto& s = ip->Scripts[0];
+		if (s) {
+			stream->WriteResRef(s->GetName());
+		} else {
+			stream->WriteFilling(8);
+		}
+		stream->WritePoint(ip->UsePoint);
+		if (core->HasFeature(GFFlags::IWD2_SCRIPTNAME)) {
+			stream->WriteDword(ip->AltPoint.x);
+			stream->WriteDword(ip->AltPoint.y);
+			stream->WriteFilling(28); //unknown
+		} else {
+			stream->WriteFilling(36); //unknown
+		}
+		if (core->HasFeature(GFFlags::INFOPOINT_DIALOGS)) {
+			stream->WriteResRef(ip->EnterWav);
+			stream->WritePoint(ip->TalkPos);
+			stream->WriteStrRef(ip->DialogName);
+			stream->WriteResRef(ip->GetDialog());
+		} else {
+			stream->WriteFilling(24);
+		}
+	}
+}
+
+void AREImporter::PutSpawns(DataStream* stream, const Map* map) const
+{
+	ieWord tmpWord;
+
+	for (unsigned int i = 0; i < SpawnCount; i++) {
+		const Spawn* sp = map->GetSpawn(i);
+
+		stream->WriteVariable(sp->Name);
+		tmpWord = (ieWord) sp->Pos.x;
+		stream->WriteWord(tmpWord);
+		tmpWord = (ieWord) sp->Pos.y;
+		stream->WriteWord(tmpWord);
+		tmpWord = ieWord(sp->Creatures.size());
+		int j;
+		for (j = 0; j < tmpWord; j++) {
+			stream->WriteResRef(sp->Creatures[j]);
+		}
+		while (j++ < MAX_RESCOUNT) {
+			stream->WriteFilling(8);
+		}
+		stream->WriteWord(tmpWord);
+		stream->WriteWord(sp->Difficulty);
+		stream->WriteWord(sp->Frequency);
+		stream->WriteWord(sp->Method);
+		stream->WriteDword(sp->sduration); //spawn duration
+		stream->WriteWord(sp->rwdist); //random walk distance
+		stream->WriteWord(sp->owdist); //other walk distance
+		stream->WriteWord(sp->Maximum);
+		stream->WriteWord(sp->Enabled);
+		stream->WriteDword(sp->appearance);
+		stream->WriteWord(sp->DayChance);
+		stream->WriteWord(sp->NightChance);
+		stream->WriteFilling(56); //most likely unused crap
+	}
+}
+
+void AREImporter::PutScript(DataStream* stream, const Actor* ac, unsigned int index) const
+{
+	stream->WriteResRef(ac->GetScript(index, true, true));
+}
+
+void AREImporter::PutActors(DataStream* stream, const Map* map) const
+{
+	ieDword CreatureOffset = EmbeddedCreOffset;
+	auto am = GetImporter<ActorMgr>(IE_CRE_CLASS_ID);
+	// for each entry embed the actual CRE files
+	for (unsigned int i = 0; i < ActorCount; i++) {
+		assert(stream->GetPos() == CreatureOffset);
+		const Actor* ac = map->GetActor(i, false);
+
+		CreatureOffset += am->GetStoredFileSize(ac);
+		am->PutActor(stream, ac);
+	}
+	assert(stream->GetPos() == CreatureOffset);
+
+	// append the short actor entries
+	assert(stream->GetPos() == ActorStubOffset);
+	CreatureOffset = EmbeddedCreOffset; // confusing layout, yea
+	for (unsigned int i = 0; i < ActorCount; i++) {
+		const Actor* ac = map->GetActor(i, false);
+
+		stream->WriteVariable(ac->ignoredFields.origScriptName);
+		stream->WritePoint(ac->Pos);
+		stream->WritePoint(ac->HomeLocation);
+
+		stream->WriteDword(0); //used fields flag always 0 for saved areas
+		stream->WriteWord(ac->Spawned);
+		stream->Write(&ac->ignoredFields.maybeStar, 1); // letter
+		stream->WriteScalar(ac->ignoredFields.difficultyMargin);
+		stream->WriteDword(0); //actor animation, unused
+		stream->WriteWord(ac->GetOrientation());
+		stream->WriteWord(0); //unknown
+		stream->WriteDword(ac->Timers.removalTime);
+		stream->WriteWord(ac->maxWalkDistance);
+		stream->WriteWord(0); //more unknowns
+		stream->WriteDword(ac->appearance);
+		stream->WriteDword(ac->TalkCount);
+		// ignore dialog, it was resolved and stored in the CRE part
+		stream->WriteFilling(8);
+		// ignore their resolved scripts, as none of the initial value in this header survive
+		// if any was set, the CRE file's ones were overriden and are stored there
+		if (ac->creVersion == CREVersion::V2_2) {
+			PutScript(stream, ac, SCR_OVERRIDE);
+			PutScript(stream, ac, SCR_GENERAL);
+			PutScript(stream, ac, SCR_CLASS);
+			PutScript(stream, ac, SCR_RACE);
+			PutScript(stream, ac, SCR_DEFAULT);
+		} else {
+			stream->WriteFilling(5 * 8);
+		}
+		PutScript(stream, ac, SCR_SPECIFICS); // the only one missing the CRE (non-iwd2)
+		// creature reference is empty because we are embedding it; we keep it for save diffing purposes
+		// this matches the original, but if case issues pop up, just save and restore the field
+		if (ac->creVersion == CREVersion::V1_1) {
+			ResRef starry { ac->GetScriptName() };
+			starry[0] = '*';
+			stream->WriteResRefUC(starry);
+		} else {
+			stream->WriteFilling(8);
+		}
+		stream->WriteDword(CreatureOffset);
+		ieDword CreatureSize = am->GetStoredFileSize(ac);
+		stream->WriteDword(CreatureSize);
+		CreatureOffset += CreatureSize;
+		// only the area script in iwd2, but preserving the value everywhere
+		if (map->version == AREVersion::V9_1) {
+			PutScript(stream, ac, SCR_AREA);
+			stream->WriteFilling(120);
+		} else {
+			stream->WriteVariable(ac->ignoredFields.altName);
+			stream->WriteFilling(96);
+		}
+	}
+}
+
+void AREImporter::PutAnimations(DataStream* stream, const Map* map) const
+{
+	auto iter = map->GetFirstAnimation();
+	while (const AreaAnimation* an = map->GetNextAnimation(iter)) {
+		stream->WriteVariable(an->Name);
+		stream->WritePoint(an->Pos);
+		stream->WriteDword(an->appearance);
+		stream->WriteResRef(an->BAM);
+		stream->WriteWord(an->sequence);
+		stream->WriteWord(an->frame);
+
+		ieWordSigned height = an->height;
+		auto flags = an->flags;
+		if (core->HasFeature(GFFlags::IMPLICIT_AREAANIM_BACKGROUND)) {
+			height -= ANI_PRI_BACKGROUND;
+			flags &= ~AreaAnimation::Flags::NoWall;
+		}
+
+		if (core->HasFeature(GFFlags::AUTOMAP_INI)) {
+			/* PST toggles the active bit only, and we need to keep the rest. */
+			flags = (an->originalFlags & ~AreaAnimation::Flags::Active) | (an->flags & AreaAnimation::Flags::Active);
+		}
+		stream->WriteEnum(flags);
+
+		stream->WriteScalar(height);
+		stream->WriteWord(an->transparency);
+		stream->WriteWord(an->startFrameRange); //used by A_ANI_RANDOM_START
+		stream->Write(&an->startchance, 1);
+		stream->Write(&an->skipcycle, 1);
+		stream->WriteResRef(an->PaletteRef);
+		stream->WriteDword(an->unknown48); //seems utterly unused
+	}
+}
+
+void AREImporter::PutEntrances(DataStream* stream, const Map* map) const
+{
+	for (unsigned int i = 0; i < EntrancesCount; i++) {
+		const Entrance* e = map->GetEntrance(i);
+
+		stream->WriteVariable(e->Name);
+		stream->WritePoint(e->Pos);
+		stream->WriteWord(e->Face);
+		stream->WriteArray(e->IgnoredGarbage);
+	}
+}
+
+void AREImporter::PutVariables(DataStream* stream, const Map* map) const
+{
+	for (const auto& key : map->locals.keys()) {
+		auto entry = *map->locals.find(key);
+		stream->WriteVariableUC(entry.first);
+		stream->WriteFilling(8);
+		stream->WriteDword(entry.second);
+		//40 bytes of empty crap
+		stream->WriteFilling(40);
+	}
+}
+
+void AREImporter::PutAmbients(DataStream* stream, const Map* map) const
+{
+	for (const auto& am : map->GetAmbients()) {
+		if (am->flags & IE_AMBI_NOSAVE) continue;
+		stream->WriteVariable(am->name);
+		stream->WritePoint(am->origin);
+		stream->WriteWord(am->radius);
+		stream->WriteFilling(2);
+		stream->WriteDword(am->pitchVariance);
+		stream->WriteWord(am->gainVariance);
+		stream->WriteWord(am->gain);
+		size_t j = 0;
+		for (; j < am->sounds.size(); j++) {
+			stream->WriteResRef(am->sounds[j]);
+		}
+		while (j++ < MAX_RESCOUNT) {
+			stream->WriteFilling(8);
+		}
+		stream->WriteWord(am->sounds.size());
+		stream->WriteFilling(2);
+		stream->WriteDword(ieDword(am->interval / 1000));
+		stream->WriteDword(ieDword(am->intervalVariance / 1000));
+		stream->WriteDword(am->appearance);
+		stream->WriteDword(am->flags);
+		stream->WriteFilling(64);
+	}
+}
+
+void AREImporter::PutMapnotes(DataStream* stream, const Map* map) const
+{
+	//different format
+	int pst = core->HasFeature(GFFlags::AUTOMAP_INI);
+
+	for (unsigned int i = 0; i < NoteCount; i++) {
+		const MapNote& mn = map->GetMapNote(i);
+
+		if (pst) {
+			// in PST the coordinates are stored in small map space
+			const Size& mapsize = map->GetSize();
+			stream->WriteDword(static_cast<ieDword>(mn.Pos.x * double(map->SmallMap->Frame.w) / mapsize.w + 0.5));
+			stream->WriteDword(static_cast<ieDword>(mn.Pos.y * double(map->SmallMap->Frame.h) / mapsize.h + 0.5));
+
+			size_t len = 0;
+			// limited to 500 *bytes* of text, convert to a multibyte encoding.
+			// we convert to MB because it fits more than if we wrote the wide characters
+			std::string mbstring = TLKStringFromString(mn.text);
+			len = std::min<size_t>(mbstring.length(), 500);
+			stream->Write(mbstring.c_str(), len);
+
+			// pad the remaining space
+			size_t x = 500 - len;
+			for (size_t j = 0; j < x / 8; ++j) {
+				stream->WriteFilling(8);
+			}
+			x = x % 8;
+			if (x) {
+				stream->WriteFilling(x);
+			}
+			stream->WriteDword(mn.readonly);
+			stream->WriteArray(mn.unknowns);
+		} else {
+			stream->WritePoint(mn.Pos);
+			stream->WriteStrRef(mn.strref);
+			stream->WriteWord(1);
+			stream->WriteWord(mn.color);
+			stream->WriteDword(11 + i);
+			for (int x = 0; x < 9; ++x) { //9 empty dwords
+				stream->WriteFilling(4);
+			}
+		}
+	}
+}
 
 void AREImporter::PutEffects(DataStream* stream, const EffectQueue& fxqueue) const
 {
@@ -1691,8 +2342,70 @@ static std::list<const Projectile*> GetSortedTraps(const Map* map)
 	return traps;
 }
 
+void AREImporter::PutTraps(DataStream* stream, const Map* map) const
+{
+	ieDword Offset = EffectOffset;
 
+	auto traps = GetSortedTraps(map);
+	for (auto pro : traps) {
+		ieWord fxQueueSize = 0;
+		ieByte ownerSlot = 0xff;
 
+		// The projectile ID is based on missile.ids which is
+		// off by one compared to projectl.ids
+		ieWord type = pro->GetType() + 1;
+		Point dest = pro->GetDestination();
+		const EffectQueue& fxqueue = pro->GetEffects();
+		if (fxqueue) {
+			fxQueueSize = static_cast<ieWord>(fxqueue.GetSavedEffectsCount());
+		}
+		ieDword ID = pro->GetCaster();
+		// lookup caster via Game, since the the current map can already be empty when switching them
+		const Actor* actor = core->GetGame()->GetActorByGlobalID(ID);
+		// 0xff if not in party
+		// party slot if in party
+		if (actor) ownerSlot = (ieByte) (actor->InParty - 1);
+
+		stream->WriteResRefUC(pro->GetName());
+		stream->WriteDword(Offset);
+		//size of fxqueue;
+		assert(fxQueueSize < 256);
+		fxQueueSize *= 0x108;
+		Offset += fxQueueSize;
+		stream->WriteWord(fxQueueSize); //size in bytes
+		stream->WriteWord(type); //missile.ids
+		stream->WriteWord(pro->GetName() == "TRAPBOOM" ? 1 : 0); // explosion frequency that we happily ignore
+		stream->WriteWord(1); // duration
+		stream->WritePoint(dest);
+		stream->WriteWord(0); // unknown field, Z
+		constexpr ieByte targetType = EA_EVILCUTOFF; // only the player can set traps, so this will never be anything else
+		stream->Write(&targetType, 1); // TargetType - EA
+		stream->Write(&ownerSlot, 1);
+	}
+}
+
+void AREImporter::PutExplored(DataStream* stream, const Map* map) const
+{
+	assert(stream->GetPos() == ExploredBitmapOffset);
+	stream->Write(map->ExploredBitmap.data(), ExploredBitmapSize);
+}
+
+void AREImporter::PutTiles(DataStream* stream, const Map* map) const
+{
+	for (unsigned int i = 0; i < TileCount; i++) {
+		const TileObject* am = map->TMap->GetTile(i);
+		stream->WriteVariable(am->name);
+		stream->WriteResRef(am->tileset);
+		stream->WriteDword(am->flags);
+		stream->WriteDword(am->openCount);
+		//can't write tiles, otherwise now we should write a tile index
+		stream->WriteDword(0);
+		stream->WriteDword(am->closedCount);
+		//can't write tiles otherwise now we should write a tile index
+		stream->WriteDword(0);
+		stream->WriteFilling(48);
+	}
+}
 
 ieWord AREImporter::SavedAmbientCount(const Map* map) const
 {
@@ -1704,8 +2417,101 @@ ieWord AREImporter::SavedAmbientCount(const Map* map) const
 	return count;
 }
 
+void AREImporter::PutMapAmbients(DataStream* stream, const Map* map) const
+{
+	//day
+	stream->WriteResRef(map->dayAmbients.Ambient1);
+	stream->WriteResRef(map->dayAmbients.Ambient2);
+	stream->WriteDword(map->dayAmbients.AmbientVol);
+	//night
+	stream->WriteResRef(map->nightAmbients.Ambient1);
+	stream->WriteResRef(map->nightAmbients.Ambient2);
+	stream->WriteDword(map->nightAmbients.AmbientVol);
+	//song flag
+	stream->WriteDword(map->reverbID == EFX_PROFILE_REVERB_INVALID ? 0 : map->reverbID);
+	//lots of empty crap (15x4)
+	stream->WriteFilling(60);
+}
 
+void AREImporter::PutRestHeader(DataStream* stream, const Map* map) const
+{
+	assert(stream->GetPos() == RestHeader);
+	stream->WriteFilling(32); //empty label
+	for (const auto& ref : map->RestHeader.Strref) {
+		stream->WriteStrRef(ref);
+	}
+	for (const auto& ref : map->RestHeader.CreResRef) {
+		stream->WriteResRef(ref);
+	}
+	stream->WriteWord(map->RestHeader.CreatureNum);
+	stream->WriteWord(map->RestHeader.Difficulty);
+	stream->WriteDword(map->RestHeader.Duration);
+	stream->WriteWord(map->RestHeader.RandomWalkDistance);
+	stream->WriteWord(map->RestHeader.FollowDistance);
+	stream->WriteWord(map->RestHeader.Maximum);
+	stream->WriteWord(map->RestHeader.Enabled);
+	stream->WriteWord(map->RestHeader.DayChance);
+	stream->WriteWord(map->RestHeader.NightChance);
+	stream->WriteFilling(56);
+}
 
+int AREImporter::PutArea(DataStream* stream, const Map* map) const
+{
+	if (!stream || !map) {
+		return GEM_ERROR;
+	}
+
+	PutHeader(stream, map);
+
+	// songs
+	for (const auto& list : map->SongList) {
+		stream->WriteDword(list);
+	}
+	PutMapAmbients(stream, map);
+
+	// rest encounters
+	PutRestHeader(stream, map);
+
+	PutExplored(stream, map);
+
+	auto traps = GetSortedTraps(map);
+	for (auto trap : traps) {
+		const EffectQueue& fxqueue = trap->GetEffects();
+		if (!fxqueue) {
+			continue;
+		}
+
+		PutEffects(stream, fxqueue);
+	}
+	PutTraps(stream, map);
+
+	PutAnimations(stream, map);
+	PutAmbients(stream, map);
+
+	PutActors(stream, map);
+
+	ieDword regionVertStart = 0;
+	ieDword doorVertStart = 0;
+	PutVertices(stream, map, regionVertStart, doorVertStart);
+
+	PutDoors(stream, map, doorVertStart);
+
+	// triggers
+	PutRegions(stream, map, regionVertStart);
+
+	PutItems(stream, map);
+	PutSpawns(stream, map);
+
+	PutContainers(stream, map, 0);
+
+	PutVariables(stream, map);
+
+	PutEntrances(stream, map);
+	PutTiles(stream, map);
+
+	PutMapnotes(stream, map);
+	return GEM_OK;
+}
 
 
 #include "SClassID.h"

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <filesystem>
 #include "Interface.h"
 #include "script/ScriptEngine.h"
 #include "IEResources.h"
@@ -34,6 +35,16 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	cfg.gamePath = Std(game_path);
 	cfg.gemrbDataPath = Std(gemrb_data_path);
 	cfg.gameType = Std(game_type);
+	// GemRB InterfaceConfig CachePath ("Cache2", relative to the working folder) and
+	// Interface::Init: the cache is emptied at start unless KeepCache
+	cfg.cachePath = std::filesystem::absolute(ie::core->config.CachePath).string();
+	if (!ie::core->config.KeepCache) {
+		std::error_code ec;
+		for (const auto& entry : std::filesystem::directory_iterator(cfg.cachePath, ec)) {
+			std::filesystem::remove_all(entry.path(), ec);
+		}
+	}
+	ie::core->config.CachePath = cfg.cachePath;
 	rm = std::make_unique<ie::ResourceManager>();
 	if (!rm->Init(cfg)) {
 		rm.reset();
@@ -47,6 +58,7 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	if (tlkPath.empty() || !tlk->Open(ie::DataStream::OpenFile(tlkPath), enc)) tlk.reset();
 	ie::core->strings = tlk.get();
 	ie::core->config.GamePath = cfg.gamePath;
+	if (ie::core->config.SavePath.empty()) ie::core->config.SavePath = cfg.gamePath;
 	ie::core->config.GameType = cfg.gameType;
 	ie::core->Init(*gd); // GemRB Interface::Init: the features and tables the game objects read
 	ie::InitializeIEScript(*gd);

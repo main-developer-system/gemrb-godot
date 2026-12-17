@@ -26,8 +26,16 @@ bool ResourceManager::Init(const ResourceConfig& cfg)
 
 	// Order follows GemRB Interface::Interface + AddGameOverrides.
 	if (!cfg.cachePath.empty()) {
+		// GemRB Interface::Init: MakeDirectories, DelTree (unless KeepCache), then the cache is
+		// the first source (a DirectoryImporter, looked up live)
 		mkdir(cfg.cachePath.c_str(), 0755);
-		AddDir(cfg.cachePath, "Cache");
+		auto src = std::make_unique<DirectorySource>();
+		if (src->OpenLive(cfg.cachePath, "Cache")) {
+			sources.push_back(std::move(src));
+		} else {
+			Log(LogLevel::Fatal, "Core", "The cache path couldn't be registered, please check!");
+			return false;
+		}
 	}
 	for (const auto& p : cfg.modPaths) AddDir(p, "Mod paths");
 	AddDir(cfg.gemrbDataPath + "/override/" + cfg.gameType, "GemRB Override");
