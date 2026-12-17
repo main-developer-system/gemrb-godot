@@ -12,7 +12,7 @@
 #       click=X,Y;X,Y... (area points GemRB's GameControl gets left clicks on, one each
 #       action=SLOT:ACTION (a GemRB script action run as that party member at tick 30, e.g.
 #         action=2:GiveItemCreate("SW1H01",Myself,1,0,0))
-#         sX,Y is a left click on a screen point (a GUI control), rX,Y a right click
+#         sX,Y is a left click on a screen point (a GUI control), rX,Y a right click, hX,Y shift+left
 #       60 ticks after the area loads; the result is printed)
 extends Node2D
 
@@ -43,6 +43,7 @@ var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (f
 var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through GemRB
 var screen_clicks: Array[int] = []  # click=sX,Y (left) or rX,Y (right): a screen point (a GUI button); 0 for an area point
 var next_click_tick := 60
+const SHIFT_LEFT := 100  # click=hX,Y: a shift+left click on a screen point
 var actions: Array[String] = []  # action=SLOT:ACTION (repeatable): GemRB script actions run as that party member at tick 30
 var scripted := false
 var last_click_frame := 0
@@ -81,8 +82,11 @@ func _ready() -> void:
 		if a.begins_with("click="):
 			scripted = true
 			for xy in a.substr(6).split(";"):
-				var kind := MOUSE_BUTTON_LEFT if xy.begins_with("s") else (MOUSE_BUTTON_RIGHT if xy.begins_with("r") else 0)
-				var v := xy.trim_prefix("s").trim_prefix("r").split(",")
+				var kind := 0
+				if xy.begins_with("s"): kind = MOUSE_BUTTON_LEFT
+				elif xy.begins_with("r"): kind = MOUSE_BUTTON_RIGHT
+				elif xy.begins_with("h"): kind = SHIFT_LEFT
+				var v := xy.trim_prefix("s").trim_prefix("r").trim_prefix("h").split(",")
 				clicks.append(Vector2(float(v[0]), float(v[1])))
 				screen_clicks.append(kind)
 		if a.begins_with("trail="):
@@ -321,7 +325,8 @@ func _screen_click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	var before: Dictionary = area.get_dialog_state()
 	for down in [true, false]:
 		var b := InputEventMouseButton.new()
-		b.button_index = button
+		b.button_index = MOUSE_BUTTON_LEFT if button == SHIFT_LEFT else button
+		b.shift_pressed = button == SHIFT_LEFT
 		b.pressed = down
 		b.position = at
 		area.gemrb_mouse(b)

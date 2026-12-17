@@ -13,6 +13,7 @@
 #include "ScrollBar.h"
 #include "Spell.h"
 #include "Spellbook.h"
+#include "TextEdit.h"
 #include "ie_stats.h"
 
 #include <set>
@@ -196,6 +197,31 @@ int HasSpell(int actor, int spellType, int level, const ResRef& ref)
 
 	// not found
 	return -1;
+}
+
+int LearnFromScroll(int pc, int slot)
+{
+	const std::optional<GemRB::SlotItem> slotItem = GemRB::GetSlotItem(pc, slot);
+	if (!slotItem) throw std::runtime_error("LearnFromScroll: empty slot");
+	const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(slotItem->ItemResRef);
+	if (!item) throw std::runtime_error("LearnFromScroll: no item");
+	const ResRef spellRef = item->Spell;
+
+	int bookType = -1;
+	if (GameCheck::IsIWD2() && GemRB::GetPlayerStat(pc, IE_LEVELMAGE)) {
+		bookType = IE_IWD2_SPELL_WIZARD;
+	}
+	const int ret = GemRB::LearnSpell(pc, spellRef, LS_STATS | LS_ADDXP, bookType);
+
+	// destroy the scroll, just one in case of a stack
+	GemRB::RemoveItem(pc, slot, 1);
+
+	// bg2 tutorial needs this
+	if (slotItem->ItemResRef == "ttscrl01") {
+		GemRB::SetGlobal("TutorialLesson", "GLOBAL", 20);
+	}
+
+	return ret;
 }
 
 int CannotLearnSlotSpell(const GemRB::SlotItem& slotItem, int pc)
@@ -649,24 +675,604 @@ void UpdateInventorySlot(int pc, Button* button, const std::optional<GemRB::Slot
 	}
 }
 
-static void OpenItemInfoWindow(const GemRB::SlotItem& /*slotItem*/, int /*pc*/)
+std::optional<GemRB::SlotTypeInfo> UpdateSlot(int pc, int slot);
+static void OpenItemInfoWindow(GemRB::SlotItem slotItem, int pc);
+
+// UsedSlot and StackAmount: the split window's slot and stack size
+static int UsedSlot = -1;
+static int StackAmount = 0;
+static constexpr Color ColorWhitish { 215, 215, 215, 255 };
+
+// ItemPress: a button handler that runs func and closes the button's window
+static std::function<void(Control*)> ItemPress(std::function<void()> func)
 {
-	RunPending("InventoryCommon", "OpenItemInfoWindow");
+	return [func](Control* btn) {
+		func();
+		if (Window* win = btn->GetWindow()) win->Close();
+	};
 }
 
-void OpenItemAmountWindow(Control* /*btn*/)
+static String GetItemDescription(const GemRB::ItemInfo& item, int itemtype)
 {
-	RunPending("InventoryCommon", "OpenItemAmountWindow");
+	ieStrRef ref = item.ItemDescIdentified;
+	if (itemtype & 2) {
+		ref = item.ItemDesc;
+	}
+
+	if (GameCheck::IsIWD2() || GameCheck::IsPST()) {
+		// iwd2 lists the usability restrictions, pst colors its NOTE: paragraphs
+		RunPending("InventoryCommon", "GetItemDescription (iwd2, pst)");
+	}
+	return GemRB::GetString(ref);
 }
 
-void OpenGroundItemInfoWindow(Control* /*btn*/)
+static void ConsumeItem(const GemRB::SlotItem& item, int pc)
 {
-	RunPending("InventoryCommon", "OpenGroundItemInfoWindow");
+	// Drink the potion
+	// the drink item header is always the first
+	// pst also requires forcing the target (eg. clot charms), which doesn't hurt elsewhere
+	GemRB::UseItem(pc, item.Slot, 0, 5);
 }
 
-void OpenGroundItemAmountWindow(Control* /*btn*/)
+static void ReleaseFamiliar(const GemRB::SlotItem& item, int pc)
 {
-	RunPending("InventoryCommon", "OpenGroundItemAmountWindow");
+	// Simple Use Item
+	// the header is always the first, target is always self
+	GemRB::UseItem(pc, item.Slot, 0, 5);
+}
+
+static void OpenErrorWindow(ieStrRef strref)
+{
+	// Opens the error window and displays the string.
+	Window* window = GemRB::LoadWindow(7, "GUIINV");
+	Button* button = GetControl<Button>(window, 0);
+	SetText(button, ieStrRef(GameCheck::IsPST() ? 1403 : 11973));
+	OnPress(button, [window](Control*) { window->Close(); });
+	MakeDefault(button);
+
+	SetText(GetControl(window, 3), strref);
+	window->DisplayModal(Window::ModalShadow::Gray);
+}
+
+static void ReadItemWindow(const GemRB::SlotItem& item, int pc)
+{
+	// Tries to learn the mage scroll.
+	const int ret = Spellbook::CannotLearnSlotSpell(item, pc);
+	if (ret) {
+		// these failures are soft - the scroll is not destroyed
+		int strref;
+		if (ret == LSR_KNOWN && GameCheck::HasTOB()) {
+			strref = 72873;
+		} else if (ret == LSR_KNOWN && GameCheck::IsPST()) {
+			strref = 50394;
+		} else if (ret == LSR_STAT && GameCheck::HasTOB()) {
+			// reached for sorcerers, schools/usability is handled before
+			strref = 72874; // your spell school does not permit you to learn
+		} else if (ret == LSR_LEVEL && GameCheck::HasTOB()) {
+			strref = 48806; // inadequate intelligence (good enough approximation)
+		} else if (ret == LSR_FULL && GameCheck::IsBG2OrEE()) {
+			strref = 32097;
+		} else if (ret == LSR_FULL && GameCheck::IsPST()) {
+			strref = 50395;
+		} else if (GameCheck::IsPST()) {
+			strref = 4250;
+		} else {
+			strref = 10831;
+		}
+
+		GemRB::PlaySound("EFF_M10"); // failure!
+		OpenErrorWindow(ieStrRef(strref));
+		return;
+	}
+
+	// we already checked for most failures, but we can still fail with bad % rolls vs intelligence
+	const int learned = Spellbook::LearnFromScroll(pc, item.Slot);
+	int strref;
+	if (learned == LSR_OK) {
+		GemRB::PlaySound("GAM_44"); // success!
+		if (GameCheck::IsPST()) {
+			RunPending("InventoryCommon", "GetPSTPersonalizedRef");
+		}
+		strref = 10830;
+	} else {
+		GemRB::PlaySound("EFF_M10"); // failure!
+		if (GameCheck::IsPST()) {
+			RunPending("InventoryCommon", "GetPSTPersonalizedRef");
+		}
+		strref = 10831;
+	}
+
+	OpenErrorWindow(ieStrRef(strref));
+}
+
+static void OpenItemWindow(const GemRB::SlotItem& /*slotItem*/)
+{
+	// bags are stores: GemRB.EnterStore comes with the store window
+	RunPending("InventoryCommon", "OpenItemWindow (GemRB.EnterStore)");
+}
+
+static void DialogItemWindow(const GemRB::SlotItem& slotItem, int pc)
+{
+	// Converse with an item.
+	const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(slotItem.ItemResRef);
+	if (!item) return;
+	const std::string action = std::format("StartDialogOverride(\"{}\",Myself,0,0,1)", item->Dialog.c_str());
+	GemRB::ExecuteString(action.c_str(), pc);
+}
+
+static void IdentifyUseSpell(GemRB::SlotItem slotItem, int pc)
+{
+	// Identifies the item with a memorized spell.
+	GemRB::HasSpecialSpell(pc, SP_IDENTIFY, 1);
+	MarkAsIdentified(pc, slotItem.Slot, slotItem);
+	if (GameCheck::IsPST()) {
+		RunPending("InventoryCommon", "GetPSTPersonalizedRef");
+	} else {
+		GemRB::PlayDefaultSound(DEF_IDENTIFY);
+	}
+	OpenItemInfoWindow(slotItem, pc);
+}
+
+static void IdentifyUseScroll(GemRB::SlotItem slotItem, int pc)
+{
+	// Identifies the item with a scroll or other item.
+	if (GemRB::HasSpecialItem(pc, 1, 1)) {
+		MarkAsIdentified(pc, slotItem.Slot, slotItem);
+	}
+	if (GameCheck::IsPST()) {
+		RunPending("InventoryCommon", "GetPSTPersonalizedRef");
+	} else {
+		GemRB::PlayDefaultSound(DEF_IDENTIFY);
+	}
+	OpenItemInfoWindow(slotItem, pc);
+}
+
+static void IdentifyItemWindow(const GemRB::SlotItem& slotItem, int pc)
+{
+	Window* window = GemRB::LoadWindow(9, "GUIINV");
+	Button* button = GetControl<Button>(window, 0);
+	SetText(button, ieStrRef(GameCheck::IsPST() ? 4259 : 17105));
+	OnPress(button, ItemPress([slotItem, pc]() { IdentifyUseSpell(slotItem, pc); }));
+	if (!GemRB::HasSpecialSpell(pc, SP_IDENTIFY, 0)) {
+		SetState(button, IE_GUI_BUTTON_DISABLED);
+	}
+
+	button = GetControl<Button>(window, 1);
+	SetText(button, ieStrRef(GameCheck::IsPST() ? 4260 : 17106));
+	OnPress(button, ItemPress([slotItem, pc]() { IdentifyUseScroll(slotItem, pc); }));
+	if (!GemRB::HasSpecialItem(pc, 1, 0)) {
+		SetState(button, IE_GUI_BUTTON_DISABLED);
+	}
+
+	button = GetControl<Button>(window, 2);
+	SetText(button, ieStrRef(GameCheck::IsPST() ? 4196 : 13727));
+	OnPress(button, [window](Control*) { window->Close(); });
+	MakeEscape(button);
+
+	SetText(GetControl(window, 3), ieStrRef(GameCheck::IsPST() ? 4258 : 19394));
+	window->DisplayModal(Window::ModalShadow::Gray);
+}
+
+static void DoneAbilitiesItemWindow(const GemRB::SlotItem& slotItem, int pc)
+{
+	GemRB::SetupQuickItemSlot(pc, 0, slotItem.Slot, int(GemRB::GetVar("Ability")));
+}
+
+static void AbilitiesItemWindow(const GemRB::SlotItem& slotItem, int pc)
+{
+	Window* window = GemRB::LoadWindow(6, "GUIINV");
+
+	const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(slotItem.ItemResRef);
+	if (!item) return;
+	const std::vector<ieStrRef>& Tips = item->Tooltips;
+
+	GemRB::SetVar("Ability", ieDword(slotItem.Header));
+	for (int i = 0; i < 3; ++i) {
+		Button* button = GetControl<Button>(window, ScriptingId(i + 1));
+		if (GameCheck::IsBG2OrEE()) {
+			SetSprites(button, "GUIBTBUT", i, 0, 1, 2, 0);
+		}
+		SetFlags(button, IE_GUI_BUTTON_RADIOBUTTON, BitOp::OR);
+		SetVarAssoc(button, "Ability", Control::value_t(i));
+		Control* text = GetControl(window, ScriptingId(i + 0x10000003));
+		if (i < int(Tips.size())) {
+			SetItemIcon(button, slotItem.ItemResRef, i + 6);
+			SetText(text, Tips[i]);
+		} else {
+			//disable button
+			SetItemIcon(button, ResRef(), 3);
+			SetText(text, String());
+			SetState(button, IE_GUI_BUTTON_DISABLED);
+		}
+	}
+
+	SetText(GetControl(window, 8), ieStrRef(11322));
+
+	Button* button = GetControl<Button>(window, 7);
+	SetText(button, ieStrRef(11973));
+	OnPress(button, ItemPress([slotItem, pc]() { DoneAbilitiesItemWindow(slotItem, pc); }));
+	MakeDefault(button);
+
+	button = GetControl<Button>(window, 10);
+	SetText(button, ieStrRef(13727));
+	OnPress(button, [window](Control*) { window->Close(); });
+	MakeEscape(button);
+	window->DisplayModal(Window::ModalShadow::Gray);
+}
+
+static void UpdateItemDisplay(Window* window, const GemRB::SlotItem& slotItem, int itemtype)
+{
+	const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(slotItem.ItemResRef);
+	if (!item) return;
+	std::array<ieStrRef, 7> strrefs;
+	if (GameCheck::IsPST()) {
+		strrefs = { ieStrRef(1403), ieStrRef(4256), ieStrRef(4255), ieStrRef(4251), ieStrRef(4252), ieStrRef(4254), ieStrRef(4279) };
+	} else if (GameCheck::IsGemRBDemo()) {
+		strrefs = { ieStrRef(84), ieStrRef(105), ieStrRef(106), ieStrRef(104), ieStrRef(107), item->DialogName, ieStrRef(108) };
+	} else {
+		strrefs = { ieStrRef(11973), ieStrRef(14133), ieStrRef(11960), ieStrRef(19392), ieStrRef(17104), item->DialogName, ieStrRef(17108) };
+	}
+
+	// item name
+	SetText(GetControl(window, 0x10000000), (itemtype & 2) ? item->ItemName : item->ItemNameIdentified);
+
+	//item icon
+	Button* button = GetControl<Button>(window, 2);
+	if (GameCheck::IsPST()) {
+		SetFlags(button, IE_GUI_BUTTON_PICTURE | IE_GUI_BUTTON_NO_IMAGE, BitOp::SET);
+		SetItemIcon(button, slotItem.ItemResRef);
+	} else {
+		SetFlags(button, IE_GUI_BUTTON_PICTURE, BitOp::OR);
+		SetItemIcon(button, slotItem.ItemResRef, 0);
+	}
+	SetState(button, IE_GUI_BUTTON_LOCKED);
+
+	//middle button
+	button = GetControl<Button>(window, 4);
+	SetText(button, strrefs[0]);
+	OnPress(button, [window](Control*) { window->Close(); });
+	MakeDefault(button);
+
+	//textarea
+	Control* text = GetControl(window, 5);
+	if (GameCheck::IsBG2OrEE()) { // I believe only BG2 has special initials
+		SetColor(text, ColorWhitish, TA_COLOR_INITIALS);
+	}
+	SetText(text, GetItemDescription(*item, itemtype));
+
+	window->SetEventProxy(text);
+
+	//left button
+	button = GetControl<Button>(window, 8);
+	const bool select = (itemtype & 1) && (item->Function & ITM_F_ABILITIES);
+	const int pc = GemRB::GameGetSelectedPCSingle();
+
+	if (itemtype & 2) {
+		SetText(button, strrefs[1]);
+		OnPress(button, [slotItem, pc](Control*) { IdentifyItemWindow(slotItem, pc); });
+		SetFlags(button, IE_GUI_BUTTON_PICTURE, BitOp::SET);
+	} else if (select && !GameCheck::IsPST()) {
+		SetText(button, strrefs[2]);
+		OnPress(button, [slotItem, pc](Control*) { AbilitiesItemWindow(slotItem, pc); });
+		SetFlags(button, IE_GUI_BUTTON_PICTURE, BitOp::SET);
+	} else {
+		SetText(button, String());
+		SetState(button, IE_GUI_BUTTON_LOCKED);
+		SetFlags(button, IE_GUI_BUTTON_NO_IMAGE, BitOp::SET);
+		OnPress(button, nullptr);
+	}
+
+	// description icon (not present in iwds)
+	if (!GameCheck::IsIWD1() && !GameCheck::IsIWD2()) {
+		button = GetControl<Button>(window, 7);
+		SetFlags(button, IE_GUI_BUTTON_PICTURE | (GameCheck::IsBG2EE() ? 0 : IE_GUI_BUTTON_CENTER_PICTURES) | IE_GUI_BUTTON_NO_IMAGE, BitOp::OR);
+		if (GameCheck::IsPST()) {
+			SetItemIcon(button, slotItem.ItemResRef, 1); // no DescIcon
+		} else {
+			SetItemIcon(button, slotItem.ItemResRef, 2);
+		}
+		SetState(button, IE_GUI_BUTTON_LOCKED);
+	}
+
+	//right button
+	button = GetControl<Button>(window, 9);
+	SetFlags(button, IE_GUI_BUTTON_PICTURE, BitOp::SET);
+	bool drink = (itemtype & 1) && (item->Function & ITM_F_DRINK);
+	int read = (itemtype & 1) && (item->Function & ITM_F_READ);
+	// only mages and some bards can learn spells (externalize this to clskills.2da?)
+	const std::string ClassName = GUICommon::GetClassRowName(pc);
+	if (GameCheck::IsIWD2()) {
+		if (GemRB::GetPlayerStat(pc, IE_LEVELMAGE) == 0) {
+			read = 0;
+		}
+	} else {
+		if (ClassName.find("MAGE") == std::string::npos && ClassName.find("BARD") == std::string::npos) {
+			read = 0;
+		}
+	}
+	// furthermore there might be school exclusions present
+	if (read) {
+		read = GemRB::CanUseItemType(SLOT_ALL, slotItem.ItemResRef, pc, false);
+	}
+	const bool container = (itemtype & 1) && (item->Function & ITM_F_CONTAINER);
+	const bool dialog = (itemtype & 1) && (!item->Dialog.IsEmpty() && !IsStar(item->Dialog));
+	const bool familiar = (itemtype & 1) && (item->Type == 38) && (slotItem.Flags & IE_INV_ITEM_UNDROPPABLE);
+
+	// The "conversable" bit in PST actually means "usable", eg clot charm
+	// unlike BG2 (which only has the bit set on SW2H14 Lilarcor)
+	// Meanwhile IWD series has the bit set on important quest items
+	// So the widely accepted name of this bit is misleading (see use of GFFlags::SELLABLE_CRITS_NO_CONV)
+
+	// There are also items in PST, cube.itm and doll.itm
+	// that are not flagged usable but still have dialog attached.
+	// this is how the original game draws the distinction between 'use item' and 'talk to item'
+
+	// if the item has dialog and is flagged usable = use item string, open dialog
+	// if the item has dialog and is not flagged usable = talk to item, open dialog
+	// if the item has no dialog and is flagged usable = use item string, consume item
+
+	if (GameCheck::IsPST() && slotItem.Flags & IE_INV_ITEM_CONVERSABLE) {
+		drink = true; // "Use"
+	}
+
+	if (drink && !dialog) {
+		// Standard consumable item
+		SetText(button, strrefs[3]);
+		OnPress(button, ItemPress([slotItem, pc]() { ConsumeItem(slotItem, pc); }));
+	} else if (read) {
+		SetText(button, strrefs[4]);
+		OnPress(button, ItemPress([slotItem, pc]() { ReadItemWindow(slotItem, pc); }));
+	} else if (container) {
+		// Just skip the redundant info page and go directly to the container
+		if (GemRB::GetVar("GUIEnhancements") & GE_ALWAYS_OPEN_CONTAINER_ITEMS) {
+			OpenItemWindow(slotItem);
+			window->Close();
+			return;
+		}
+		if (GameCheck::IsIWD2() || GameCheck::IsHOW()) {
+			SetText(button, ieStrRef(24891)); // Open Container
+		} else if (GameCheck::IsBG2OrEE()) {
+			SetText(button, ieStrRef(44002)); // open container
+		} else {
+			// a fallback, since the originals have nothing appropriate from not having any bags
+			SetText(button, u"Open container");
+		}
+		OnPress(button, ItemPress([slotItem]() { OpenItemWindow(slotItem); }));
+	} else if (dialog) {
+		if (drink) {
+			// Dialog item that is 'used'
+			SetText(button, strrefs[3]);
+		} else {
+			// Dialog item that is 'talked to'
+			SetText(button, strrefs[5]);
+		}
+		OnPress(button, ItemPress([slotItem, pc]() { DialogItemWindow(slotItem, pc); }));
+	} else if (familiar && !GameCheck::IsPST()) {
+		// PST earings share a type with familiars, so no
+		// mods that allow familiars would be possible in PST
+		SetText(button, ieStrRef(4373));
+		OnPress(button, ItemPress([slotItem, pc]() { ReleaseFamiliar(slotItem, pc); }));
+	} else {
+		SetState(button, IE_GUI_BUTTON_LOCKED);
+		SetFlags(button, IE_GUI_BUTTON_NO_IMAGE, BitOp::SET);
+		SetText(button, String());
+		OnPress(button, nullptr);
+	}
+
+	Control* label = GetControl(window, 0x1000000b);
+	if (label) {
+		if (itemtype & 2) {
+			// NOT IDENTIFIED
+			SetText(label, strrefs[6]);
+		} else {
+			SetText(label, String());
+		}
+	}
+
+	// in pst one can cycle through all the items from the description window
+	if (GameCheck::IsPST()) {
+		RunPending("InventoryCommon", "CycleDisplayItem");
+	}
+
+	window->DisplayModal(Window::ModalShadow::Gray);
+}
+
+static void DisplayItem(const GemRB::SlotItem& slotItem, bool ground = false)
+{
+	Window* window = GemRB::LoadWindow(5, "GUIINV");
+
+	// the ground items are only displayable
+	int value = (slotItem.Flags & IE_INV_ITEM_IDENTIFIED) ? 0 : 2;
+	if (!ground) {
+		value += 1;
+	}
+
+	UpdateItemDisplay(window, slotItem, value);
+}
+
+static void OpenItemInfoWindow(GemRB::SlotItem slotItem, int pc)
+{
+	// PST: an empty first quick weapon slot shows the "default" weapon; this is never called
+	// with an empty slot elsewhere
+	const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(slotItem.ItemResRef);
+	if (!item) return;
+
+	TryAutoIdentification(pc, *item, slotItem.Slot, slotItem, true);
+	DisplayItem(slotItem);
+}
+
+void OpenGroundItemInfoWindow(Control* btn)
+{
+	const int pc = GemRB::GameGetSelectedPCSingle();
+	const int slot = int(GetValue(btn));
+	const std::optional<GemRB::ContainerItem> item = GemRB::GetContainerItem(pc, slot);
+	if (!item) return;
+	GemRB::SlotItem slotItem;
+	slotItem.ItemResRef = item->ItemResRef;
+	slotItem.Usages = item->Usages;
+	slotItem.Flags = item->Flags;
+
+	DisplayItem(slotItem, true);
+}
+
+static void DecreaseStackAmount(Control*)
+{
+	// Decreases the split size.
+	TextEdit* text = GetControl<TextEdit>(ItemAmountWindow, 6);
+	const std::string amount = MBStringFromString(text->QueryText());
+	int number = int(std::strtol(("0" + amount).c_str(), nullptr, 10)) - 1;
+	if (number < 1) {
+		number = 1;
+	}
+	SetText(text, ToString(number));
+}
+
+static void IncreaseStackAmount(Control*)
+{
+	// Increases the split size.
+	TextEdit* text = GetControl<TextEdit>(ItemAmountWindow, 6);
+	const std::string amount = MBStringFromString(text->QueryText());
+	int number = int(std::strtol(("0" + amount).c_str(), nullptr, 10)) + 1;
+	if (number > StackAmount) {
+		number = StackAmount;
+	}
+	SetText(text, ToString(number));
+}
+
+static void DragItemAmount(const ResRef& itemRef, bool haveItem, const std::string& location)
+{
+	// Drag a split item.
+	const int pc = GemRB::GameGetSelectedPCSingle();
+
+	//emergency dropping
+	if (GemRB::IsDraggingItem()) {
+		GemRB::DropDraggedItem(pc, UsedSlot);
+		UpdateSlot(pc, UsedSlot - 1);
+	}
+
+	//if dropping didn't help, don't die if slot_item isn't here
+	if (haveItem) {
+		TextEdit* text = GetControl<TextEdit>(ItemAmountWindow, 6);
+		const std::string amount = MBStringFromString(text->QueryText());
+		const int Amount = int(std::strtol(("0" + amount).c_str(), nullptr, 10)); // QueryInteger
+		const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(itemRef);
+		if (item) GemRB::DragItem(pc, UsedSlot, item->ItemIcon, Amount, location == "ground");
+	}
+	ItemAmountWindow->Close();
+}
+
+static void ItemAmountWindowClosed(Window*)
+{
+	ItemAmountWindow = nullptr;
+	UsedSlot = -1;
+}
+
+static void OpenItemAmountWindow(Control* btn, const std::string& location)
+{
+	// Open the split window.
+	const int pc = GemRB::GameGetSelectedPCSingle();
+
+	UsedSlot = int(GetValue(btn));
+	if (GemRB::IsDraggingItem()) {
+		GemRB::DropDraggedItem(pc, UsedSlot);
+		//redraw slot
+		UpdateSlot(pc, UsedSlot - 1);
+		// disallow splitting while holding split items (double splitting)
+		if (GemRB::IsDraggingItem()) {
+			return;
+		}
+	}
+
+	ResRef itemRef;
+	int usages0 = 0;
+	bool haveItem = false;
+	if (location == "inventory") {
+		if (const auto slotItem = GemRB::GetSlotItem(pc, UsedSlot)) {
+			itemRef = slotItem->ItemResRef;
+			usages0 = slotItem->Usages[0];
+			haveItem = true;
+		}
+	} else if (const auto slotItem = GemRB::GetContainerItem(pc, UsedSlot)) {
+		itemRef = slotItem->ItemResRef;
+		usages0 = slotItem->Usages[0];
+		haveItem = true;
+	}
+	// Python reads slot_item['ItemResRef'] first, so an empty slot raises here
+	if (!haveItem) throw std::runtime_error("OpenItemAmountWindow: empty slot");
+
+	const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(itemRef);
+	if (!item || item->MaxStackAmount <= 1) { // is it stackable at all?
+		return;
+	}
+
+	StackAmount = usages0;
+	if (StackAmount <= 1) {
+		UpdateSlot(pc, UsedSlot - 1);
+		return;
+	}
+
+	Window* window = GemRB::LoadWindow(4, "GUIINV");
+	ItemAmountWindow = window;
+	SetFlags(window, WF_ALPHA_CHANNEL, BitOp::OR);
+	SetWindowAction(window, [](Window* w) { ItemAmountWindowClosed(w); }, Window::Closed);
+
+	ieStrRef done = ieStrRef(11973);
+	ieStrRef cancel = ieStrRef(13727);
+	if (GameCheck::IsPST()) {
+		done = ieStrRef(1403);
+		cancel = ieStrRef(4196);
+	} else if (GameCheck::IsGemRBDemo()) {
+		done = ieStrRef(84);
+		cancel = ieStrRef(103);
+	}
+
+	// item icon
+	Button* icon = GetControl<Button>(window, 0);
+	SetFlags(icon, IE_GUI_BUTTON_PICTURE | IE_GUI_BUTTON_NO_IMAGE, BitOp::SET);
+	SetItemIcon(icon, itemRef);
+
+	// item amount
+	TextEdit* text = GetControl<TextEdit>(window, 6);
+	if (GameCheck::IsIWD2()) {
+		SetSize(text, 40, 40);
+	}
+	SetText(text, ToString(StackAmount / 2));
+	SetFlags(text, TextEdit::Alpha, BitOp::NAND);
+	Focus(text);
+
+	// Decrease
+	Button* button = GetControl<Button>(window, 4);
+	OnPress(button, DecreaseStackAmount);
+	button->SetActionInterval(200);
+
+	// Increase
+	button = GetControl<Button>(window, 3);
+	OnPress(button, IncreaseStackAmount);
+	button->SetActionInterval(200);
+
+	// Done
+	button = GetControl<Button>(window, 2);
+	SetText(button, done);
+	OnPress(button, [itemRef, haveItem, location](Control*) { DragItemAmount(itemRef, haveItem, location); });
+	MakeDefault(button);
+
+	// Cancel
+	button = GetControl<Button>(window, 1);
+	SetText(button, cancel);
+	OnPress(button, [window](Control*) { window->Close(); });
+	MakeEscape(button);
+
+	window->DisplayModal(Window::ModalShadow::Gray);
+}
+
+void OpenItemAmountWindow(Control* btn)
+{
+	OpenItemAmountWindow(btn, "inventory");
+}
+
+void OpenGroundItemAmountWindow(Control* btn)
+{
+	OpenItemAmountWindow(btn, "ground");
 }
 
 std::optional<GemRB::SlotTypeInfo> UpdateSlot(int pc, int slot)
@@ -719,7 +1325,7 @@ std::optional<GemRB::SlotTypeInfo> UpdateSlot(int pc, int slot)
 		OnPress(button, OnDragItem);
 		const GemRB::SlotItem info = *slotItem;
 		OnRightPress(button, [info, pc](Control*) { OpenItemInfoWindow(info, pc); });
-		OnShiftPress(button, OpenItemAmountWindow);
+		OnShiftPress(button, [](Control* b) { OpenItemAmountWindow(b); });
 		// the 'default' weapon (fists) is shown only in pst
 		if (GameCheck::IsIWD2() && (ControlID == 15 || ControlID == 16 || ControlID == 17)) {
 			// perhaps we should do it for all, but so far only the quiver was identified as problematic
@@ -747,7 +1353,7 @@ std::optional<GemRB::SlotTypeInfo> UpdateSlot(int pc, int slot)
 		OnPress(button, nullptr);
 		OnRightPress(button, nullptr);
 		OnShiftPress(button, nullptr);
-		OnDoublePress(button, OpenItemAmountWindow);
+		OnDoublePress(button, [](Control* b) { OpenItemAmountWindow(b); });
 	}
 	if (!slotItem) {
 		SetState(button, IE_GUI_BUTTON_LOCKED);
@@ -949,7 +1555,7 @@ static void InitInventoryWindow(Window* window)
 static void UpdateInventoryWindow(Window* window)
 {
 	// Redraws the inventory window and resets TopIndex.
-	window->SetAction([](Window* w) { InventoryCommon::InventoryClosed(w); }, Window::Closed);
+	SetWindowAction(window, [](Window* w) { InventoryCommon::InventoryClosed(w); }, Window::Closed);
 	const int pc = GemRB::GameGetSelectedPCSingle();
 	int Count;
 	if (GemRB::GetPlayerStat(pc, IE_STATE_ID) & STATE_DEAD) {

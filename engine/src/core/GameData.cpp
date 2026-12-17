@@ -142,8 +142,9 @@ Holder<Sprite2D> ImageMgr::GetSprite2D()
 		auto pal = image.palette ? std::make_shared<Palette>(*image.palette) : std::make_shared<Palette>();
 		return VideoDriver->CreateSprite(frame, px, PixelFormat::Paletted8Bit(pal, image.hasColorKey, image.colorKey));
 	}
-	// Images.h RGBA8: bytes R, G, B, A
-	static const PixelFormat rgba(0, 0, 0, 0, 0, 8, 16, 24, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000, 4, 32, 0, false, false, nullptr);
+	// Images.h RGBA8: bytes R, G, B, A. The truecolor images come from MOS and 24/32-bit BMP,
+	// whose GemRB importers both key out pure green (MOSImporter, BMPImporter::GetSprite2D)
+	static const PixelFormat rgba(0, 0, 0, 0, 0, 8, 16, 24, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000, 4, 32, 0xFF00FF00, true, false, nullptr);
 	return VideoDriver->CreateSprite(frame, px, rgba);
 }
 

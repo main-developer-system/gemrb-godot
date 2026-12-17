@@ -183,8 +183,34 @@ void SetAction(Control* ctrl, std::function<void(Control*)> handler, Control::Ac
 {
 	if (!ctrl) return;
 	ControlEventHandler cb = nullptr;
-	if (handler) cb = std::move(handler);
+	if (handler) {
+		// a Python exception in a callback is printed and the game goes on (PythonCallback)
+		cb = [handler = std::move(handler)](Control* c) {
+			try {
+				handler(c);
+			} catch (const std::exception& e) {
+				Log(LogLevel::Error, "GUIScript", "control callback failed: {}", e.what());
+			}
+		};
+	}
 	ctrl->SetAction(std::move(cb), type, button, mod, count);
+}
+
+// GWindow.SetAction (OnClose, OnFocus...), with the same exception handling
+void SetWindowAction(Window* win, std::function<void(Window*)> handler, Window::Action action)
+{
+	if (!win) return;
+	Window::WindowEventHandler cb = nullptr;
+	if (handler) {
+		cb = [handler = std::move(handler)](Window* w) {
+			try {
+				handler(w);
+			} catch (const std::exception& e) {
+				Log(LogLevel::Error, "GUIScript", "window callback failed: {}", e.what());
+			}
+		};
+	}
+	win->SetAction(std::move(cb), action);
 }
 
 // GControl.OnPress: SetAction(handler, IE_ACT_MOUSE_PRESS, GEM_MB_ACTION, 0, 1)
@@ -330,6 +356,8 @@ bool IsBG1() { return TypeIs("bg1"); }
 bool IsBG2() { return TypeIs("bg2"); }
 bool IsBG2EE() { return TypeIs("bg2ee"); }
 bool IsBGEE() { return TypeIs("bgee"); }
+bool IsHOW() { return TypeIs("how"); }
+bool HasTOB() { return !IsBGEE() && GemRB::HasResource("worldm25", IE_WMP_CLASS_ID); }
 bool IsPSTEE() { return TypeIs("pstee"); }
 bool IsBG2OrEE() { return TypeIs("bg2") || TypeIs("bg2ee"); }
 bool IsAnyEE() { return TypeIs("bg2ee") || TypeIs("bgee") || TypeIs("pstee"); }

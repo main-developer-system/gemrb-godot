@@ -792,6 +792,129 @@ void SetPLT(Button* btn, const ResRef& resRef, const std::map<unsigned int, int>
 
 namespace ie::gs::GemRB {
 
+struct SpecialItem {
+	ResRef resref;
+	ieStrRef value = ieStrRef::INVALID;
+};
+static std::vector<SpecialItem> SpecialItems;
+
+static void ReadSpecialItems()
+{
+	AutoTable tab = core->gamedata->LoadTable("itemspec", true);
+	if (tab) {
+		TableMgr::index_t SpecialItemsCount = tab->GetRowCount();
+		SpecialItems.resize(SpecialItemsCount);
+		for (TableMgr::index_t i = 0; i < SpecialItemsCount; i++) {
+			SpecialItems[i].resref = tab->GetRowName(i);
+			//if there are more flags, compose this value into a bitfield
+			SpecialItems[i].value = tab->QueryFieldAsStrRef(i, 0);
+		}
+	}
+}
+
+// GemRB_HasSpecialSpell
+bool HasSpecialSpell(int globalID, int specialtype, int useup)
+{
+	Actor* actor = GetActor(globalID);
+	core->gamedata->GetSpecialSpell("noop");
+	const auto& special_spells = core->gamedata->GetSpecialSpells();
+	size_t i = special_spells.size();
+	if (i == 0) {
+		throw std::runtime_error("Game has no splspec.2da table!");
+	}
+	bool found = false;
+	while (i--) {
+		if (specialtype & special_spells[i].flags) {
+			if (actor->spellbook.HaveSpell(special_spells[i].resref, useup)) {
+				found = true;
+				break;
+			}
+		}
+	}
+	return found;
+}
+
+// GemRB_HasSpecialItem
+int HasSpecialItem(int globalID, int itemtype, int useup)
+{
+	if (SpecialItems.empty()) {
+		ReadSpecialItems();
+	}
+	Actor* actor = GetActor(globalID);
+	size_t i = SpecialItems.size();
+	int slot = -1;
+	while (i--) {
+		if (itemtype & ieDword(SpecialItems[i].value)) {
+			slot = actor->inventory.FindItem(SpecialItems[i].resref, 0);
+			if (slot == -1) continue;
+			// check if candidate is good enough — not depleted
+			const CREItem* si = actor->inventory.GetSlotItem(slot);
+			if (!si->Usages[0]) continue;
+			if (useup) {
+				break;
+			} else {
+				return 1;
+			}
+		}
+	}
+	if (slot < 0) {
+		return 0;
+	}
+	if (useup) {
+		//use the found item's first usage
+		useup = actor->UseItem((ieDword) slot, 0, actor, UI_SILENT | UI_FAKE | UI_NOAURA);
+	}
+	return useup;
+}
+
+// GemRB_SetupQuickItemSlot
+void SetupQuickItemSlot(int globalID, int qslotID, int slotIn, int headerIndex, bool translation)
+{
+	Actor* actor = GetActor(globalID);
+	ieWord slot = ieWord(slotIn);
+	if (translation) {
+		slot = static_cast<ieWord>(core->QuerySlot(slot));
+	}
+	// recache info for potentially changed ammo or weapon ability
+	actor->inventory.SetEquipped(static_cast<ieWordSigned>(actor->inventory.GetEquipped()), ieWord(headerIndex)); // reset EquippedHeader
+	actor->SetupQuickSlot(qslotID, slot, ieWord(headerIndex));
+	actor->inventory.CacheAllWeaponInfo(); // needs to happen after SetupQuickSlot, so QuickWeaponHeaders is updated already
+}
+
+// GemRB_LearnSpell
+int LearnSpell(int globalID, const ResRef& spell, int flags, int booktype, int level)
+{
+	Actor* actor = GetActor(globalID);
+	if (booktype != -1) booktype = 1 << booktype;
+	int ret = actor->LearnSpell(spell, flags, booktype, level); // returns 0 on success
+	if (!ret) core->SetEventFlag(EF_ACTION);
+	return ret;
+}
+
+// GemRB_RemoveItem
+bool RemoveItem(int globalID, int Slot, int Count)
+{
+	Actor* actor = GetActor(globalID);
+	Slot = core->QuerySlot(Slot);
+	actor->inventory.UnEquipItem(Slot, false);
+	CREItem* si = actor->inventory.RemoveItem(Slot, Count);
+	if (si) {
+		delete si;
+		return true;
+	}
+	return false;
+}
+
+// GemRB_PlaySound with a defsound.2da index
+void PlayDefaultSound(int index, const char* channelName)
+{
+	SFXChannel channel = SFXChannel::GUI;
+	if (channelName) {
+		channel = AudioSettings::GetChannelByName(StringView { channelName });
+	}
+	core->GetAudioPlayback().PlayDefaultSound(index, channel);
+}
+
 // GemRB_ChangeItemFlag
 bool ChangeItemFlag(int globalID, int Slot, int Flags, BitOp Mode)
 {

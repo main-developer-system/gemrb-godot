@@ -70,6 +70,7 @@ void SetColor(Control* ctrl, const Color& color, int colorType = TA_COLOR_NORMAL
 // GemRB.Control_SetAction and the On* wrappers
 void SetAction(Control* ctrl, std::function<void(Control*)> handler, Control::Action type, EventButton button = 0, Event::EventMods mod = 0, short count = 0);
 void OnPress(Control* ctrl, std::function<void(Control*)> handler);
+void SetWindowAction(Window* win, std::function<void(Window*)> handler, Window::Action action);
 // GemRB.Button_SetHotKey (a key; the keymap.2da form comes with the key bindings)
 void SetHotKey(Control* ctrl, KeyboardKey key, short mods = 0, bool global = false);
 void ClearHotKey(Control* ctrl, bool global = false);
@@ -245,6 +246,12 @@ void LeaveContainer();
 bool EvaluateString(const char* string, bool quiet = false);
 void SetGlobal(const char* variable, const char* context, int value);
 bool ChangeItemFlag(int globalID, int slot, int flags, BitOp mode);
+bool HasSpecialSpell(int globalID, int specialtype, int useup);
+int HasSpecialItem(int globalID, int itemtype, int useup);
+void SetupQuickItemSlot(int globalID, int qslotID, int slot, int headerIndex = 0, bool translation = true);
+int LearnSpell(int globalID, const ResRef& spell, int flags = 0, int booktype = -1, int level = -1);
+bool RemoveItem(int globalID, int slot, int count = 0);
+void PlayDefaultSound(int index, const char* channel = nullptr);
 bool ValidTarget(int globalID, int flags);
 ResRef GetAvatarsValue(int globalID, int col);
 std::optional<int> GetCombatDetailsStyle(int globalID, int leftorright);
@@ -291,6 +298,8 @@ bool IsBG1();
 bool IsBG2();
 bool IsBG2OrEE();
 bool IsBG2EE();
+bool IsHOW();
+bool HasTOB();
 bool IsBGEE();
 bool IsPSTEE();
 bool IsAnyEE();

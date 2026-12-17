@@ -168,6 +168,11 @@ constexpr int LSR_STAT = 4; //insufficient stat (can't learn the spell due to lo
 constexpr int LSR_LEVEL = 5; //insufficient level (low mage, etc level)
 constexpr int LSR_FULL = 6; //can't learn more spells of this level (due to level)
 
+// ie_spells.py
+constexpr int SP_IDENTIFY = 1; // any spell that cannot be cast from the menu
+// ie_sounds.py
+constexpr int DEF_IDENTIFY = 30;
+
 }
 
 

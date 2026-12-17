@@ -69,11 +69,6 @@ static void SnapPortraitWindow(bool snap)
 	PortraitWindow::SnapPortraitWindow(snap);
 }
 
-// window.SetAction(handler, ACTION_WINDOW_*)
-static void SetWindowAction(Window* win, std::function<void(Window*)> handler, Window::Action action)
-{
-	win->SetAction(std::move(handler), action);
-}
 
 // CreateTopWinLoader.PauseState: None, or the pause state to go back to
 static std::optional<bool> PauseState;
