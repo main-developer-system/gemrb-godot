@@ -62,6 +62,7 @@ public:
 	Array get_doors() const; // {name, open, pos, secret, locked} per door
 	Array get_containers() const; // {script_name, pos, click, items, flags, trapped, pile}
 	String get_open_container() const; // the container an actor opened, or ""
+	Dictionary get_dialog_state() const; // in_dialog, message (the message window's text)
 	// GemRB's GemRB.LoadWindow (GUIScript): a window from a CHU pack, shown and focused
 	int open_window(const String& pack, int id, int position);
 	Array get_regions() const; // {script_name, type, pos, click, destination, trapped, flags}

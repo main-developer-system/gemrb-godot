@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
 #include "IEArea.h"
+#include "TextArea.h"
 #include "guiscripts/GUIScripts.h"
 
 #include "AreaAnimation.h"
@@ -954,6 +955,17 @@ int IEArea::open_window(const String& pack, int id, int position)
 	return 1;
 }
 
+// for tests: whether GemRB's GameControl is in a dialog, and the message window's text
+Dictionary IEArea::get_dialog_state() const
+{
+	Dictionary d;
+	ie::GameControl* gc = ie::core ? ie::core->GetGameControl() : nullptr;
+	d["in_dialog"] = gc && gc->InDialog();
+	const ie::TextArea* ta = ie::core ? ie::core->GetMessageTextArea() : nullptr;
+	d["message"] = ta ? String::utf8(ie::MBStringFromString(ta->QueryText()).c_str()) : String();
+	return d;
+}
+
 String IEArea::get_open_container() const
 {
 	ie::Container* ct = ie::core ? ie::core->GetCurrentContainer() : nullptr;
@@ -1255,6 +1267,7 @@ void IEArea::_bind_methods()
 	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
 	ClassDB::bind_method(D_METHOD("open_window", "pack", "id", "position"), &IEArea::open_window);
+	ClassDB::bind_method(D_METHOD("get_dialog_state"), &IEArea::get_dialog_state);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);
 	ClassDB::bind_method(D_METHOD("get_show_fog"), &IEArea::get_show_fog);
 	ClassDB::bind_method(D_METHOD("explore_all", "explored"), &IEArea::explore_all);

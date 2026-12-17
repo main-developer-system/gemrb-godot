@@ -20,6 +20,8 @@ Sprite2D::Iterator Sprite2D::GetIterator(IPixelIterator::Direction xdir, IPixelI
 {
 	if (renderFlags & BlitFlags::MIRRORX) xdir = IPixelIterator::Direction(int(xdir) * -1);
 	if (renderFlags & BlitFlags::MIRRORY) ydir = IPixelIterator::Direction(int(ydir) * -1);
+	// the port's BAM frames (Animation.h Sprite) fetch their pixels on the first lock
+	LockSprite();
 	return Iterator(pixels, pitch, format, xdir, ydir, clip);
 }
 
@@ -33,6 +35,8 @@ Sprite2D::Iterator Sprite2D::GetIterator(IPixelIterator::Direction xdir, IPixelI
 {
 	if (renderFlags & BlitFlags::MIRRORX) xdir = IPixelIterator::Direction(int(xdir) * -1);
 	if (renderFlags & BlitFlags::MIRRORY) ydir = IPixelIterator::Direction(int(ydir) * -1);
+	// the port's BAM frames (Animation.h Sprite) fetch their pixels on the first lock
+	LockSprite();
 	return Iterator(pixels, pitch, format, xdir, ydir, clip);
 }
 
@@ -66,7 +70,7 @@ Sprite2D::~Sprite2D() noexcept
 
 Color Sprite2D::GetPixel(const Point& p) const noexcept
 {
-	if (Region(0, 0, Frame.w, Frame.h).PointInside(p)) {
+	if (Region(0, 0, Frame.w, Frame.h).PointInside(p) && LockSprite()) {
 		Iterator it = GetIterator();
 		it.Advance(p.y * Frame.w + p.x);
 		return it.ReadRGBA();

@@ -38,6 +38,7 @@ var place_at := Vector2i(-1, -1)
 var toggle_doors: PackedStringArray = []
 var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (fog test)
 var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through GemRB
+var screen_clicks: Array[bool] = []  # click=sX,Y: that click is a screen point (a GUI button)
 var next_click_tick := 60
 var scripted := false
 var last_click_frame := 0
@@ -76,8 +77,10 @@ func _ready() -> void:
 		if a.begins_with("click="):
 			scripted = true
 			for xy in a.substr(6).split(";"):
-				var v := xy.split(",")
+				var on_screen := xy.begins_with("s")
+				var v := xy.trim_prefix("s").split(",")
 				clicks.append(Vector2(float(v[0]), float(v[1])))
+				screen_clicks.append(on_screen)
 		if a.begins_with("trail="):
 			for xy in a.substr(6).split(";"):
 				var v := xy.split(",")
@@ -178,7 +181,11 @@ func _update_label() -> void:
 func _scripted_clicks() -> void:
 	if clicks.is_empty() or area.get_game_ticks() < next_click_tick: return
 	var at: Vector2 = clicks.pop_front()
+	var on_screen: bool = screen_clicks.pop_front()
 	next_click_tick = area.get_game_ticks() + 1000000 # until this click is done
+	if on_screen:
+		await _screen_click(at)
+		return
 	# a real mouse sends a stream of motion events; GemRB's window lets the first one after a
 	# click end the click's tracking (Window::DispatchMouseMotion), so send the approach too
 	for step in [Vector2(-8, -8), Vector2.ZERO]:
@@ -290,6 +297,28 @@ func _actor_at(p: Vector2) -> IEActor:
 	return null
 
 # a left click at an area point, as the mouse would make it: move there, press, release
+# a click on a screen point (GemRB's windows), with the motion before it
+func _screen_click(at: Vector2) -> void:
+	for step in [Vector2(-8, -8), Vector2.ZERO]:
+		var move := InputEventMouseMotion.new()
+		move.position = at + step
+		area.gemrb_mouse(move)
+	for i in 3: await get_tree().process_frame
+	var before: Dictionary = area.get_dialog_state()
+	for down in [true, false]:
+		var b := InputEventMouseButton.new()
+		b.button_index = MOUSE_BUTTON_LEFT
+		b.pressed = down
+		b.position = at
+		area.gemrb_mouse(b)
+	print("screen click ", at, " tick ", area.get_game_ticks(), " in dialog ", before["in_dialog"])
+	next_click_tick = area.get_game_ticks() + 90
+	last_click_frame = Engine.get_process_frames()
+	var until := area.get_game_ticks() + 60
+	while area.get_game_ticks() < until: await get_tree().process_frame
+	var after: Dictionary = area.get_dialog_state()
+	print("  after screen click: in dialog ", after["in_dialog"], "; message window:\n", after["message"])
+
 func gemrb_click(at: Vector2) -> void:
 	var screen := get_viewport().get_canvas_transform() * at
 	for down in [true, false]:
