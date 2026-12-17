@@ -4,6 +4,9 @@
 // GemRB core/Interface.cpp: the token lookup and the parts that write a saved game
 // (SwapoutArea, WriteGame, WriteWorldMap, CompressSave).
 #include "Interface.h"
+#include "MusicMgr.h"
+#include "ScriptEngine.h"
+#include "TlkFile.h"
 
 #include "ArchiveImporter.h"
 #include "FileStream.h"
@@ -205,4 +208,147 @@ int Interface::CompressSave(const path_t& folder, bool overrideRunning)
 	return GEM_OK;
 }
 
+
+void Interface::QuitGame(int BackToMain)
+{
+	SetCutSceneMode(false);
+
+	//shutting down ingame music
+	//(do it before deleting the game)
+	if (auto music = GetMusicMgr()) {
+		music->HardEnd();
+	}
+	// stop any ambients which are still enqueued: no ambients play before the audio stage
+	//delete game, worldmap
+	delete game;
+	game = nullptr;
+	worldmap.reset();
+
+	if (BackToMain) {
+		// SetNextScript("Start"): the start screen is not ported yet
+		GetGUIScriptEngine()->RunFunction("Start", "OnLoad");
+	}
+	// GSUpdate(true): GemRB's script update forcing has no counterpart here
+}
+
+void Interface::SetupLoadGame(Holder<SaveGame> sg, GAMVersion verOverride)
+{
+	gameToLoad.save = std::move(sg);
+	gameToLoad.versionOverride = verOverride;
+	QuitFlag |= QF_LOADGAME;
+}
+
+void Interface::LoadGame(Holder<SaveGame> sg, GAMVersion verOverride)
+{
+	// This function has rather painful error handling,
+	// as it should swap all the objects or none at all
+	// and the loading can fail for various reasons
+
+	gamedata->SaveAllStores();
+	if (strings) strings->CloseAux();
+	tokens.clear(); //clearing the token dictionary
+
+	// calendar = std::make_unique<Calendar>(): the calendar is read when asked for here
+
+	DataStream* gamStr = nullptr;
+	DataStream* savStr = nullptr;
+	DataStream* wmpStr1 = nullptr;
+	DataStream* wmpStr2 = nullptr;
+
+	std::unique_ptr<Game> newGame;
+	std::unique_ptr<WorldMapArray> newWorldmap;
+
+	auto cleanup = [&]() {
+		// Something went wrong, so try to clean after itself
+		delete wmpStr1;
+		delete wmpStr2;
+		delete savStr;
+
+		error("Core", "Unable to load game.");
+	};
+
+	LoadProgress(10);
+	if (!config.KeepCache) DelTree(config.CachePath, true);
+	LoadProgress(15);
+
+	saveGameAREExtractor = SaveGameAREExtractor(sg);
+
+	PluginHolder<SaveGameMgr> gamMgr;
+	PluginHolder<WorldMapMgr> wmpMgr = MakePluginHolder<WorldMapMgr>(IE_WMP_CLASS_ID);
+
+	if (sg == nullptr) {
+		//Load the Default Game
+		gamStr = gamedata->GetResourceStream(GameNameResRef, IE_GAM_CLASS_ID);
+		savStr = nullptr;
+		wmpStr1 = gamedata->GetResourceStream(WorldMapName[0], IE_WMP_CLASS_ID);
+		if (!WorldMapName[1].IsEmpty()) {
+			wmpStr2 = gamedata->GetResourceStream(WorldMapName[1], IE_WMP_CLASS_ID);
+		}
+	} else {
+		gamStr = sg->GetGame();
+		savStr = sg->GetSave();
+
+		// extract the save early for ees, since they moved the wmp inside
+		if (HasFeature(GFFlags::HAS_EE_EFFECTS)) {
+			PluginHolder<ArchiveImporter> ai = MakePluginHolder<ArchiveImporter>(IE_SAV_CLASS_ID);
+			if (ai && ai->DecompressSaveGame(savStr, saveGameAREExtractor) != GEM_OK) {
+				return cleanup();
+			}
+			delete savStr;
+			savStr = nullptr;
+			wmpStr1 = gamedata->GetResourceStream(WorldMapName[0], IE_WMP_CLASS_ID, true);
+		} else {
+			wmpStr1 = sg->GetWmap(0);
+		}
+
+		if (!WorldMapName[1].IsEmpty()) { // TODO: ee
+			wmpStr2 = sg->GetWmap(1);
+			if (!wmpStr2) {
+				//upgrade an IWD game to HOW
+				wmpStr2 = gamedata->GetResourceStream(WorldMapName[1], IE_WMP_CLASS_ID);
+			}
+		}
+	}
+
+	if (!gamStr || !(wmpStr1 || wmpStr2)) {
+		return cleanup();
+	}
+
+	// Load GAM file
+	gamMgr = GetImporter<SaveGameMgr>(IE_GAM_CLASS_ID, gamStr);
+	if (!gamMgr) return cleanup();
+
+	newGame = gamMgr->LoadGame(std::make_unique<Game>(), verOverride);
+	if (!newGame) return cleanup();
+	// UpdateActorConfig(): the actor settings are read where they are used here
+
+	// Load WMP (WorldMap) file
+	if (!wmpMgr) return cleanup();
+	if (!wmpMgr->Open(wmpStr1, wmpStr2)) return cleanup();
+
+	newWorldmap = wmpMgr->GetWorldMapArray();
+	wmpStr1 = nullptr;
+	wmpStr2 = nullptr;
+
+	LoadProgress(20);
+	// Unpack SAV (archive) file to Cache dir, if we haven't done it above
+	if (savStr) {
+		PluginHolder<ArchiveImporter> ai = MakePluginHolder<ArchiveImporter>(IE_SAV_CLASS_ID);
+		if (ai && ai->DecompressSaveGame(savStr, saveGameAREExtractor) != GEM_OK) {
+			return cleanup();
+		}
+		delete savStr;
+		savStr = nullptr;
+	}
+
+	// rarely caused crashes while loading, so stop the ambients (none play before the audio stage)
+
+	// Let's assume that now is everything loaded OK and swap the objects
+	delete game;
+	game = newGame.release();
+	worldmap = std::move(newWorldmap);
+
+	if (strings) strings->OpenAux();
+	LoadProgress(70);
+}
 }

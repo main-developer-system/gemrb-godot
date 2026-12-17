@@ -4,7 +4,6 @@
 // GemRB GUIScripts/GUIOPT.py, GUIOPTControls.py and GUIOPTExtra.py: the options window
 // with its video, audio, character sounds, gameplay, feedback and autopause windows, the
 // quit confirmation, and GemRB's extra options (GUI enhancements and the INI editor).
-// Saving and loading go through GUISAVE and GUILOAD, which report themselves until ported.
 #include "GUIScripts.h"
 #include "GUIDefines.h"
 
@@ -97,7 +96,7 @@ static ieStrRef STR_OPT_DONE()
 	return GameCheck::IsPST() ? ieStrRef(1403) : ieStrRef(11973);
 }
 
-static ieStrRef STR_OPT_CANCEL()
+ieStrRef STR_OPT_CANCEL()
 {
 	return GameCheck::IsPST() ? ieStrRef(4196) : ieStrRef(13727);
 }
@@ -1057,8 +1056,7 @@ static void OpenSaveMsgWindow()
 
 static void LoadGamePress()
 {
-	// GemRB.SetNextScript ("GUILOAD"): the load screen is not ported yet
-	RunPending("GUILOAD", "OnLoad");
+	core->SetNextScript("GUILOAD");
 }
 
 static void CloseQuitMsgWindow()

@@ -59,6 +59,7 @@ func _ready() -> void:
 	res.open(root.path_join("external/bg2demo-game"), root.path_join("gemrb/gemrb"), "bg2")
 	add_child(area)
 	area.area_changed.connect(_on_area_changed)
+	area.game_reset.connect(_on_game_reset)
 	add_child(overlay)
 	overlay.z_index = 1
 	overlay.draw.connect(_draw_overlay)
@@ -251,7 +252,16 @@ func _report_door_later(door: String, was: bool) -> void:
 	print("  door '", door, "' was open ", was, ", now open ", area.is_door_open(door), "; party at ", where)
 
 # GemRB moved the party to another area (a travel region): follow it
+# GemRB deleted the game (quit or load): its creatures went with it
+func _on_game_reset() -> void:
+	party.clear()
+	selected.clear()
+	print("game reset at frame ", Engine.get_process_frames())
+
 func _on_area_changed(from: String, to: String) -> void:
+	if party.is_empty():
+		var p: Vector2i = area.get_protagonist_position()
+		if p.x >= 0: cam.position = Vector2(p)
 	var where := []
 	for a in party: where.append(a.get_map_position())
 	print("area changed ", from, " -> ", to, " at tick ", area.get_game_ticks(), "; party at ", where)

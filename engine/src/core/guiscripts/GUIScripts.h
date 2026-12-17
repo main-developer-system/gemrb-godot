@@ -24,6 +24,7 @@
 #include "Window.h"
 
 #include "Actor.h"
+#include "SaveGame.h"
 #include "PCStatStruct.h"
 #include "TableMgr.h"
 
@@ -589,6 +590,33 @@ void OpenSequencerWindow();
 namespace GUIPR {
 Window* TogglePriestWindow(Control* btn);
 Window* OpenPriestWindow(Control* btn);
+}
+
+namespace GemRB {
+// GUISAVE.cpp and GUILOAD.cpp: the saved-game bindings
+Holder<Sprite2D> GetGamePreview();
+std::vector<Holder<ie::SaveGame>> GetSaveGames();
+int SaveGame(const Holder<ie::SaveGame>& save, const String& folder, int Version, Holder<Sprite2D> areaPic);
+int SaveGame(int slot, int Version, Holder<Sprite2D> areaPic);
+void DeleteSaveGame(const Holder<ie::SaveGame>& game);
+bool CanSave();
+void LoadGame(const Holder<ie::SaveGame>& save, int VersionOverride);
+void EnterGame();
+void QuitGame();
+void HardEndPL();
+}
+
+namespace GUICommon {
+void SetSaveDir();
+}
+
+namespace GUIOPTControls {
+ieStrRef STR_OPT_CANCEL();
+}
+
+namespace GUILOAD {
+void OnLoad();
+void QuickLoadPressed();
 }
 
 namespace GUISAVE {

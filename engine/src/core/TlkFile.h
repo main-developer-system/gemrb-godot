@@ -59,6 +59,10 @@ public:
 	// entries, map notes, biographies) in the override table (CTlkOverride)
 	uint32_t UpdateString(uint32_t strref, const std::string& utf8) const;
 	uint32_t GetNextStrRef() const;
+	// GemRB TLKImporter::CloseAux / OpenAux: the override table is dropped when a game is
+	// loaded, then reopened from the cache, where the loaded save put its default.toh/.tot
+	void CloseAux() const;
+	void OpenAux() const;
 
 	// GemRB CTlkOverride: default.toh (headers) and default.tot (512-byte segments). GemRB keeps
 	// them as files in its cache, which it empties at startup and copies into saves; here they
@@ -66,6 +70,11 @@ public:
 	class Override {
 	public:
 		Override();
+		// CTlkOverride::Init: the files from the cache, if there are any
+		void Load(std::vector<uint8_t> hdr, std::vector<uint8_t> text);
+		// GemRB writes these files in the cache as it changes them: they are written
+		// after each change, so CompressSave puts them in the save
+		void Flush() const;
 		std::string ResolveAuxString(uint32_t strref);
 		uint32_t UpdateString(uint32_t strref, const std::string& value);
 		uint32_t GetNextStrRef();

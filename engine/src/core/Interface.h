@@ -523,6 +523,19 @@ public:
 	tokens_t& GetTokenDictionary();
 	const String& GetToken(const ieVariable& key, const String& fallback = {}) const;
 	// GemRB Interface: saving
+	// GemRB Interface::LoadGameData, SetupLoadGame, LoadGame and QuitGame (Interface.cpp).
+	// The main loop's QF_ flags are handled by the host (godot/IEArea, as Interface::Main).
+	struct LoadGameData {
+		Holder<SaveGame> save;
+		GAMVersion versionOverride = GAMVersion::GemRB;
+	};
+	LoadGameData gameToLoad;
+	// GemRB Interface::SetNextScript: the GUI script whose OnLoad runs on the next frame
+	std::string nextScript;
+	void SetNextScript(const std::string& script) { nextScript = script; QuitFlag |= QF_CHANGESCRIPT; }
+	void SetupLoadGame(Holder<SaveGame> save, GAMVersion verOverride);
+	void LoadGame(Holder<SaveGame> save, GAMVersion verOverride);
+	void QuitGame(int backtomain);
 	int SwapoutArea(Map* map) const;
 	int WriteGame(const path_t& folder);
 	int WriteWorldMap(const path_t& folder);

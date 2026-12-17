@@ -86,3 +86,13 @@
 - GemRB.Version is the string of the GemRB tree we port from ("GemRB v0.9.5-git").
 - The hidden-options window is taller than the screen. GemRB relies on the window scrolling; our Window does not scroll its own content yet, so the lower rows are cut off for now.
 - Load, Save, Quit to start screen and the volume updates go through RunPending until saving, loading, the start screen and the music and ambient managers exist.
+
+## Saving and loading (2026-12-17)
+- Our ResRef lowercases, GemRB's keeps case. The writers built file signatures in a ResRef ("GAMEV2.0" came out "gamev2.0", which no reader accepts); port.py now turns `ResRef signature = "` into a FixedString<8>.
+- The game starts with Interface::LoadGame(nullptr), GemRB's new-game path (baldur.gam), instead of an empty Game. An empty Game has version GemRB (GAMEV0.0), whose writer emits party entries larger than its reader expects (a GemRB inconsistency that GemRB never hits, since its games always come from a GAM).
+- Save previews: GemRB draws the game window alone into its buffer. Godot composes the area and the GUI in one viewport, so GetScreenshot of a window draws one frame with the GUI canvas hidden (RenderingServer::force_draw) and reads that back.
+- The custom-string override table (default.toh/.tot) is written to the cache after every change, as GemRB writes those files directly, so CompressSave puts them in saves; LoadGame reopens it from the cache.
+- Interface::Main's QuitFlag handling (quit, load, enter game, next script) runs in IEArea::HandleQuitFlags. On a quit or load, every creature view is detached before the game is deleted, since the game owns its party and areas.
+- The save-date strings in the demo's TLK (10700 "<HOUR> hours") carry no tag flag, so GemRB, and we, show the tokens unresolved there.
+- Known gaps: Map::~Map is not ported (old areas leak on load); the loading screen (LoadScreen.py) and start screen are not ported (RunPending).
+

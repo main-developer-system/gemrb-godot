@@ -35,7 +35,7 @@ Holder<Sprite2D> GetGamePreview()
 }
 
 // GemRB_GetSaveGames
-std::vector<Holder<SaveGame>> GetSaveGames()
+std::vector<Holder<ie::SaveGame>> GetSaveGames()
 {
 	return core->GetSaveGameIterator()->GetSaveGames();
 }

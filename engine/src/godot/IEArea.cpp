@@ -26,6 +26,7 @@
 #include "TileOverlay.h"
 #include "TISImporter.h"
 
+#include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/canvas_layer.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
 #include <godot_cpp/classes/input_event_mouse_motion.hpp>
@@ -111,10 +112,9 @@ ie::Size ScreenSize(const Node* node)
 	return ie::Size(std::max(1, int(s.x)), std::max(1, int(s.y)));
 }
 
-// GemRB Interface::Main's QF_ENTERGAME: StartGameControl, then the game window takes it
-void EnterGame(Node* node)
+// the video driver and the WindowManager, once: GemRB's Interface::Init makes them
+void StartScreen(Node* node)
 {
-	if (ie::core->GetGameControl()) return;
 	const ie::Size screen = ScreenSize(node);
 	ie::core->config.Width = screen.w;
 	ie::core->config.Height = screen.h;
@@ -142,6 +142,13 @@ void EnterGame(Node* node)
 			}
 		}
 	}
+}
+
+// GemRB Interface::Main's QF_ENTERGAME: StartGameControl, then the game window takes it
+void EnterGame(Node* node)
+{
+	if (ie::core->GetGameControl()) return;
+	StartScreen(node);
 	ie::core->SetEventFlag(EF_EXPANSION);
 	ie::GameControl* gc = ie::core->StartGameControl();
 	// the game screen's windows: GUIScripts/<game>/Game.py EnterGame (message window, action
@@ -161,6 +168,108 @@ void EnterGame(Node* node)
 	gamewin->Focus();
 }
 } // namespace
+
+// GemRB Interface::Main: the QuitFlag bits, handled before the frame
+void IEArea::HandleQuitFlags()
+{
+	int& QuitFlag = ie::core->QuitFlag;
+	if (QuitFlag & (QF_QUITGAME | QF_EXITGAME)) {
+		// closes and resets the GUI, the game is deleted with its areas and creatures
+		DropGameViews();
+		ie::core->QuitGame(QuitFlag & QF_EXITGAME);
+	}
+
+	if (QuitFlag & (QF_QUITGAME | QF_EXITGAME | QF_LOADGAME | QF_ENTERGAME)) {
+		if (ie::core->winmgr) {
+			ie::Window* gamewin = ie::core->winmgr->GetGameWindow();
+			if (ie::GameControl* gc = ie::core->gamectrl) {
+				delete gamewin->RemoveSubview(gc);
+				ie::core->SetGameControl(nullptr);
+			}
+			gamewin->SetVisible(false);
+		}
+		//clear cutscenes; clear fade/screenshake effects
+		ie::core->timer = ie::GlobalTimer();
+		QuitFlag &= ~QF_QUITGAME;
+	}
+
+	if (QuitFlag & QF_EXITGAME) {
+		QuitFlag = QF_KILL;
+		get_tree()->quit();
+		return;
+	}
+
+	if (QuitFlag & QF_LOADGAME) {
+		QuitFlag &= ~QF_LOADGAME;
+
+		DropGameViews();
+		ie::core->LoadGame(ie::core->gameToLoad.save, ie::core->gameToLoad.versionOverride);
+		ie::core->gameToLoad.save.reset();
+		//after loading a game, always check if the game needs to be upgraded
+	}
+
+	if (QuitFlag & QF_ENTERGAME) {
+		if (ie::core->winmgr) ie::core->winmgr->CloseAllWindows();
+		QuitFlag &= ~QF_ENTERGAME;
+		ie::Game* game = ie::core->GetGame();
+		if (game) {
+			// Log(MESSAGE, "Core", "Setting up the Console..."): the console comes with the debug tools
+			if (ie::core->winmgr) ie::core->winmgr->FadeColor = ie::Color();
+
+			// rearrange party slots
+			game->ConsolidateParty();
+			standIn = nullptr; // CloseAllWindows took it
+			EnterGame(this);
+			ie::GameControl* gc = ie::core->GetGameControl();
+
+			//switch map to protagonist
+			const ie::Actor* actor = ie::core->GetFirstSelectedPC(true);
+			if (actor && gc) {
+				gc->ChangeMap(actor, true);
+			}
+			if (gc) gc->SetScalePercent(game->zoomLevel);
+		} else {
+			ie::Log(ie::LogLevel::Error, "Core", "No game to enter...");
+			QuitFlag = QF_QUITGAME;
+		}
+	}
+
+	if (QuitFlag & QF_CHANGESCRIPT) {
+		QuitFlag &= ~QF_CHANGESCRIPT;
+		ie::core->GetGUIScriptEngine()->RunFunction(ie::core->nextScript.c_str(), "OnLoad");
+	}
+}
+
+void IEArea::DropGameViews()
+{
+	for (int i = 0; i < get_child_count(); ++i) {
+		if (auto* view = Object::cast_to<IEActor>(get_child(i))) {
+			view->Detach();
+			view->queue_free();
+		}
+	}
+	actorViews.clear();
+	ownViews.clear();
+	Clear();
+	emit_signal("game_reset");
+}
+
+void IEArea::GUIFrame()
+{
+	if (ie::core->EventFlag && ie::core->GetGameControl()) ie::core->HandleEvents();
+	ie::core->UpdateTimers(ie::GetMilliseconds());
+	if (ie::core->winmgr) {
+		ie::core->winmgr->DrawWindows();
+		ie::VideoDriver->SwapBuffers(0);
+	}
+}
+
+Vector2i IEArea::get_protagonist_position() const
+{
+	const ie::Actor* actor = ie::core->GetGame() ? ie::core->GetFirstSelectedPC(true) : nullptr;
+	if (!actor) return Vector2i(-1, -1);
+	return Vector2i(actor->Pos.x, actor->Pos.y);
+}
 
 // GemRB Animation::NextFrame (gameAnimation = true). Note the quirk kept on purpose:
 // starttime resets to "now" on every advance, so the remainder is dropped and the
@@ -568,9 +677,12 @@ void IEArea::Tick()
 
 void IEArea::_process(double)
 {
-	if (!map || cells.empty()) return;
+	HandleQuitFlags();
 	FollowGameArea();
-	if (!map || cells.empty()) return;
+	if (!map || cells.empty()) {
+		GUIFrame();
+		return;
+	}
 	const uint64_t now = Time::get_singleton()->get_ticks_msec();
 
 	// GemRB Interface::Main: a game update every 1000 / ticksPerSec ms; lastGameUpdate is
@@ -1304,6 +1416,8 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_doors"), &IEArea::get_doors);
 	ClassDB::bind_method(D_METHOD("get_containers"), &IEArea::get_containers);
 	ClassDB::bind_method(D_METHOD("get_regions"), &IEArea::get_regions);
+	ADD_SIGNAL(MethodInfo("game_reset"));
+	ClassDB::bind_method(D_METHOD("get_protagonist_position"), &IEArea::get_protagonist_position);
 	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
 	ClassDB::bind_method(D_METHOD("open_window", "pack", "id", "position"), &IEArea::open_window);

@@ -154,21 +154,10 @@ void Interface::Init(GameData& gd)
 		}
 	}
 
-	// Interface::LoadGame (a new game): "game = new Game();" and the default world map
-	delete game;
-	game = new Game();
-	{
-		DataStream* wmpStr1 = gamedata->GetResourceStream(WorldMapName[0], IE_WMP_CLASS_ID);
-		DataStream* wmpStr2 = nullptr;
-		if (!WorldMapName[1].IsEmpty()) {
-			wmpStr2 = gamedata->GetResourceStream(WorldMapName[1], IE_WMP_CLASS_ID);
-		}
-		PluginHolder<WorldMapMgr> wmpMgr = MakePluginHolder<WorldMapMgr>(IE_WMP_CLASS_ID);
-		if (!wmpMgr || !(wmpStr1 || wmpStr2) || !wmpMgr->Open(wmpStr1, wmpStr2)) {
-			error("Core", "Unable to load game.");
-		}
-		worldmap = wmpMgr->GetWorldMapArray();
-	}
+	// GemRB's start screen begins a new game with GemRB.LoadGame(None): the default game
+	// (baldur.gam and the world map), so the game has the data's own version and party data.
+	// The viewer starts in a game, so it is loaded here.
+	LoadGame(nullptr, GAMVersion::GemRB);
 }
 
 WorldMap* Interface::GetWorldMap() const

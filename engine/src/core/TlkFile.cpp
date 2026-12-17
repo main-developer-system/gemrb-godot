@@ -2,6 +2,10 @@
 #include "TlkFile.h"
 
 #include "Log.h"
+#include "Interface.h"
+#include "VFS.h"
+#include <fstream>
+#include <iterator>
 
 #include <algorithm>
 #include <cstring>
@@ -83,7 +87,7 @@ std::string TlkFile::GetString(uint32_t strref, uint32_t flags) const
 	std::string s;
 	uint16_t type = 0;
 	if (empty || strref >= kOverrideStart || (strref >= kBioStart && strref <= kBioEnd)) {
-		const std::string raw = overrideTLK->ResolveAuxString(strref);
+		const std::string raw = overrideTLK ? overrideTLK->ResolveAuxString(strref) : std::string();
 		s = Decode(raw.data(), raw.size());
 	} else {
 		TlkEntry e;
@@ -180,12 +184,41 @@ std::string TlkFile::Encode(const std::string& utf8) const
 
 uint32_t TlkFile::UpdateString(uint32_t strref, const std::string& utf8) const
 {
-	return overrideTLK->UpdateString(strref, Encode(utf8));
+	if (!overrideTLK) return 0xffffffff;
+	const uint32_t ret = overrideTLK->UpdateString(strref, Encode(utf8));
+	overrideTLK->Flush();
+	return ret;
 }
 
 uint32_t TlkFile::GetNextStrRef() const
 {
-	return overrideTLK->GetNextStrRef();
+	if (!overrideTLK) return 0xffffffff;
+	const uint32_t ret = overrideTLK->GetNextStrRef();
+	overrideTLK->Flush();
+	return ret;
+}
+
+void TlkFile::CloseAux() const
+{
+	overrideTLK.reset();
+}
+
+static std::vector<uint8_t> ReadCacheFile(const char* name)
+{
+	std::ifstream in(PathJoin(core->config.CachePath, name), std::ios::binary);
+	if (!in) return {};
+	return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+void TlkFile::OpenAux() const
+{
+	overrideTLK = std::make_unique<Override>();
+	std::vector<uint8_t> hdr = ReadCacheFile("default.toh");
+	if (hdr.size() >= 4 && std::memcmp(hdr.data(), "TLK ", 4) != 0) {
+		Log(LogLevel::Error, "TLKImporter", "Not a valid TOH file.");
+		return;
+	}
+	if (!hdr.empty()) overrideTLK->Load(std::move(hdr), ReadCacheFile("default.tot"));
 }
 
 // ---- GemRB plugins/TLKImporter/TlkOverride.cpp
@@ -199,6 +232,30 @@ TlkFile::Override::Override()
 {
 	toh.assign(TOH_HEADER_SIZE, 0);
 	std::memcpy(toh.data(), "TLK ", 4);
+}
+
+void TlkFile::Override::Load(std::vector<uint8_t> hdr, std::vector<uint8_t> text)
+{
+	toh = std::move(hdr);
+	tot = std::move(text);
+	if (toh.size() < TOH_HEADER_SIZE) toh.resize(TOH_HEADER_SIZE, 0);
+	AuxCount = Dword(toh, 12);
+	FreeOffset = tot.size() >= 4 ? Dword(tot, 0) : INVALID_POS;
+	NextStrRef = INVALID_POS;
+}
+
+void TlkFile::Override::Flush() const
+{
+	auto write = [](const char* name, const std::vector<uint8_t>& bytes) {
+		std::ofstream out(PathJoin(core->config.CachePath, name), std::ios::binary | std::ios::trunc);
+		if (!out) {
+			Log(LogLevel::Error, "TLKImporter", "Couldn't write {} in the cache.", name);
+			return;
+		}
+		out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+	};
+	write("default.toh", toh);
+	write("default.tot", tot);
 }
 
 uint32_t TlkFile::Override::Dword(const std::vector<uint8_t>& b, size_t at) const

@@ -36,6 +36,9 @@ public:
 	// shows a creature owned elsewhere (an area's Map)
 	void Bind(const Ref<IEResources>& res, ie::Actor* actor);
 	ie::Actor* GetActor() const { return actor; }
+	// the game that held this creature is gone (QuitGame, LoadGame deleted it with its
+	// party and areas): forget it without touching it
+	void Detach();
 	bool HasCreature() const { return actor != nullptr; }
 	bool HasAnims() const { return actor && actor->GetAnims(); }
 	// a bare creature with an animation id and the 7 color stats (actor gallery)

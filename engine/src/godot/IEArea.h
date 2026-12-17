@@ -117,6 +117,8 @@ public:
 	void gemrb_key(int key); // a GemRB key code (GEM_RETURN...), pressed and released
 	// GameControl's cursor (IE_CURSOR_*), as it chose it for the spot under the mouse
 	int get_gemrb_cursor() const;
+	// where the first selected PC stands (GemRB centres the view there on entering a game)
+	Vector2i get_protagonist_position() const;
 
 protected:
 	static void _bind_methods();
@@ -157,6 +159,12 @@ private:
 	void SyncActors();
 	bool ShowMap(ie::Map* m);
 	void FollowGameArea();
+	// GemRB Interface::Main's QuitFlag handling (quit, load and enter a game, next script)
+	void HandleQuitFlags();
+	// every creature view goes: the game that held the creatures is about to be deleted
+	void DropGameViews();
+	// the GUI's frame without an area (between quitting a game and entering the next)
+	void GUIFrame();
 	void DrawAnimations();
 	void DrawActors();
 	void DrawWallDebug();

@@ -36,6 +36,17 @@ IEActor::~IEActor()
 	FreeParts();
 }
 
+void IEActor::Detach()
+{
+	(void) owned.release();
+	actor = nullptr;
+	current.clear();
+	currentShadow.clear();
+	FreeParts();
+	set_process(false);
+	set_visible(false);
+}
+
 // Godot resources must go before the engine shuts down, not at static destruction.
 void IEActor::release_shared() { GameSprite::ReleaseShared(); }
 

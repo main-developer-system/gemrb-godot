@@ -689,13 +689,18 @@ Map* Game::GetMap(unsigned int index) const
 
 // replaces: int Game::LoadMap(
 // GemRB Game::LoadMap without the parts that belong to the Godot side: the load screen
-// (GUI script LoadScreen), the saved-game ARE extraction (saving comes with stage 12) and
-// the reverb (audio, stage 13). Everything else is GemRB's, in its order.
+// (GUI script LoadScreen) and the reverb (audio, stage 13). Everything else is GemRB's,
+// in its order.
 int Game::LoadMap(const ResRef& resRef, bool /*loadscreen*/)
 {
 	int index = FindMap(resRef);
 	if (index >= 0) {
 		return index;
+	}
+
+	if (core->saveGameAREExtractor.extractARE(resRef) != GEM_OK) {
+		core->LoadProgress(100);
+		return GEM_ERROR;
 	}
 
 	DataStream* ds = core->gamedata->GetResourceStream(resRef, IE_ARE_CLASS_ID);
