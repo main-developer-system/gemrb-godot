@@ -181,46 +181,17 @@ Rect2 IEActor::get_anim_area() const
 	return Rect2(r.x, r.y, r.w, r.h);
 }
 
-// GemRB Actor::AdvanceAnimations
+// GemRB Map::DrawMap, the actor update half
 void IEActor::Advance()
 {
+	// GemRB Map::DrawMap calls Actor::UpdateDrawingState for every scheduled actor, seen
+	// or not: it advances the overlays and the stance animation (Immobile actors hold
+	// their frame), and Actor::UpdateActorState then switches finished one-shot stances
 	current.clear();
 	currentShadow.clear();
-	ie::CharAnimations* anims = actor ? actor->GetAnims() : nullptr;
-	if (!anims) return;
-	anims->PulseRGBModifiers();
-	const int stance = actor->GetStance();
-	const int face = actor->GetOrientation();
-	auto face_o = ie::orient_t(face);
-	const auto* stanceAnim = anims->GetAnimation(uint8_t(stance), face_o);
-	if (!stanceAnim) return;
-	const auto* shadows = anims->GetShadowAnimation(uint8_t(stance), face_o);
-	const int partCount = anims->GetTotalPartCount();
-	const int* zOrder = anims->GetZOrder(uint8_t(face));
-	for (int part = 0; part < partCount; ++part) {
-		int partnum = zOrder ? zOrder[part] : part;
-		auto anim = stanceAnim->at(partnum);
-		if (anim) current.emplace_back(anim, anims->GetPartPalette(partnum));
-		if (shadows) {
-			auto sa = shadows->at(partnum);
-			if (sa) currentShadow.emplace_back(sa, anims->GetShadowPalette());
-		}
-	}
-	if (current.empty()) return;
-	const auto& first = current[0].first;
-	auto firstShadow = currentShadow.empty() ? nullptr : currentShadow[0].first;
-	// TODO(stage 9): Immobile() continues the last frame instead
-	first->NextFrame();
-	if (firstShadow) firstShadow->NextFrame();
-	for (size_t i = 1; i < current.size(); ++i) current[i].first->GetSyncedNextFrame(*first);
-	for (size_t i = 1; i < currentShadow.size(); ++i) currentShadow[i].first->GetSyncedNextFrame(*firstShadow);
-
-	// GemRB Actor::HandleActorStance (the animation half): a finished one-shot
-	// animation switches to the next stance.
-	if (anims->autoSwitchOnEnd && first->endReached) {
-		actor->SetStanceDirect(anims->nextStanceID);
-		anims->autoSwitchOnEnd = false;
-	}
+	if (!actor || !actor->UpdateDrawingState()) return;
+	current = actor->CurrentStanceAnim();
+	currentShadow = actor->CurrentStanceShadow();
 }
 
 ie::Region IEActor::DrawingRegion() const

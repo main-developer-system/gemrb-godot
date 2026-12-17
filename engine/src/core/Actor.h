@@ -898,6 +898,10 @@ public:
 	void UpdateActorState();
 	/* update internal per frame state and return true if state is suitable for drawing the actor */
 	bool UpdateDrawingState();
+	// for the Godot actor view (GemRB's Actor::Draw reads these directly): the stance's
+	// animation parts and shadow parts, as UpdateDrawingState left them
+	const std::vector<std::pair<Holder<Animation>, Holder<Palette>>>& CurrentStanceAnim() const { return currentStance.anim; }
+	const std::vector<std::pair<Holder<Animation>, Holder<Palette>>>& CurrentStanceShadow() const { return currentStance.shadow; }
 	Region DrawingRegion() const override;
 	int GetElevation() const;
 	bool ShouldDrawReticle() const;
