@@ -392,6 +392,10 @@ public:
 	// GemRB Interface::GetScrollCursorSprite: the edge-scroll arrow for a direction
 	Holder<Sprite2D> GetScrollCursorSprite(orient_t orient, int spriteNum) const;
 	Holder<Sprite2D> GetCursorSprite() const;
+	// GemRB Interface: the palettes of gemrb.ini (GameData loads them here)
+	const ColorPal<16>& GetPalette16(uint8_t idx) const { return gamedata->GetPalette16(idx); }
+	const ColorPal<32>& GetPalette32(uint8_t idx) const { return gamedata->GetPalette32(idx); }
+	const ColorPal<256>& GetPalette256(uint8_t idx) const { return gamedata->GetPalette256(idx); }
 	// GemRB Interface: the message window's controls (the "MsgSys" group MessageWindow sets up)
 	Label* GetMessageLabel() const;
 	TextArea* GetMessageTextArea(int which = 0) const;

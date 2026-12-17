@@ -13,6 +13,7 @@ def convert(s: str) -> str:
     s = re.sub(r'\bGEM_EXPORT(_T)? ', '', s)
     s = s.replace('fmt::format(u"', 'FormatU16(u"')  # std::format has no char16_t: Common.h
     s = re.sub(r'fmt::format\((DisplayFormat\w*)\b', r'FormatU16(\1', s)  # DisplayMessage's u"" formats
+    s = re.sub(r'fmt::format\((fmt|format|formatString)\b, ', r'FormatString(\1, ', s)  # a String format read at run time
     s = s.replace('fmt::format(', 'std::format(').replace('fmt::to_string(', 'std::to_string(')
     for f in ('format_to_n', 'format_to', 'vformat', 'make_format_args', 'format_string', 'formatter'):
         s = s.replace(f'fmt::{f}', f'std::{f}')

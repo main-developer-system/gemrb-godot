@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Interface::GetGUIScriptEngine for the time before the GUI port (stage 10): GemRB's
-// GUI scripts are Python modules (GUIWORLD, LoadScreen, PartyReform, Maze...), which
-// this port turns into C++. The engine here takes each call the game logic makes and
-// reports it, once per function, so nothing that would open a window is silent.
+// Interface parts that stand in for GemRB plugins not ported yet (music, movies). The GUI
+// script engine is in guiscripts/GUIScriptEngine.cpp.
 #include "Interface.h"
 #include "Log.h"
 #include "ScriptEngine.h"
@@ -13,35 +11,6 @@
 
 namespace ie {
 
-namespace {
-
-class PendingGUIScripts : public ScriptEngine {
-public:
-	bool Init() override { return true; }
-	bool LoadScript(const std::string&) override { return true; }
-	Parameter RunFunction(const char* module, const char* function, const FunctionParameters&, bool) override
-	{
-		const std::string name = std::string(module ? module : "") + "." + (function ? function : "");
-		std::lock_guard<std::mutex> g(lock);
-		if (reported.insert(name).second) {
-			Log(LogLevel::Warning, "GUIScript", "{} waits for the GUI port (stage 10)", name);
-		}
-		return Parameter();
-	}
-	bool ExecString(const std::string&, bool) override { return false; }
-
-private:
-	std::mutex lock;
-	std::set<std::string> reported;
-};
-
-}
-
-PluginHolder<ScriptEngine> Interface::GetGUIScriptEngine() const
-{
-	static PluginHolder<ScriptEngine> engine = std::make_shared<PendingGUIScripts>();
-	return engine;
-}
 
 }
 

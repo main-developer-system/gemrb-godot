@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
 #include "IEArea.h"
+#include "guiscripts/GUIScripts.h"
 
 #include "AreaAnimation.h"
 #include "Container.h"
@@ -129,14 +130,18 @@ void EnterGame(Node* node)
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
 	}
+	ie::core->SetEventFlag(EF_EXPANSION);
+	ie::GameControl* gc = ie::core->StartGameControl();
+	// the game screen's windows: GUIScripts/<game>/Game.py EnterGame (message window, action
+	// bar, options and portraits), ported to C++ (guiscripts/)
+	ie::core->GetGUIScriptEngine()->RunFunction("Game", "EnterGame");
 	// GemRB delivers screen events only while some GUI window is open (WindowManager::
-	// DispatchEvent returns early on an empty window list), and the game screen always has its
-	// action bar and portraits. Until the GUI stage opens them, one empty window stands in:
-	// nothing hits it, so every mouse event falls through to the game window as in GemRB.
-	if (ie::core->winmgr->GetGameWindow() && !standIn) {
+	// DispatchEvent returns early on an empty window list). For a game whose Game.py is not
+	// ported yet, one empty window stands in: nothing hits it, so every mouse event falls
+	// through to the game window as in GemRB.
+	if (!ie::gs::GemRB::GetView("MSGWIN") && !standIn) {
 		standIn = ie::core->winmgr->MakeWindow(ie::Region());
 	}
-	ie::GameControl* gc = ie::core->StartGameControl();
 	ie::Window* gamewin = ie::core->winmgr->GetGameWindow();
 	gamewin->AddSubviewInFrontOfView(gc);
 	gamewin->SetDisabled(false);
@@ -543,6 +548,12 @@ void IEArea::_process(double)
 
 	// GemRB Interface::Main: a game update every 1000 / ticksPerSec ms; lastGameUpdate is
 	// set to now, so a late frame does not catch up
+	// GemRB Interface::Main: the GUI's events and the hardcoded GUI behaviour (dialogs,
+	// containers) come before the game update
+	if (ie::GameControl* gc = ie::core->GetGameControl()) {
+		if (ie::core->EventFlag) ie::core->HandleEvents();
+		ie::core->HandleGUIBehaviour(gc);
+	}
 	const uint64_t oneTick = 1000 / uint64_t(std::max(1, ticksPerSecond));
 	if (now - lastGameUpdate >= oneTick) {
 		Tick();

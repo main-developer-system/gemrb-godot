@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <new>
 #include <set>
 #include <string>
 #include <vector>
@@ -36,6 +37,30 @@ RenderingServer* RS() { return RenderingServer::get_singleton(); }
 // rendering server may already be gone: from then on nothing is freed, the process ends.
 bool gAlive = true;
 void MarkExit() { gAlive = false; }
+
+// a Godot reference kept by GemRB objects that may outlive Godot (fonts and sprites held by
+// statics such as Interface): after exit it is left alone, since releasing it calls into a
+// Godot that is gone
+template<typename T>
+class ExitSafe {
+public:
+	ExitSafe() { new (&storage) T(); }
+	~ExitSafe()
+	{
+		if (gAlive) get().~T();
+	}
+	ExitSafe(const ExitSafe& o) { new (&storage) T(o.get()); }
+	ExitSafe& operator=(const ExitSafe& o)
+	{
+		get() = o.get();
+		return *this;
+	}
+	T& get() { return *std::launder(reinterpret_cast<T*>(&storage)); }
+	const T& get() const { return *std::launder(reinterpret_cast<const T*>(&storage)); }
+
+private:
+	alignas(T) unsigned char storage[sizeof(T)];
+};
 
 void ReportOnce(const char* what)
 {
@@ -116,22 +141,22 @@ RID Material(Blend blend, int greyMode, float brightness, float contrast)
 // version) or the color key change. Copies share the pixels, so they share the generation.
 class GodotSprite2D final : public ie::Sprite2D {
 public:
+	// SDLSurfaceSprite2D: the pitch is the surface's, in bytes, and a sprite made without
+	// pixels gets a cleared buffer of its own
 	GodotSprite2D(const ie::Region& r, void* px, const ie::PixelFormat& fmt) noexcept
-		: Sprite2D(r, px, fmt), generation(std::make_shared<uint32_t>(0)) {}
+		: Sprite2D(r, px ? px : std::calloc(size_t(std::max(r.w, 1)) * size_t(std::max(r.h, 1)), std::max<size_t>(fmt.Bpp, 1)), fmt,
+			   uint16_t(r.w * std::max<int>(fmt.Bpp, 1))),
+		  generation(std::make_shared<uint32_t>(0)) {}
 	GodotSprite2D(const GodotSprite2D& o) noexcept
 		: Sprite2D(o), generation(o.generation) {}
 
-	~GodotSprite2D() noexcept override
-	{
-		if (!gAlive && texture.is_valid()) new godot::Ref<godot::ImageTexture>(texture); // left to the exit
-	}
 
 	ie::Holder<ie::Sprite2D> copy() const override { return std::make_shared<GodotSprite2D>(*this); }
 	void UnlockSprite() override { ++*generation; }
 
 	std::shared_ptr<uint32_t> generation;
 	// the last texture and what it was made from
-	godot::Ref<godot::ImageTexture> texture;
+	ExitSafe<godot::Ref<godot::ImageTexture>> texture;
 	uint32_t madeGeneration = ~0u;
 	const ie::Palette* madePalette = nullptr;
 	ie::MurmurHash madeVersion;
@@ -145,6 +170,11 @@ godot::Ref<godot::ImageTexture> MakeTexture(int w, int h, const std::vector<uint
 	bytes.resize(int64_t(rgba.size()));
 	if (!rgba.empty()) std::memcpy(bytes.ptrw(), rgba.data(), rgba.size());
 	godot::Ref<godot::Image> img = godot::Image::create_from_data(w, h, false, godot::Image::FORMAT_RGBA8, bytes);
+	// GEMRB_DUMP_TEXTURES=dir: every texture made from GemRB's pixels as a PNG (debugging)
+	if (const char* dir = std::getenv("GEMRB_DUMP_TEXTURES")) {
+		static int n = 0;
+		img->save_png(godot::String(dir) + "/tex" + godot::String::num_int64(n++) + "_" + godot::String::num_int64(w) + "x" + godot::String::num_int64(h) + ".png");
+	}
 	return godot::ImageTexture::create_from_image(img);
 }
 
@@ -221,7 +251,7 @@ std::vector<uint8_t> BamFrameRGBA(const ie::Sprite& spr)
 }
 
 struct BamTexture {
-	godot::Ref<godot::ImageTexture> texture;
+	ExitSafe<godot::Ref<godot::ImageTexture>> texture;
 	ie::MurmurHash version;
 };
 
@@ -232,18 +262,18 @@ RID SpriteTexture(const ie::Holder<ie::Sprite2D>& spr, std::vector<godot::Ref<go
 		const ie::PixelFormat& fmt = gs->Format();
 		const ie::Palette* pal = fmt.palette.get();
 		const ie::MurmurHash version = pal ? pal->GetVersion() : ie::MurmurHash();
-		if (gs->texture.is_null() || gs->madeGeneration != *gs->generation || gs->madePalette != pal
+		if (gs->texture.get().is_null() || gs->madeGeneration != *gs->generation || gs->madePalette != pal
 		    || gs->madeVersion != version || gs->madeKey != fmt.ColorKey || gs->madeHasKey != fmt.HasColorKey) {
 			// a new texture, not an update: draws already recorded this frame keep the old one
-			gs->texture = MakeTexture(gs->Frame.w, gs->Frame.h, SpriteRGBA(*gs));
+			gs->texture.get() = MakeTexture(gs->Frame.w, gs->Frame.h, SpriteRGBA(*gs));
 			gs->madeGeneration = *gs->generation;
 			gs->madePalette = pal;
 			gs->madeVersion = version;
 			gs->madeKey = fmt.ColorKey;
 			gs->madeHasKey = fmt.HasColorKey;
 		}
-		keep.push_back(gs->texture);
-		return gs->texture->get_rid();
+		keep.push_back(gs->texture.get());
+		return gs->texture.get()->get_rid();
 	}
 	if (auto* bs = dynamic_cast<ie::Sprite*>(spr.get())) {
 		if (!bs->factory) {
@@ -256,13 +286,13 @@ RID SpriteTexture(const ie::Holder<ie::Sprite2D>& spr, std::vector<godot::Ref<go
 		const ie::Palette* pal = bs->Format().palette ? bs->Format().palette.get() : bs->GetPalette().get();
 		const ie::MurmurHash version = pal ? pal->GetVersion() : ie::MurmurHash();
 		BamTexture& t = cache[{ bs->factory, bs->frame }][pal];
-		if (t.texture.is_null() || t.version != version) {
+		if (t.texture.get().is_null() || t.version != version) {
 			const ie::Image& img = bs->factory->FrameImage(bs->frame);
-			t.texture = MakeTexture(img.width, img.height, BamFrameRGBA(*bs));
+			t.texture.get() = MakeTexture(img.width, img.height, BamFrameRGBA(*bs));
 			t.version = version;
 		}
-		keep.push_back(t.texture);
-		return t.texture->get_rid();
+		keep.push_back(t.texture.get());
+		return t.texture.get()->get_rid();
 	}
 	ReportOnce("a sprite without pixels");
 	return RID();

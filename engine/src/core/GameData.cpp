@@ -425,3 +425,32 @@ Holder<Sprite2D> GameData::GetAnySprite(const ResRef& resRef, int cycle, int fra
 }
 
 }
+
+namespace ie {
+
+// preload converted colors
+void GameData::PreloadColors()
+{
+	AutoTable colorTable = LoadTable("colors", true);
+	assert(colorTable);
+	for (TableMgr::index_t r = 0; r < colorTable->GetRowCount(); r++) {
+		ieDword c = colorTable->QueryFieldUnsigned<ieDword>(r, 0);
+		colors[colorTable->GetRowName(r)] = Color(c);
+	}
+}
+
+const Color& GameData::GetColor(const TableMgr::key_t& row) const
+{
+	const auto it = colors.find(row);
+	if (it != colors.end()) {
+		return it->second;
+	}
+	return ColorRed;
+}
+
+void GameData::ModifyColor(GUIColors idx, const Color& newColor)
+{
+	colors[displaymsg->GetColorName(idx)] = newColor;
+}
+
+}

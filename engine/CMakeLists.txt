@@ -7,14 +7,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(NOT CMAKE_BUILD_TYPE)
-	set(CMAKE_BUILD_TYPE Release)
+	# optimized, with debug info so crash stacks name their functions and lines (atos)
+	set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 
 find_package(ZLIB REQUIRED)
 find_library(ICONV_LIB iconv)
 
 # Engine core: plain C++, no Godot dependency, so it can be unit-tested headless.
-file(GLOB CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp src/core/script/*.cpp)
+file(GLOB CORE_SOURCES CONFIGURE_DEPENDS src/core/*.cpp src/core/script/*.cpp src/core/guiscripts/*.cpp)
 add_library(iecore STATIC ${CORE_SOURCES})
 target_include_directories(iecore PUBLIC src/core)
 target_link_libraries(iecore PUBLIC ZLIB::ZLIB ${ICONV_LIB})

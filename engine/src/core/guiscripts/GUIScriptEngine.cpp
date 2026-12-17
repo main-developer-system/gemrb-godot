@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2003 Contributors to the GemRB project <https://gemrb.org>
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Interface::GetGUIScriptEngine: GemRB loads its Python GUIScript plugin here. This port's
+// GUI scripts are C++ (GUIScripts.h); the engine finds a module's function by the names the
+// core passes and runs it. A function not ported yet is reported once.
+#include "GUIScripts.h"
+
+#include "Interface.h"
+#include "Log.h"
+
+#include <exception>
+#include <functional>
+#include <map>
+#include <string>
+
+namespace ie {
+
+namespace {
+
+using gs::Parameter;
+using Function = std::function<Parameter(const ScriptEngine::FunctionParameters&)>;
+
+template<void (*F)()>
+Parameter Call(const ScriptEngine::FunctionParameters&)
+{
+	F();
+	return Parameter();
+}
+
+const std::map<std::string, Function>& Functions()
+{
+	static const std::map<std::string, Function> table = {
+		{ "Game.EnterGame", [](const auto&) {
+			 // GUIScripts/<game>/Game.py: BG2's is ported
+			 if (!gs::GameCheck::IsBG2OrEE()) return gs::RunPending("Game", "EnterGame");
+			 gs::Game::EnterGame();
+			 return Parameter();
+		 } },
+		{ "MessageWindow.OnLoad", Call<gs::MessageWindow::OnLoad> },
+		{ "MessageWindow.UpdateControlStatus", [](const auto& params) {
+			 gs::MessageWindow::UpdateControlStatus(!params.empty() && params[0].template Value<bool>());
+			 return Parameter();
+		 } },
+		{ "GUIWORLD.DialogStarted", Call<gs::GUIWORLD::DialogStarted> },
+		{ "GUIWORLD.DialogEnded", Call<gs::GUIWORLD::DialogEnded> },
+		{ "GUIWORLD.NextDialogState", Call<gs::GUIWORLD::NextDialogState> },
+		{ "GUIWORLD.OpenContinueMessageWindow", Call<gs::GUIWORLD::OpenContinueMessageWindow> },
+		{ "GUIWORLD.OpenEndMessageWindow", Call<gs::GUIWORLD::OpenEndMessageWindow> },
+		{ "GUIWORLD.CloseContinueWindow", Call<gs::GUIWORLD::CloseContinueWindow> },
+	};
+	return table;
+}
+
+class CppGUIScripts : public ScriptEngine {
+public:
+	bool Init() override { return true; }
+	// the C++ modules are all there from the start
+	bool LoadScript(const std::string&) override { return true; }
+	Parameter RunFunction(const char* module, const char* function, const FunctionParameters& params, bool report_error) override
+	{
+		const std::string name = std::string(module ? module : "") + "." + (function ? function : "");
+		const auto& table = Functions();
+		auto it = table.find(name);
+		if (it == table.end()) {
+			return gs::RunPending(module ? module : "", function ? function : "");
+		}
+		try {
+			return it->second(params);
+		} catch (const std::exception& e) {
+			// a Python exception in GemRB: printed, and the game goes on
+			if (report_error) Log(LogLevel::Error, "GUIScript", "{} failed: {}", name, e.what());
+			return Parameter();
+		}
+	}
+	bool ExecString(const std::string&, bool) override { return false; }
+};
+
+}
+
+PluginHolder<ScriptEngine> Interface::GetGUIScriptEngine() const
+{
+	static PluginHolder<ScriptEngine> engine = std::make_shared<CppGUIScripts>();
+	return engine;
+}
+
+}

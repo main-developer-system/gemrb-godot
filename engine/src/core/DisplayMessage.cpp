@@ -148,6 +148,47 @@ void DisplayMessage::DisplayString(const String& text) const
 	DisplayMarkupString(FormatU16(DisplayFormatSimple, text));
 }
 
+Color DisplayMessage::GetSpeakerColor(String& name, const Scriptable* speaker) const
+{
+	if (!speaker) {
+		name = u"";
+		return {};
+	}
+
+	Color speaker_color { 0x80, 0, 0, 0xff };
+	// NOTE: name color was hardcoded to a limited list in the originals;
+	// the 1PP mod tackled this restriction by altering the exe to use a bigger list.
+	// We used to generate a colour by looking at the existing palette instead.
+	// That proved to be inconvenient in-game when many characters are stoneskinned and all get the same color;
+	// also dynamic name colors do not have any real use, they just add confusion.
+	// Current implementation is the same as the original: use the character's major color.
+	switch (speaker->Type) {
+		case ST_ACTOR:
+			name = Scriptable::As<Actor>(speaker)->GetDefaultName();
+			{
+				auto pal16 = core->GetPalette16(((const Actor*) speaker)->GetBase(IE_MAJOR_COLOR));
+				// cmleat4 from dark horizons sets all the colors to pitch black, so work around too dark results
+				if (pal16[4].r + pal16[4].g + pal16[4].b < 75) {
+					pal16[4].r = 75;
+					pal16[4].g = 75;
+					pal16[4].b = 75;
+				}
+				speaker_color = pal16[4];
+			}
+			break;
+		case ST_TRIGGER:
+		case ST_PROXIMITY:
+		case ST_TRAVEL:
+			name = core->GetString(speaker->DialogName);
+			speaker_color = Color(0xc0, 0xc0, 0xc0, 0xff);
+			break;
+		default:
+			name = u"";
+			break;
+	}
+
+	return speaker_color;
+}
 
 //simply displaying a constant string
 void DisplayMessage::DisplayConstantString(HCStrings stridx, GUIColors color, Scriptable* target) const
@@ -213,6 +254,10 @@ const std::string& DisplayMessage::GetColorName(GUIColors color) const
 	return EmptyString;
 }
 
+Color DisplayMessage::GetColor(GUIColors color) const
+{
+	return core->gamedata->GetColor(GetColorName(color));
+}
 
 void DisplayMessage::DisplayString(ieStrRef stridx, GUIColors color, STRING_FLAGS flags) const
 {
@@ -270,6 +315,14 @@ void DisplayMessage::DisplayConstantStringName(HCStrings stridx, GUIColors color
 	DisplayConstantStringName(stridx, GetColor(color), speaker);
 }
 
+//Treats the constant string as a numeric format string, otherwise like the previous method
+void DisplayMessage::DisplayConstantStringNameValue(HCStrings stridx, GUIColors color, const Scriptable* speaker, int value) const
+{
+	if (stridx > HCStrings::count) return;
+	if (!speaker) return;
+	String fmt = core->GetString(SRefs.Get(stridx, speaker), STRING_FLAGS::SOUND | STRING_FLAGS::SPEECH | STRING_FLAGS::RESOLVE_TAGS);
+	DisplayStringName(FormatString(fmt, value), GetColor(color), speaker);
+}
 
 // String format is
 // <charname> - blah blah <someoneelse>

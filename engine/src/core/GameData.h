@@ -249,6 +249,12 @@ public:
 	// resdata.ini (EE) or sounds.ini; nullptr if the game has neither.
 	const IniFile* GetResDataINI() const { return resdata ? &*resdata : nullptr; }
 
+	// GemRB GameData: the GUI colors of colors.2da, by name
+	void PreloadColors();
+	const Color& GetColor(const TableMgr::key_t& row) const;
+	void ModifyColor(GUIColors idx, const Color& newColor);
+	std::map<std::string, Color, std::less<>> colors;
+
 	const ColorPal<16>& GetPalette16(uint8_t idx) const { return idx >= palettes16.size() ? palettes16[0] : palettes16[idx]; }
 	const ColorPal<32>& GetPalette32(uint8_t idx) const { return idx >= palettes32.size() ? palettes32[0] : palettes32[idx]; }
 	const ColorPal<256>& GetPalette256(uint8_t idx) const { return idx >= palettes256.size() ? palettes256[0] : palettes256[idx]; }

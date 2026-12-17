@@ -95,6 +95,10 @@ void Interface::Init(GameData& gd)
 	}
 	LoadSprites();
 	LoadFonts();
+	gamedata->PreloadColors();
+
+	Log(LogLevel::Message, "Core", "Initializing string constants...");
+	displaymsg = std::make_unique<DisplayMessage>();
 	if (!ReadGameTimeTable()) {
 		throw CIE("Failed to read game time table...");
 	}
