@@ -9,6 +9,8 @@
 #include "Interface.h"
 #include "ie_stats.h"
 
+#include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -25,7 +27,228 @@ static Control* DragButton = nullptr;
 void OpenInventoryWindowClick(Control* btn)
 {
 	GemRB::GameSelectPC(int(GetValue(btn)), true, SELECT_REPLACE);
-	RunPending("GUIINV", "OpenInventoryWindow");
+	GUIINV::OpenInventoryWindow(nullptr);
+}
+
+void SetSelectionChangeHandler(std::function<void()> handler)
+{
+	// Updates the selection handler.
+
+	// Switching from walking to non-walking environment:
+	// set the first selected PC in walking env as a selected
+	// in nonwalking env
+	if (!SelectionChangeHandler && handler) {
+		const int sel = GemRB::GameGetFirstSelectedPC();
+		if (sel) {
+			GemRB::GameSelectPCSingle(sel);
+		}
+	}
+
+	SelectionChangeHandler = std::move(handler);
+}
+
+void RunSelectionChangeHandler()
+{
+	if (SelectionChangeHandler) SelectionChangeHandler();
+}
+
+static void SnapPortraitWindow(bool snap)
+{
+	// prerequisites
+	if (GameCheck::IsPST() || GameCheck::IsIWD2()) {
+		return; // not using a vertical window
+	}
+	if ((GemRB::GetVar("GUIEnhancements") & GE_SNAP_PORTWIN) == 0 && snap) {
+		return;
+	}
+	const int screenW = GemRB::GetSystemVariable(SV_WIDTH);
+	if (screenW <= 800) {
+		return; // pointless
+	}
+
+	PortraitWindow::SnapPortraitWindow(snap);
+}
+
+// window.SetAction(handler, ACTION_WINDOW_*)
+static void SetWindowAction(Window* win, std::function<void(Window*)> handler, Window::Action action)
+{
+	win->SetAction(std::move(handler), action);
+}
+
+// CreateTopWinLoader.PauseState: None, or the pause state to go back to
+static std::optional<bool> PauseState;
+
+void TopWindowClosed(Window* /*window*/)
+{
+	Window* optwin = GemRB::GetView<Window>("OPTWIN");
+	const ieDword btnid = GemRB::GetVar("OPTBTN");
+	Button* button = optwin ? GetControl<Button>(optwin, ScriptingId(btnid)) : nullptr;
+	if (button) {
+		SetState(button, IE_GUI_BUTTON_UNPRESSED);
+	}
+	Button* rtgbtn = optwin ? GetControl<Button>(optwin, 0) : nullptr; // return to game button
+	if (rtgbtn) { // not in PST or IWD2
+		SetState(rtgbtn, IE_GUI_BUTTON_SELECTED);
+	}
+
+	Log(LogLevel::Message, "GUIScript", "pause state {}", PauseState ? (*PauseState ? "True" : "False") : "None");
+	if (PauseState) {
+		GemRB::GamePause(*PauseState, 3);
+	}
+
+	View* GameWin = GemRB::GetView("GAMEWIN");
+	SetDisabled(GameWin, false);
+
+	if (!CommonWindow::IsGameGUIHidden() && GemRB::GetView("ACTWIN") && !(GameCheck::IsIWD2() || GameCheck::IsPST())) {
+		SetVisible(GemRB::GetView("ACTWIN"), true);
+		SetVisible(GemRB::GetView("MSGWIN"), true);
+	}
+
+	View* InvFeedback = GemRB::GetView("MsgSys", 1);
+	if (GameCheck::IsIWD2() && InvFeedback) {
+		RunPending("GUICommonWindows", "TopWindowClosed (iwd2 feedback)");
+	}
+
+	SnapPortraitWindow(false);
+
+	SetSelectionChangeHandler(nullptr);
+	SelectionChanged();
+}
+
+static int DefaultWinPos()
+{
+	if (GameCheck::IsIWD2()) {
+		return WINDOW_TOP | WINDOW_HCENTER;
+	} else if (GameCheck::IsPST() && GemRB::GetSystemVariable(SV_HEIGHT) < 480 + 73) {
+		return WINDOW_TOP | WINDOW_HCENTER;
+	}
+	return WINDOW_CENTER;
+}
+
+static void SetTopWindow(Window* window, const std::function<void(Window*)>& selectionHandler)
+{
+	Window* topwin = GemRB::GetView<Window>("WIN_TOP");
+	if (topwin == window) {
+		return;
+	}
+
+	const int pc = GemRB::GameGetSelectedPCSingle();
+
+	bool preserveSelection;
+	if (topwin) {
+		topwin->Close(); // invalidates topwin so must use a different variable
+		preserveSelection = true;
+	} else {
+		preserveSelection = false;
+	}
+
+	if (window) {
+		AddAlias(window, "WIN_TOP");
+		Focus(window);
+
+		Clock::UpdateClock();
+		SnapPortraitWindow(true);
+
+		std::function<void()> handler;
+		if (selectionHandler) {
+			handler = [window, selectionHandler]() { selectionHandler(window); };
+		}
+
+		SetSelectionChangeHandler(handler);
+		if (preserveSelection) {
+			// we are going to another topwin so preserve the selection
+			GemRB::GameSelectPCSingle(pc);
+		}
+	} else {
+		SetSelectionChangeHandler(nullptr);
+	}
+}
+
+Window* OpenWindowOnce(ScriptingId id, const ScriptingGroup_t& pack, int pos)
+{
+	Window* window = GemRB::GetView<Window>(pack.c_str(), id);
+	if (window) {
+		Focus(window);
+		return nullptr;
+	}
+	return GemRB::LoadWindow(id, pack, Window::WindowPosition(pos));
+}
+
+Window* ToggleWindow(ScriptingId id, const ScriptingGroup_t& pack, int pos)
+{
+	// do nothing while in a store
+	if (GemRB::GetView("WIN_STORE")) {
+		return nullptr;
+	}
+
+	Window* window = GemRB::GetView<Window>(pack.c_str(), id);
+	if (window) {
+		window->Close();
+		Clock::UpdateClock();
+		return nullptr;
+	}
+	return GemRB::LoadWindow(id, pack, Window::WindowPosition(pos));
+}
+
+TopWinLoader CreateTopWinLoader(ScriptingId id, const char* pack, WindowLoaderFn loader, std::function<void(Window*)> initer,
+				 std::function<void(Window*)> selectionHandler, bool pause, int pos)
+{
+	if (pos < 0) pos = DefaultWinPos();
+	const ScriptingGroup_t group(pack);
+	return [=](Control* btn) -> Window* {
+		Window* topwin = GemRB::GetView<Window>("WIN_TOP");
+		if (topwin && !topwin->HasFocus()) {
+			return nullptr; // we cannot close the current WIN_TOP unless it has focus
+		}
+
+		Window* window = loader(id, group, pos);
+
+		if (window) {
+			// set this before calling initer so initer can change it if it wants
+			SetFlags(window, WF_ALPHA_CHANNEL, BitOp::NAND);
+			if (initer) {
+				initer(window);
+			}
+
+			if (selectionHandler) {
+				selectionHandler(window);
+				SetWindowAction(window, [selectionHandler](Window* w) { selectionHandler(w); }, Window::GainedFocus);
+			}
+
+			SetTopWindow(window, selectionHandler);
+			SetWindowAction(window, [](Window* w) { TopWindowClosed(w); }, Window::Closed);
+
+			if (pause) {
+				PauseState = GemRB::GamePause(3, 1);
+				GemRB::GamePause(1, 3);
+			} else {
+				PauseState.reset();
+			}
+
+			Window* optwin = GemRB::GetView<Window>("OPTWIN");
+			if (optwin) {
+				if (Button* b = dynamic_cast<Button*>(btn)) {
+					SetState(b, IE_GUI_BUTTON_SELECTED);
+					GemRB::SetVar("OPTBTN", ieDword(b->GetScriptingRef()->Id));
+				}
+				Button* rtgbtn = GetControl<Button>(optwin, 0); // return to game button
+				if (rtgbtn) { // not in PST or IWD2
+					SetState(rtgbtn, IE_GUI_BUTTON_UNPRESSED);
+				}
+			}
+
+			View* GameWin = GemRB::GetView("GAMEWIN");
+			SetDisabled(GameWin, true);
+
+			if (!CommonWindow::IsGameGUIHidden() && GemRB::GetView("ACTWIN") && !(GameCheck::IsIWD2() || GameCheck::IsPST())) {
+				// hide some windows to declutter higher resolutions and avoid unwanted interaction
+				SetVisible(GemRB::GetView("ACTWIN"), false);
+				SetVisible(GemRB::GetView("MSGWIN"), false);
+			}
+		}
+
+		return window;
+	};
 }
 
 static void ButtonDragSourceHandler(Control* btn)
@@ -42,7 +265,7 @@ static void ButtonDragDestHandler(Control* btn)
 			if (ie::Game* game = core->GetGame()) game->SwapPCs(unsigned(GetValue(DragButton)), unsigned(pcID));
 		}
 	} else if (btn->DictVariable() == "portrait") { // TODO: something like this: DragButton.VarName.startswith("slot")
-		RunPending("InventoryCommon", "OnDropItemToPC");
+		InventoryCommon::OnDropItemToPC(pcID);
 	}
 	DragButton = nullptr;
 }
@@ -96,7 +319,8 @@ void SelectionChanged()
 	if (!SelectionChangeHandler) {
 		ActionsWindow::UpdateActionsWindow();
 	} else {
-		RunPending("GUICommon", "UpdateMageSchool");
+		const int pc = GemRB::GameGetSelectedPCSingle();
+		GUICommon::UpdateMageSchool(pc);
 	}
 
 	PortraitWindow::UpdatePortraitWindow();
@@ -306,6 +530,54 @@ static void SetupPortraitButton(Button* button, int pcID, int needControls)
 		SetHotKey(button, KeyboardKey('0'), 0, true);
 	} else {
 		SetHotKey(button, KeyboardKey('0' + pcID), 0, true);
+	}
+}
+
+static int OriginalH = -1; // set by the first snap
+
+void SnapPortraitWindow(bool snap)
+{
+	// Moves the window close to the "top window".
+	Window* window = GemRB::GetView<Window>("PORTWIN");
+	if (!window) {
+		return;
+	}
+
+	const int screenW = GemRB::GetSystemVariable(SV_WIDTH);
+	const int screenH = GemRB::GetSystemVariable(SV_HEIGHT);
+
+	// snap or unsnap, so the portraits are closer to original positions
+	const Region portWinFrame = GetFrame(window);
+	if (snap) {
+		// make adjacent, vertically center if needed; resize first if there's space?
+		Window* topWin = GemRB::GetView<Window>("WIN_TOP");
+		if (!topWin) {
+			return;
+		}
+
+		const Region topWinFrame = GetFrame(topWin);
+		const int newX = topWinFrame.x + topWinFrame.w;
+		int newY = portWinFrame.y;
+		const int newH = portWinFrame.h;
+		OriginalH = portWinFrame.h;
+
+		// is there empty space on the portrait window? Just ignore the potential bottom buttons
+		Control* portButton = GetControl(window, 0);
+		const Region pbFrame = GetFrame(portButton);
+		const int space = portWinFrame.h - 10 - (pbFrame.h + 5) * std::max(6, GemRB::GetPartySize());
+		if (space > portWinFrame.y - topWinFrame.y) {
+			newY -= (portWinFrame.y - topWinFrame.y);
+		}
+		// to resize instead:
+		// FIXME: shrinking the height cuts the window from the top, not the bottom
+		// 	newH = portWinFrame["h"] - space
+		// 	newY = (screenH - newH) // 2
+		SetFrame(window, Region(newX, newY, portWinFrame.w, newH));
+	} else {
+		// restore to right border
+		if (OriginalH < 0) return; // somehow we unsnapped without first snapping
+		SetFrame(window, Region(0, 0, portWinFrame.w, OriginalH));
+		SetPos(window, screenW - portWinFrame.w, (screenH - OriginalH) / 2);
 	}
 }
 

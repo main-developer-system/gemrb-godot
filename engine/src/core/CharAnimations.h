@@ -295,6 +295,7 @@ private:
 };
 
 Palette SetupPaperdollColours(const GameData& gd, const ieDword* Colors, unsigned int type) noexcept;
+Holder<Sprite2D> GetPaperdollImage(const ResRef& resref, const ieDword* colors, Holder<Sprite2D>& picture2, unsigned int type);
 Palette SetupRGBModification(const std::shared_ptr<Palette>& src, const RGBModifier* mods, PaletteType type) noexcept;
 Palette SetupGlobalRGBModification(const std::shared_ptr<Palette>& src, const RGBModifier& mod) noexcept;
 

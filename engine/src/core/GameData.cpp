@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GameData.h"
+#include "PalettedImageMgr.h"
 #include "script/ScriptUnported.h"
 #include "StoreMgr.h"
 #include "Store.h"
@@ -148,6 +149,19 @@ Holder<Sprite2D> ImageMgr::GetSprite2D()
 
 // GemRB's image importers by preference (ResourceManager tries them in this order):
 // the size comes from each format's header, the pixels are Godot's (IEResources)
+// GemRB's plugin manager makes a PLTImporter for an IE_PLT_CLASS_ID resource
+ResourceHolder<PalettedImageMgr> GameData::PalettedHolder(const ResRef& name, bool silent) const
+{
+	auto s = rm.Get(name, IE_PLT_CLASS_ID);
+	if (!s) {
+		if (!silent) Log(LogLevel::Error, "ResourceManager", "Couldn't find '{}' (type {:#x}).", name, IE_PLT_CLASS_ID);
+		return nullptr;
+	}
+	auto plt = std::make_shared<PLTImporter>();
+	if (!plt->Import(s.get())) return nullptr;
+	return plt;
+}
+
 ResourceHolder<ImageMgr> GameData::ImageHolder(const ResRef& name) const
 {
 	if (auto s = rm.Get(name, IE_BMP_CLASS_ID)) {

@@ -140,6 +140,34 @@ constexpr int MS_DANCE = 5;
 // ie_stats.py
 constexpr int CONTROLLED = 5;
 
+// GUIDefines.py: GemRB.GetItem's "Function" bits
+constexpr int ITM_F_DRINK = 1;
+constexpr int ITM_F_READ = 2;
+constexpr int ITM_F_CONTAINER = 4;
+constexpr int ITM_F_ABILITIES = 8;
+
+// GUIDefines.py: GUIEnhancements bits
+constexpr int GE_CONTAINERS = 1;
+constexpr int GE_TRY_IDENTIFY_ON_TRANSFER = 2;
+constexpr int GE_ALWAYS_OPEN_CONTAINER_ITEMS = 4;
+constexpr int GE_UNFOCUS_STOPS_SCROLLING = 8;
+constexpr int GE_MARK_SCROLLS = 16;
+constexpr int GE_PERSISTENT_IDENTIFICATION = 32;
+constexpr int GE_SNAP_PORTWIN = 64;
+constexpr int GE_DIM_SPOKEN_CHOICES = 128;
+
+// ie_slots.py
+constexpr int TYPE_OFFHAND = 6; //offhand (shield/weapon)
+
+// ie_spells.py: LearnSpell results
+constexpr int LSR_OK = 0;
+constexpr int LSR_KNOWN = 1; //already knows
+constexpr int LSR_INVALID = 2; //invalid resref
+constexpr int LSR_FAILED = 3; //failed stat roll
+constexpr int LSR_STAT = 4; //insufficient stat (can't learn the spell due to low stat)
+constexpr int LSR_LEVEL = 5; //insufficient level (low mage, etc level)
+constexpr int LSR_FULL = 6; //can't learn more spells of this level (due to level)
+
 }
 
 

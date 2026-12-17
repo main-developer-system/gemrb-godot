@@ -36,6 +36,12 @@ void OnRightPress(Control* ctrl, std::function<void(Control*)> handler)
 	SetAction(ctrl, std::move(handler), Control::Click, GEM_MB_MENU, 0, 1);
 }
 
+// GControl.OnDoublePress: SetAction(handler, IE_ACT_MOUSE_PRESS, GEM_MB_ACTION, 0, 2)
+void OnDoublePress(Control* ctrl, std::function<void(Control*)> handler)
+{
+	SetAction(ctrl, std::move(handler), Control::Click, GEM_MB_ACTION, 0, 2);
+}
+
 // GControl.OnShiftPress: SetAction(handler, IE_ACT_MOUSE_PRESS, GEM_MB_ACTION, 1, 1)
 void OnShiftPress(Control* ctrl, std::function<void(Control*)> handler)
 {
@@ -54,8 +60,9 @@ void SetHotKey(Control* ctrl, const char* keymapName, bool global)
 	}
 	const std::string module = func->moduleName.c_str();
 	const std::string function = func->function.c_str();
-	btn->SetAction([module, function](Control*) {
-		core->GetGUIScriptEngine()->RunFunction(module.c_str(), function.c_str());
+	// PythonControlCallback: the function gets the button
+	btn->SetAction([module, function](Control* control) {
+		core->GetGUIScriptEngine()->RunFunction(module.c_str(), function.c_str(), { ScriptEngine::Parameter(control) }, true);
 	});
 	btn->SetHotKey(static_cast<unsigned char>(func->key), 0, global);
 }

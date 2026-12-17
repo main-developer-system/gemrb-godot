@@ -411,6 +411,7 @@ public:
 	const ItemDragOp* GetDraggedItem() const { return DraggedItem.get(); }
 	void ReleaseDraggedItem();
 	void DragItem(CREItem* item, const ResRef& Picture);
+	int CanMoveItem(const CREItem* item) const;
 	std::unique_ptr<ItemDragOp> DraggedItem;
 	void LoadFonts();
 	Timer& SetTimer(const EventHandler&, tick_t interval, int repeats = -1);

@@ -51,6 +51,9 @@ int main(int argc, char** argv)
 				    a->GetDialog().c_str(), a->GetScriptName().c_str());
 			for (int i = 0; i < 7; ++i) std::printf(" %u", a->GetBase(IE_COLORS + i) & 0xff);
 			std::printf("\n");
+			for (unsigned int s = 0; s < a->inventory.GetSlotCount(); ++s) {
+				if (const CREItem* it = a->inventory.GetSlotItem(s)) std::printf("  slot %u: %s\n", s, it->ItemResRef.c_str());
+			}
 		}
 	}
 	std::printf("CRE %d ok, %d bad, %d in absent BIFs; %zu distinct animations; idle animation built for %d, missing for %d\n",

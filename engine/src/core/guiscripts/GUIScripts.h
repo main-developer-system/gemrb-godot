@@ -28,6 +28,7 @@
 #include "TableMgr.h"
 
 #include <array>
+#include <map>
 #include <functional>
 #include <optional>
 #include <string>
@@ -78,6 +79,7 @@ void SetBackground(View* view, const ResRef& image);
 // GControl.OnRightPress, OnShiftPress, OnMouseEnter, OnMouseLeave
 void OnRightPress(Control* ctrl, std::function<void(Control*)> handler);
 void OnShiftPress(Control* ctrl, std::function<void(Control*)> handler);
+void OnDoublePress(Control* ctrl, std::function<void(Control*)> handler);
 // GemRB.Button_SetHotKey with a keymap.2da name: the key and the function it runs
 void SetHotKey(Control* ctrl, const char* keymapName, bool global = false);
 void MakeEscape(Control* ctrl, bool global = false);
@@ -116,6 +118,8 @@ using HandlerResolver = std::function<std::function<void(Control*)>(const std::s
 void SetActionIcon(Button* btn, const HandlerResolver& resolve, int index, int function = 0);
 // GemRB.Button_SetSpellIcon and Button_SetItemIcon
 void SetSpellIcon(Button* btn, const ResRef& spell, int type = 0, int tooltip = 0, int function = 0);
+// GemRB_Button_SetPLT: colors maps a color stat to its value (PaperDoll's stats dict)
+void SetPLT(Button* btn, const ResRef& resRef, const std::map<unsigned int, int>& colors, int type = 0);
 void SetItemIcon(Button* btn, const ResRef& item, int which = 0, int tooltip = 0, int function = 0, const ResRef& item2 = ResRef(), const ResRef& bam3 = ResRef());
 }
 
@@ -140,7 +144,7 @@ void SetToken(const char* name, const String& value);
 String GetString(ieStrRef strref, int flags = 0);
 Holder<Sprite2D> GetSprite(const ResRef& name, int pal = -1, int cycle = 0, int frame = 0);
 ieDword GetGameTime();
-void GamePause(int pause, int quiet);
+bool GamePause(int pause, int quiet);
 void DisplayString(ieStrRef strref, const Color& color, int globalID = 0);
 void PlaySound(const char* sound, const char* channel = nullptr);
 void ExecuteString(const char* action, int slot = 0);
@@ -184,6 +188,66 @@ struct SlotItem {
 	int LauncherSlot = 0;
 };
 std::optional<SlotItem> GetSlotItem(int globalID, int idx, bool translated = false);
+// GemRB_GetSlotType: one inventory slot's type (GemRBItems.cpp)
+struct SlotTypeInfo {
+	int Slot = 0;
+	int Type = 0;
+	int ID = 0;
+	ieStrRef Tip = ieStrRef::INVALID;
+	int Flags = 0;
+	ResRef ResRef;
+	int Effects = 0;
+};
+int GetSlotTypeCount();
+SlotTypeInfo GetSlotType(int idx, int partyID = 0);
+struct ContainerInfo {
+	int Type = 0;
+	int ItemCount = 0;
+};
+ContainerInfo GetContainer(int partyID, bool autoselect = false);
+struct ContainerItem {
+	ResRef ItemResRef;
+	std::array<int, 3> Usages {};
+	ieDword Flags = 0;
+	ieStrRef ItemName = ieStrRef::INVALID;
+	ieStrRef ItemDesc = ieStrRef::INVALID;
+};
+std::optional<ContainerItem> GetContainerItem(int globalID, int index);
+struct ItemInfo {
+	ieStrRef ItemName = ieStrRef::INVALID, ItemNameIdentified = ieStrRef::INVALID;
+	ieStrRef ItemDesc = ieStrRef::INVALID, ItemDescIdentified = ieStrRef::INVALID;
+	ResRef ItemIcon, DescIcon, BrokenItem, Dialog, Spell;
+	int MaxStackAmount = 0;
+	ieStrRef DialogName = ieStrRef::INVALID;
+	int Price = 0;
+	int Type = 0;
+	std::string AnimationType;
+	int Exclusion = 0;
+	int LoreToID = 0;
+	int Enchantment = 0;
+	int MaxCharge = 0;
+	ieDword UsabilityBitmask = 0;
+	ieDword KitUsability = 0;
+	std::vector<ieStrRef> Tooltips;
+	std::vector<int> Locations;
+	int Function = 0;
+};
+std::optional<ItemInfo> GetItem(const ResRef& resref);
+void DragItem(int globalID, int slot, const ResRef& icon, int count = 0, int type = 0);
+// the ASI_ result, -1 when nothing is dragged (Python None)
+int DropDraggedItem(int globalID, int slot);
+bool IsDraggingItem();
+int CanUseItemType(int slotType, const ResRef& item, int globalID = 0, bool equipped = false);
+int GetEquippedAmmunition(int globalID);
+int GetMaxEncumbrance(int globalID);
+int GameGetPartyGold();
+void LeaveContainer();
+bool EvaluateString(const char* string, bool quiet = false);
+void SetGlobal(const char* variable, const char* context, int value);
+bool ChangeItemFlag(int globalID, int slot, int flags, BitOp mode);
+bool ValidTarget(int globalID, int flags);
+ResRef GetAvatarsValue(int globalID, int col);
+std::optional<int> GetCombatDetailsStyle(int globalID, int leftorright);
 int GetEquippedQuickSlot(int globalID, bool noTrans = false);
 void SetEquippedQuickSlot(int globalID, int slot, int ability);
 int GetModalState(int globalID);
@@ -227,6 +291,8 @@ bool IsBG1();
 bool IsBG2();
 bool IsBG2OrEE();
 bool IsBG2EE();
+bool IsBGEE();
+bool IsPSTEE();
 bool IsAnyEE();
 bool IsGemRBDemo();
 bool HasHOW();
@@ -241,6 +307,7 @@ void SelectAllOnPress();
 void SetGamedaysAndHourToken();
 String SetFullDateTokens(int days, int hours, bool anded);
 void SetButtonAnchor(Button* btn, int x = 4, int y = 4);
+void UpdateMageSchool(int pc);
 // classes.2da/clastext.2da row names; "" for a class with no row
 std::string GetClassRowName(int globalID);
 std::string GetClassRowNameByClass(int classID);
@@ -266,7 +333,11 @@ std::string GetKitRowName(int pc, bool extraCheck = true, int idx = -1);
 // CommonTables.py
 namespace CommonTables {
 void Load();
-extern AutoTable Classes, ClassSkills, NextLevel, KitList, ClassText;
+extern AutoTable StrMod, StrModEx;
+extern AutoTable Classes, KitList, ClassSkills, Races, NextLevel;
+extern AutoTable Pdolls, SpellDisplay, Aligns, ItemType;
+extern AutoTable WeapProfs, CharProfs, RaceData, ClassText;
+extern AutoTable Ability;
 }
 
 namespace LUCommon {
@@ -291,6 +362,16 @@ bool RunHandler(const std::string& name);
 namespace PortraitWindow {
 Window* OpenPortraitWindow(int needcontrols = 0, int pos = WINDOW_RIGHT | WINDOW_VCENTER);
 void UpdatePortraitWindow();
+void SnapPortraitWindow(bool snap);
+}
+
+namespace InventoryCommon {
+void OnDropItemToPC(int pc);
+}
+
+namespace GUIINV {
+Window* OpenInventoryWindow(Control* btn);
+Window* ToggleInventoryWindow(Control* btn);
 }
 
 namespace MenuWindow {
@@ -308,6 +389,16 @@ void OpenInventoryWindowClick(Control* btn);
 void SelectionChanged();
 void CloseTopWindow();
 bool HasSelectionChangeHandler();
+void SetSelectionChangeHandler(std::function<void()> handler);
+void RunSelectionChangeHandler();
+void TopWindowClosed(Window* window);
+using WindowLoaderFn = std::function<Window*(ScriptingId, const ScriptingGroup_t&, int)>;
+using TopWinLoader = std::function<Window*(Control* btn)>;
+Window* OpenWindowOnce(ScriptingId id, const ScriptingGroup_t& pack, int pos = WINDOW_CENTER);
+Window* ToggleWindow(ScriptingId id, const ScriptingGroup_t& pack, int pos = WINDOW_CENTER);
+// pos -1: DefaultWinPos
+TopWinLoader CreateTopWinLoader(ScriptingId id, const char* pack, WindowLoaderFn loader, std::function<void(Window*)> initer = nullptr,
+				 std::function<void(Window*)> selectionHandler = nullptr, bool pause = false, int pos = -1);
 }
 
 namespace CommonWindow {

@@ -94,20 +94,23 @@ ieDword GetGameTime()
 }
 
 // GemRB_GamePause
-void GamePause(int pause, int quiet)
+bool GamePause(int pause, int quiet)
 {
-	GetGameControl();
+	GameControl* gc = GetGameControl();
+	int ret;
+	//this will trigger when pause is not 0 or 1
 	switch (PauseState(pause)) {
 		case PauseState::Toggle:
-			core->TogglePause();
+			ret = int(core->TogglePause());
 			break;
 		case PauseState::Off:
 		case PauseState::On:
 			core->SetPause(PauseState(pause), quiet);
-			break;
+			// fall through
 		default:
-			break;
+			ret = gc->GetDialogueFlags() & DF_FREEZE_SCRIPTS;
 	}
+	return ret;
 }
 
 // GemRB_DisplayString

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <bit>
 #include "GodotVideo.h"
 
 #include "Animation.h"
@@ -555,9 +556,31 @@ void GodotVideo::SwapBuffers(VideoBuffers& drawn)
 	}
 }
 
+// SDL_CreateRGBSurfaceFrom works the shifts and losses out from the masks; a PixelFormat
+// made from masks alone (PLTImporter's) has them at 0
+static ie::PixelFormat WithShifts(ie::PixelFormat fmt)
+{
+	if (fmt.Bpp <= 1) return fmt;
+	auto fill = [](uint32_t mask, uint8_t& shift, uint8_t& loss) {
+		if (!mask) {
+			shift = 0;
+			loss = 8;
+			return;
+		}
+		shift = uint8_t(std::countr_zero(mask));
+		loss = uint8_t(8 - std::min(8, std::popcount(mask)));
+	};
+	if (fmt.Rshift || fmt.Gshift || fmt.Bshift || fmt.Ashift) return fmt;
+	fill(fmt.Rmask, fmt.Rshift, fmt.Rloss);
+	fill(fmt.Gmask, fmt.Gshift, fmt.Gloss);
+	fill(fmt.Bmask, fmt.Bshift, fmt.Bloss);
+	fill(fmt.Amask, fmt.Ashift, fmt.Aloss);
+	return fmt;
+}
+
 ie::Holder<ie::Sprite2D> GodotVideo::CreateSprite(const ie::Region& r, void* pixels, const ie::PixelFormat& fmt)
 {
-	return std::make_shared<GodotSprite2D>(r, pixels, fmt);
+	return std::make_shared<GodotSprite2D>(r, pixels, WithShifts(fmt));
 }
 
 ie::Region GodotVideo::CurrentRenderClip() const

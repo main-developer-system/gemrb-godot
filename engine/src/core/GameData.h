@@ -12,6 +12,7 @@
 #include "Item.h" // likewise (GemRB GameData.h)
 #include "IniFile.h"
 #include "ImageMgr.h"
+#include "PalettedImageMgr.h"
 #include "ResourceManager.h"
 #include "SClassID.h"
 #include "Tables.h"
@@ -231,13 +232,19 @@ public:
 	// GemRB ResourceManager::GetResourceHolder. Only images come through it in the ported
 	// core, and those are Godot's to decode (ImageMgr.h): the holder is there when the
 	// image is (as GemRB's would be), and its sprite carries the image size only.
+	// PLT paper dolls come through it too, as GemRB's PalettedImageMgr (PalettedImageMgr.h).
 	template<typename T, typename NAME>
-	ResourceHolder<T> GetResourceHolder(const NAME& name, bool = false, ieWord = 0) const
+	ResourceHolder<T> GetResourceHolder(const NAME& name, bool silent = false, ieWord = 0) const
 	{
-		static_assert(std::is_same_v<T, ImageMgr>, "only images are fetched as resource holders");
-		return ImageHolder(ResRef(name));
+		if constexpr (std::is_same_v<T, PalettedImageMgr>) {
+			return PalettedHolder(ResRef(name), silent);
+		} else {
+			static_assert(std::is_same_v<T, ImageMgr>, "only images are fetched as resource holders");
+			return ImageHolder(ResRef(name));
+		}
 	}
 	ResourceHolder<ImageMgr> ImageHolder(const ResRef& name) const;
+	ResourceHolder<PalettedImageMgr> PalettedHolder(const ResRef& name, bool silent) const;
 	// GemRB GameData::GetPalette: the palette of a (BMP) image, cached.
 	std::shared_ptr<Palette> GetPalette(const ResRef& ref); // GemRB returns Holder<Palette>
 

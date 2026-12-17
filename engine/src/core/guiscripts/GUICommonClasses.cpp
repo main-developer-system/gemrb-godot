@@ -19,7 +19,12 @@ namespace ie::gs {
 // ---- CommonTables.py ----
 namespace CommonTables {
 
-AutoTable Classes, ClassSkills, NextLevel, KitList, ClassText;
+// these two are only used in SetEncumbranceLabels, but that is called very often
+AutoTable StrMod, StrModEx;
+AutoTable Classes, KitList, ClassSkills, Races, NextLevel;
+AutoTable Pdolls, SpellDisplay, Aligns, ItemType;
+AutoTable WeapProfs, CharProfs, RaceData, ClassText;
+AutoTable Ability;
 static bool Loaded = false;
 
 static AutoTable LoadTable(const char* name)
@@ -27,22 +32,47 @@ static AutoTable LoadTable(const char* name)
 	return core->gamedata->LoadTable(ResRef(name), true);
 }
 
-// the tables the ported modules read; the rest come with the modules that use them
 void Load()
 {
 	if (Loaded) return;
+
 	Classes = LoadTable("classes");
 	ClassSkills = LoadTable("clskills");
+	Races = LoadTable("racetext");
+	if (GameCheck::IsIWD2()) {
+		RaceData = LoadTable("racetext");
+	} else {
+		RaceData = LoadTable("racedata");
+	}
 	NextLevel = LoadTable("xplevel");
+	StrMod = LoadTable("strmod");
+	StrModEx = LoadTable("strmodex");
+	SpellDisplay = LoadTable("spldisp");
+	ItemType = LoadTable("itemtype");
+	Ability = LoadTable("ability");
+
 	// tables that are only in some games, but not optional there
 	if (GemRB::HasResource("kitlist", IE_2DA_CLASS_ID)) {
 		KitList = LoadTable("kitlist");
+	}
+	if (GemRB::HasResource("pdolls", IE_2DA_CLASS_ID)) {
+		Pdolls = LoadTable("pdolls");
+	}
+	if (GemRB::HasResource("aligns", IE_2DA_CLASS_ID)) {
+		Aligns = LoadTable("aligns");
+	}
+	if (GemRB::HasResource("weapprof", IE_2DA_CLASS_ID)) {
+		WeapProfs = LoadTable("weapprof");
+	}
+	if (GemRB::HasResource("charprof", IE_2DA_CLASS_ID)) {
+		CharProfs = LoadTable("charprof");
 	}
 	if (GameCheck::IsIWD2()) {
 		ClassText = Classes;
 	} else if (GemRB::HasResource("clastext", IE_2DA_CLASS_ID)) {
 		ClassText = LoadTable("clastext");
 	}
+
 	Loaded = true;
 }
 

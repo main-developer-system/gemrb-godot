@@ -955,6 +955,20 @@ int IEArea::open_window(const String& pack, int id, int position)
 	return 1;
 }
 
+// for tests: runs a GemRB script action (GiveItemCreate...) as party member slot (1-6),
+// like GemRB.ExecuteString; the action is queued and runs on the next script round
+bool IEArea::run_action(const String& action, int slot)
+{
+	if (!ie::core || !ie::core->GetGame()) return false;
+	try {
+		ie::gs::GemRB::ExecuteString(Std(action).c_str(), slot);
+	} catch (const std::exception& e) {
+		UtilityFunctions::print("run_action failed: ", e.what());
+		return false;
+	}
+	return true;
+}
+
 // for tests: whether GemRB's GameControl is in a dialog, and the message window's text
 Dictionary IEArea::get_dialog_state() const
 {
@@ -1267,6 +1281,7 @@ void IEArea::_bind_methods()
 	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
 	ClassDB::bind_method(D_METHOD("open_window", "pack", "id", "position"), &IEArea::open_window);
+	ClassDB::bind_method(D_METHOD("run_action", "action", "slot"), &IEArea::run_action);
 	ClassDB::bind_method(D_METHOD("get_dialog_state"), &IEArea::get_dialog_state);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);
 	ClassDB::bind_method(D_METHOD("get_show_fog"), &IEArea::get_show_fog);

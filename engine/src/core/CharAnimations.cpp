@@ -3036,4 +3036,45 @@ Palette SetupPaperdollColours(const GameData& gd, const ieDword* colors, unsigne
 	return pal;
 }
 
+Holder<Sprite2D> GetPaperdollImage(const ResRef& resref, const ieDword* colors, Holder<Sprite2D>& picture2, unsigned int type)
+{
+	auto af = core->gamedata->GetFactoryResourceAs<const AnimationFactory>(resref, IE_BAM_CLASS_ID);
+	if (!af) {
+		Log(LogLevel::Warning, "GetPaperdollImage", "BAM/PLT not found for ref: {}", resref);
+		return nullptr;
+	}
+
+	if (af->GetFrameCount() < 2) {
+		return nullptr;
+	}
+
+	// mod paperdolls can be unsorted (Longer Road Irenicus cycle: 1 1 0)
+	Holder<Sprite2D> first;
+	Holder<Sprite2D> second;
+	for (AnimationFactory::index_t i = 0; i < af->GetCycleSize(0); ++i) {
+		auto spr = af->GetFrame(i, 0);
+		if (first == nullptr) {
+			first = std::move(spr);
+		} else if (second == nullptr && spr != first) {
+			second = std::move(spr);
+			break;
+		}
+	}
+	assert(first && second);
+	picture2 = second->copy();
+	picture2->Frame.y -= 80;
+
+	Holder<Sprite2D> spr = first->copy();
+
+	if (colors) {
+		Holder<Palette> pal = MakeHolder<Palette>(*spr->GetPalette());
+		*pal = SetupPaperdollColours(*core->gamedata, colors, type);
+		pal->TranslucentShadowColor(core->GetDictionary().Get("Translucent Shadows", 0));
+		spr->SetPalette(pal);
+		picture2->SetPalette(pal);
+	}
+
+	return spr;
+}
+
 }

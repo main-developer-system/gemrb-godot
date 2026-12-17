@@ -53,6 +53,15 @@ const std::map<std::string, Function>& Functions()
 		{ "PortraitWindow.UpdatePortraitWindow", Call<gs::PortraitWindow::UpdatePortraitWindow> },
 		{ "GUICommonWindows.SelectionChanged", Call<gs::GUICommonWindows::SelectionChanged> },
 		{ "GUICommonWindows.CloseTopWindow", Call<gs::GUICommonWindows::CloseTopWindow> },
+		// keymap.2da and the options bar call these with the pressed button, or none
+		{ "GUIINV.ToggleInventoryWindow", [](const auto& params) {
+			 gs::GUIINV::ToggleInventoryWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIINV.OpenInventoryWindow", [](const auto& params) {
+			 gs::GUIINV::OpenInventoryWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
 		{ "Clock.UpdateClock", Call<gs::Clock::UpdateClock> },
 		{ "MenuWindow.RestPress", Call<gs::MenuWindow::RestPress> },
 		{ "MenuWindow.AIPress", [](const auto&) {
