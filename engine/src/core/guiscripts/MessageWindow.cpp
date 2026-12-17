@@ -47,7 +47,7 @@ void OnLoad()
 	SetResizeFlags(sbar, IE_GUI_VIEW_RESIZE_VERTICAL);
 
 	Window* ActionsWindow = GemRB::LoadWindow(3, pack, Window::WindowPosition(WINDOW_BOTTOM | WINDOW_HCENTER));
-	RunPending("ActionsWindow", "OpenActionsWindowControls"); // ActionsWindowModule.OpenActionsWindowControls (ActionsWindow)
+	ActionsWindow::OpenActionsWindowControls(ActionsWindow);
 	SetFlags(ActionsWindow, WF_BORDERLESS | IE_GUI_VIEW_IGNORE_EVENTS, BitOp::OR);
 	AddAlias(ActionsWindow, "HIDE_CUT", 1);
 	AddAlias(ActionsWindow, "NOT_DLG", 0);
@@ -62,10 +62,10 @@ void OnLoad()
 	AddAlias(OptionsWindow, "HIDE_CUT", 2);
 	AddAlias(OptionsWindow, "NOT_DLG", 1);
 
-	RunPending("MenuWindow", "SetupMenuWindowControls"); // MenuWindow.SetupMenuWindowControls (OptionsWindow, True)
-	// PortraitWin = PortraitWindow.OpenPortraitWindow(1), aliased HIDE_CUT 3 and NOT_DLG 2
-	RunPending("PortraitWindow", "OpenPortraitWindow");
-	Window* PortraitWin = nullptr;
+	MenuWindow::SetupMenuWindowControls(OptionsWindow, true);
+	Window* PortraitWin = PortraitWindow::OpenPortraitWindow(1);
+	AddAlias(PortraitWin, "HIDE_CUT", 3);
+	AddAlias(PortraitWin, "NOT_DLG", 2);
 
 	Control* button = GetControl(ActionsWindow, 60);
 	if (button) {

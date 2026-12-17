@@ -48,6 +48,21 @@ const std::map<std::string, Function>& Functions()
 		{ "GUIWORLD.OpenContinueMessageWindow", Call<gs::GUIWORLD::OpenContinueMessageWindow> },
 		{ "GUIWORLD.OpenEndMessageWindow", Call<gs::GUIWORLD::OpenEndMessageWindow> },
 		{ "GUIWORLD.CloseContinueWindow", Call<gs::GUIWORLD::CloseContinueWindow> },
+		{ "ActionsWindow.UpdateActionsWindow", Call<gs::ActionsWindow::UpdateActionsWindow> },
+		{ "ActionsWindow.EmptyControls", Call<gs::ActionsWindow::EmptyControls> },
+		{ "PortraitWindow.UpdatePortraitWindow", Call<gs::PortraitWindow::UpdatePortraitWindow> },
+		{ "GUICommonWindows.SelectionChanged", Call<gs::GUICommonWindows::SelectionChanged> },
+		{ "GUICommonWindows.CloseTopWindow", Call<gs::GUICommonWindows::CloseTopWindow> },
+		{ "Clock.UpdateClock", Call<gs::Clock::UpdateClock> },
+		{ "MenuWindow.RestPress", Call<gs::MenuWindow::RestPress> },
+		{ "MenuWindow.AIPress", [](const auto&) {
+			 gs::MenuWindow::AIPress();
+			 return Parameter();
+		 } },
+		{ "MenuWindow.UpdateMenuWindowControls", Call<gs::MenuWindow::UpdateMenuWindowControls> },
+		{ "LUCommon.CanLevelUp", [](const auto& params) {
+			 return Parameter(int(gs::LUCommon::CanLevelUp(params.empty() ? 0 : params[0].template Value<int>())));
+		 } },
 	};
 	return table;
 }
@@ -62,6 +77,10 @@ public:
 		const std::string name = std::string(module ? module : "") + "." + (function ? function : "");
 		const auto& table = Functions();
 		auto it = table.find(name);
+		if (it == table.end() && std::string_view(module ? module : "") == "ActionsWindow") {
+			// the button handlers, which keymap.2da also names (Dialog, Group_Stop...)
+			if (gs::ActionsWindow::RunHandler(function ? function : "")) return Parameter();
+		}
 		if (it == table.end()) {
 			return gs::RunPending(module ? module : "", function ? function : "");
 		}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+#include "KeyMap.h"
 #include "BAMFontManager.h"
 
 #include "WorldMap.h"
@@ -46,6 +47,8 @@ const variables_t& Interface::GetDictionary() const
 void Interface::Init(GameData& gd)
 {
 	gamedata = &gd;
+	// for simple GUIScript access
+	gamedata->vars.Set("MaxPartySize", config.MaxPartySize);
 	for (size_t i = 0; i < size_t(GFFlags::count); ++i) {
 		gameFlags[i] = gd.HasFeature(GameFlagNames[i]);
 	}
@@ -82,6 +85,8 @@ void Interface::Init(GameData& gd)
 	TextCursorBam = ResRef(gd.GemRBIni().GetString("resources", "TextCursorBAM")); //console cursor
 	TextFontResRef = ResRef(gd.GemRBIni().GetString("resources", "TextFont"));
 	ButtonFontResRef = ResRef(gd.GemRBIni().GetString("resources", "ButtonFont"));
+	TooltipFontResRef = ResRef(gd.GemRBIni().GetString("resources", "TooltipFont"));
+	tooltipBG = ResRef(gd.GemRBIni().GetString("resources", "TooltipBack"));
 	for (int size = 0; size < MAX_CIRCLE_SIZE; size++) {
 		const std::string sv = gd.GemRBIni().GetString("resources", std::format("GroundCircleBAM{}", size + 1));
 		if (sv.empty()) continue;
@@ -94,6 +99,20 @@ void Interface::Init(GameData& gd)
 		}
 	}
 	LoadSprites();
+
+	if (!tooltipBG.IsEmpty() && !config.UseAsLibrary) {
+		auto anim = gamedata->GetFactoryResourceAs<const AnimationFactory>(tooltipBG, IE_BAM_CLASS_ID, true);
+		Log(LogLevel::Message, "Core", "Initializing Tooltips...");
+		if (anim) {
+			int ttMargin = gd.GemRBIni().GetInt("resources", "TooltipMargin", 10);
+			int ttSpeed = gd.GemRBIni().GetInt("resources", "TooltipSpeed", 0);
+
+			TooltipBG = std::make_unique<TooltipBackground>(anim->GetFrame(0, 0), anim->GetFrame(0, 1), anim->GetFrame(0, 2));
+			TooltipBG->SetAnimationSpeed(ttSpeed);
+			TooltipBG->SetMargin(ttMargin);
+		}
+	}
+
 	LoadFonts();
 	gamedata->PreloadColors();
 
@@ -107,6 +126,14 @@ void Interface::Init(GameData& gd)
 	}
 
 	projServer = std::make_unique<ProjectileServer>();
+
+	if (!config.UseAsLibrary) {
+		Log(LogLevel::Message, "Core", "Initializing keymap tables...");
+		keyMap = std::make_unique<KeyMap>();
+		if (!keyMap->InitializeKeyMap("keymap.ini", "keymap")) {
+			Log(LogLevel::Warning, "Core", "Failed to initialize keymaps.");
+		}
+	}
 
 	// Interface::LoadGame (a new game): "game = new Game();" and the default world map
 	delete game;
@@ -331,10 +358,11 @@ bool Interface::HasCurrentArea() const
 
 Tooltip Interface::CreateTooltip()
 {
-	// GemRB: colours from displaymsg (GUIColors::TOOLTIP/TOOLTIPBG), the font from
-	// TooltipFontResRef and the TooltipBG background; all three come with the text stage
 	Font::PrintColors colors;
-	return Tooltip(u"", nullptr, colors, nullptr);
+	colors.fg = displaymsg->GetColor(GUIColors::TOOLTIP);
+	colors.bg = displaymsg->GetColor(GUIColors::TOOLTIPBG);
+
+	return Tooltip(u"", GetFont(TooltipFontResRef), colors, std::move(TooltipBG));
 }
 
 GameControl* Interface::StartGameControl()

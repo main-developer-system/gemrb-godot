@@ -155,6 +155,16 @@ void Interface::InitItemTypes()
 	}
 }
 
+ieDword Interface::FindSlot(unsigned int idx) const
+{
+	for (ieDword i = 0; i < SlotTypes; i++) {
+		if (idx == slotTypes[i].slot) {
+			return i;
+		}
+	}
+	return 0;
+}
+
 ieDword Interface::QuerySlot(unsigned int idx) const
 {
 	if (idx >= SlotTypes) {

@@ -23,8 +23,15 @@
 #include "TextArea.h"
 #include "Window.h"
 
+#include "Actor.h"
+#include "PCStatStruct.h"
+#include "TableMgr.h"
+
+#include <array>
 #include <functional>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace ie::gs {
 
@@ -68,6 +75,48 @@ void ClearHotKey(Control* ctrl, bool global = false);
 void MakeDefault(Control* ctrl, bool global = false);
 // GemRB.View_SetBackground with a MOS/BMP name, or none
 void SetBackground(View* view, const ResRef& image);
+// GControl.OnRightPress, OnShiftPress, OnMouseEnter, OnMouseLeave
+void OnRightPress(Control* ctrl, std::function<void(Control*)> handler);
+void OnShiftPress(Control* ctrl, std::function<void(Control*)> handler);
+// GemRB.Button_SetHotKey with a keymap.2da name: the key and the function it runs
+void SetHotKey(Control* ctrl, const char* keymapName, bool global = false);
+void MakeEscape(Control* ctrl, bool global = false);
+// GemRB.Control_SetText with a bytearray (the state fonts' ISO-8859-1 glyphs)
+void SetTextBytes(Control* ctrl, const std::string& bytes);
+// GemRB.View_SetTooltip: a strref, or text
+void SetTooltip(View* view, ieStrRef strref);
+void SetTooltip(View* view, const String& text);
+// GemRB.Control_SetFont
+void SetFont(Control* ctrl, const ResRef& font, int which = 0);
+// GemRB.Control_SetVarAssoc
+void SetVarAssoc(Control* ctrl, const char* varName, Control::value_t value, Control::value_t min = Control::INVALID_VALUE, Control::value_t max = Control::INVALID_VALUE);
+// GControl.Value: the value the control was bound with
+Control::value_t GetValue(const Control* ctrl);
+// GView.GetInsetFrame: the view's frame in its own coordinates, inset by l, r, t, b
+Region GetInsetFrame(const View* view, int l = 0, int r = -1, int t = -1, int b = -1);
+// GView.CreateLabel/CreateButton/CreateTextArea (CreateView + AddSubview): a control in
+// the view's window, under the view
+Label* CreateLabel(View* parent, ScriptingId id, const Region& frame, const ResRef& font, const String& text, unsigned char align);
+Button* CreateButton(View* parent, ScriptingId id, const Region& frame);
+TextArea* CreateTextArea(View* parent, ScriptingId id, const Region& frame, const ResRef& font);
+// GButton methods
+void SetSprites(Button* btn, const ResRef& bam, int cycle, int unpressed, int pressed, int selected, int disabled);
+void SetBorder(Button* btn, int index, const Color& color, bool enabled = false, bool filled = false, const Region* rgn = nullptr);
+void EnableBorder(Button* btn, int index, bool enabled);
+void SetState(Button* btn, int state);
+void SetPicture(Button* btn, Holder<Sprite2D> pic, const ResRef& defaultPic = ResRef());
+void SetBAM(Button* btn, const ResRef& bam, int cycle, int frame, int pal = -1);
+void SetAnchor(Button* btn, int x, int y);
+void SetPictureClipping(Button* btn, double clipping);
+void SetOverlay(Button* btn, double clipping, const Color& src, const Color& dest);
+void SetAnimation(Button* btn, const ResRef& bam, int cycle = 0, int flags = 0);
+// GemRB.Button_SetActionIcon: guibtact.2da row index; resolve finds the handler the
+// module defines as Action<row>Pressed / Action<row>RightPressed (none when absent)
+using HandlerResolver = std::function<std::function<void(Control*)>(const std::string& name)>;
+void SetActionIcon(Button* btn, const HandlerResolver& resolve, int index, int function = 0);
+// GemRB.Button_SetSpellIcon and Button_SetItemIcon
+void SetSpellIcon(Button* btn, const ResRef& spell, int type = 0, int tooltip = 0, int function = 0);
+void SetItemIcon(Button* btn, const ResRef& item, int which = 0, int tooltip = 0, int function = 0, const ResRef& item2 = ResRef(), const ResRef& bam3 = ResRef());
 }
 
 // GemRB.*: the engine calls of plugins/GUIScript/GUIScript.cpp the ported modules make
@@ -87,15 +136,97 @@ void GameSetProtagonistMode(int mode);
 Size GetSpriteSize(const ResRef& name);
 void SetVar(const char* name, ieDword value);
 ieDword GetVar(const char* name);
+void SetToken(const char* name, const String& value);
+String GetString(ieStrRef strref, int flags = 0);
+Holder<Sprite2D> GetSprite(const ResRef& name, int pal = -1, int cycle = 0, int frame = 0);
+ieDword GetGameTime();
+void GamePause(int pause, int quiet);
+void DisplayString(ieStrRef strref, const Color& color, int globalID = 0);
+void PlaySound(const char* sound, const char* channel = nullptr);
+void ExecuteString(const char* action, int slot = 0);
+
+// the actor calls take a party slot (1-based) or, above 1000, a global id; an actor that is
+// not there throws, as the Python binding raises
+Actor* GetActor(int globalID);
+int GetPartySize();
+int GetPlayerStat(int globalID, unsigned int stat, bool base = false);
+// GemRB.GetPlayerStat answers "?" for IE_HITPOINTS when the hit points are hidden
+bool HasVisibleHP(int globalID);
+int GetPlayerLevel(int globalID, int classis);
+String GetPlayerName(int globalID, int which = 0);
+std::string GetPlayerStates(int globalID);
+// GemRB.GetPlayerPortrait(pc, which)["Sprite"]
+Holder<Sprite2D> GetPlayerPortrait(int partyID, int which = 0);
+ActionButtonRow GetPlayerActionRow(int globalID);
+struct PCStatsInfo {
+	std::array<ResRef, MAX_QSLOTS> QuickSpells;
+	std::array<int, MAX_QSLOTS> QuickSpellsBookType {};
+	std::array<int, MAX_QUICKITEMSLOT> QuickItemSlots {};
+	std::array<int, MAX_QUICKITEMSLOT> QuickItemHeaders {};
+	std::array<int, MAX_QUICKWEAPONSLOT> QuickWeaponSlots {};
+	std::array<int, MAX_QUICKWEAPONSLOT> QuickWeaponHeaders {};
+};
+std::optional<PCStatsInfo> GetPCStats(int partyID);
+struct InventoryInfo {
+	std::optional<int> MagicSlot;
+	int FistSlot = 0;
+	int WeaponSlot = 0;
+	int UsedSlot = 0;
+	bool HasEquippedAbilities = false;
+};
+InventoryInfo GetInventoryInfo(int globalID);
+struct SlotItem {
+	ResRef ItemResRef;
+	std::array<int, 3> Usages {};
+	ieDword Flags = 0;
+	int Header = -1;
+	int Slot = 0;
+	int LauncherSlot = 0;
+};
+std::optional<SlotItem> GetSlotItem(int globalID, int idx, bool translated = false);
+int GetEquippedQuickSlot(int globalID, bool noTrans = false);
+void SetEquippedQuickSlot(int globalID, int slot, int ability);
+int GetModalState(int globalID);
+void SetModalState(int globalID, int state, const ResRef& spell = ResRef());
+size_t GetSpelldataCount(int globalID, int type = 2047);
+void SpellCast(int globalID, int type, unsigned int spell, const char* resRef = nullptr);
+void UseItem(int globalID, int slot, int header, int forcetarget = -1);
+void ClearActions(int globalID);
+int GetSelectedSize();
+std::vector<ieDword> GetSelectedActors();
+int GameGetFirstSelectedActor();
+int GameGetFirstSelectedPC();
+int GameGetSelectedPCSingle();
+bool GameIsPCSelected(int partyID);
+void GameSelectPC(int partyID, bool select, unsigned int flags = 0);
+bool GameSelectPCSingle(int index);
+void ActOnPC(int partyID);
+void GameControlLocateActor(int globalID);
+void GameControlSetTargetMode(int mode, int types = GA_SELECT | GA_NO_DEAD | GA_NO_HIDDEN | GA_NO_UNSCHEDULED);
+int GameControlGetTargetMode();
+bool GameControlSetScreenFlags(unsigned int flags, BitOp op);
+int GameGetFormation(int which = -1);
+void GameSetFormation(int formation, int which = -1);
+bool RunRestScripts();
+struct RestInfo {
+	bool Error = false;
+	ieStrRef ErrorMsg = ieStrRef::INVALID;
+	bool Cutscene = false;
+};
+RestInfo RestParty(int flags, int dream, int hp);
+void SetTimedEvent(std::function<void()> handler, int rounds, bool keep = false);
 }
 
 // GameCheck.py
 namespace GameCheck {
 bool IsPST();
 bool IsIWD1();
+bool IsIWD2();
+bool IsIWD();
 bool IsBG1();
 bool IsBG2();
 bool IsBG2OrEE();
+bool IsBG2EE();
 bool IsAnyEE();
 bool IsGemRBDemo();
 bool HasHOW();
@@ -106,6 +237,77 @@ bool HasWideScreenMod();
 // the ported modules, in GUIScripts/ order
 namespace GUICommon {
 ScriptingGroup_t GetWindowPack();
+void SelectAllOnPress();
+void SetGamedaysAndHourToken();
+String SetFullDateTokens(int days, int hours, bool anded);
+void SetButtonAnchor(Button* btn, int x = 4, int y = 4);
+// classes.2da/clastext.2da row names; "" for a class with no row
+std::string GetClassRowName(int globalID);
+std::string GetClassRowNameByClass(int classID);
+int HasMultiClassBits(int actor);
+struct DualInfo {
+	int status = 0; // 0 single, 1 old class is a kit, 3 new class is a kit, 2 otherwise
+	std::string first;
+	std::string second;
+	std::string kitName;
+	int kitIndex = 0;
+};
+DualInfo IsDualClassedDetailed(int actor, bool verbose = true);
+bool IsDualClassed(int actor);
+bool IsDualSwap(int actor);
+// [count, class ids...]
+std::array<int, 4> IsMultiClassed(int actor, bool verbose);
+bool IsNamelessOne(int actor);
+std::string NamelessOneClass(int actor);
+int GetKitIndex(int actor);
+std::string GetKitRowName(int pc, bool extraCheck = true, int idx = -1);
+}
+
+// CommonTables.py
+namespace CommonTables {
+void Load();
+extern AutoTable Classes, ClassSkills, NextLevel, KitList, ClassText;
+}
+
+namespace LUCommon {
+int GetNextLevelExp(int level, const std::string& className);
+bool CanLevelUp(int actor);
+}
+
+namespace Clock {
+void CreateClockButton(Button* btn);
+void UpdateClock();
+}
+
+namespace ActionsWindow {
+void OpenActionsWindowControls(Window* win);
+void UpdateActionsWindow();
+void SetActionLevel(int level);
+void EmptyControls();
+// runs the handler of that name, as the module globals() would; false if there is none
+bool RunHandler(const std::string& name);
+}
+
+namespace PortraitWindow {
+Window* OpenPortraitWindow(int needcontrols = 0, int pos = WINDOW_RIGHT | WINDOW_VCENTER);
+void UpdatePortraitWindow();
+}
+
+namespace MenuWindow {
+void SetupMenuWindowControls(Window* win, bool gears = false);
+void UpdateMenuWindowControls();
+void AIPress(int toggle = 1);
+Button* InitOptionButton(Window* win, const char* index, bool hotKey = true);
+void RestPress();
+}
+
+namespace GUICommonWindows {
+void PortraitButtonOnPress(Control* btn);
+void PortraitButtonOnShiftPress(Control* btn);
+void OpenInventoryWindowClick(Control* btn);
+void SelectionChanged();
+void CloseTopWindow();
+bool HasSelectionChangeHandler();
 }
 
 namespace CommonWindow {

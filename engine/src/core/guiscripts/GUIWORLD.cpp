@@ -47,7 +47,7 @@ Window* OpenDialogButton(ScriptingId id)
 void DialogStarted()
 {
 	// try to force-close anything which is open
-	RunPending("GUICommonWindows", "CloseTopWindow");
+	GUICommonWindows::CloseTopWindow();
 	RunPending("Container", "CloseContainerWindow");
 
 	// opening control size to maximum, enabling dialog window
@@ -59,7 +59,7 @@ void DialogStarted()
 
 void DialogEnded()
 {
-	RunPending("ActionsWindow", "UpdateActionsWindow");
+	ActionsWindow::UpdateActionsWindow();
 	if (!ContinueWindow) {
 		return;
 	}

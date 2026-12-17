@@ -42,6 +42,8 @@
 
 namespace ie {
 
+class KeyMap;
+
 class WorldMap;
 class WorldMapArray;
 
@@ -365,6 +367,7 @@ public:
 		int Width = 640; // InterfaceConfig: the game window (the viewer sets its own)
 		int Height = 480;
 		int GUIEnhancements = 23;
+		int MaxPartySize = 6; // InterfaceConfig: 1 to 10
 		int8_t EdgeScrollOffset = 5; // InterfaceConfig
 		int MouseFeedback = 0;
 		int GamepadSupport = 1;
@@ -379,6 +382,8 @@ public:
 	ResRef TextCursorBam;
 	std::deque<Timer> timers;
 	ResRef TextFontResRef, ButtonFontResRef;
+	ResRef TooltipFontResRef, tooltipBG; // GemRB Interface: the tooltip font and TooltipBack BAM
+	std::unique_ptr<class TooltipBackground> TooltipBG;
 	// GemRB Interface fonts: LoadFonts fills this from fonts.2da in the text stage; until then
 	// every lookup finds nothing, as GemRB's GetFont does for an unknown font
 	std::map<ResRef, Holder<Font>> fonts;
@@ -399,6 +404,9 @@ public:
 	// GemRB Interface: the message window's controls (the "MsgSys" group MessageWindow sets up)
 	Label* GetMessageLabel() const;
 	TextArea* GetMessageTextArea(int which = 0) const;
+	// GemRB Interface: the GUI hotkeys of keymap.2da and keymap.ini
+	std::unique_ptr<KeyMap> keyMap;
+	const std::unique_ptr<KeyMap>& GetKeyMap() const { return keyMap; }
 	// GemRB Interface: the item on the mouse
 	const ItemDragOp* GetDraggedItem() const { return DraggedItem.get(); }
 	void ReleaseDraggedItem();
@@ -463,6 +471,7 @@ public:
 	void LoadInitialValues(const ResRef& name, ieVarsMap& map) const;
 	// Interface: the item type and slot tables (InterfaceSlots.cpp)
 	void InitItemTypes();
+	ieDword FindSlot(unsigned int idx) const;
 	ieDword QuerySlot(unsigned int idx) const;
 	ieDword QuerySlotType(unsigned int idx) const;
 	ieDword QuerySlottip(unsigned int idx) const;

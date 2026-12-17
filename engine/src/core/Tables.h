@@ -15,6 +15,23 @@
 
 namespace ie {
 
+// GemRB String.h RTrim and LTrim for std::string: whitespace ("\n\t\r ") off one end
+inline void RTrim(std::string& string, std::string_view chars = "\n\t\r ")
+{
+	const size_t pos = string.find_last_not_of(chars);
+	if (pos == std::string::npos) {
+		// deal with delimiter-only strings
+		string.clear();
+	} else {
+		string.erase(pos + 1);
+	}
+}
+
+inline void LTrim(std::string& string, std::string_view chars = "\n\t\r ")
+{
+	string.erase(0, string.find_first_not_of(chars));
+}
+
 // GemRB String.h Explode(), ported exactly: whitespace-skipping split on delim;
 // with lim > 0, after lim elements the trimmed remainder becomes one last element.
 std::vector<std::string> Explode(const std::string& str, char delim, size_t lim = 0);

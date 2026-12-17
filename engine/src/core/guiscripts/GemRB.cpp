@@ -324,8 +324,11 @@ static bool TypeIs(const char* type)
 
 bool IsPST() { return TypeIs("pst"); }
 bool IsIWD1() { return TypeIs("iwd"); }
+bool IsIWD2() { return TypeIs("iwd2"); }
+bool IsIWD() { return TypeIs("iwd"); }
 bool IsBG1() { return TypeIs("bg1"); }
 bool IsBG2() { return TypeIs("bg2"); }
+bool IsBG2EE() { return TypeIs("bg2ee"); }
 bool IsBG2OrEE() { return TypeIs("bg2") || TypeIs("bg2ee"); }
 bool IsAnyEE() { return TypeIs("bg2ee") || TypeIs("bgee") || TypeIs("pstee"); }
 bool IsGemRBDemo() { return TypeIs("demo"); }

@@ -6,6 +6,12 @@
 #ifndef GEMRB_GUIDEFINES_H
 #define GEMRB_GUIDEFINES_H
 
+// the engine defines some of these as macros, with the same values: those come from here
+#include "Button.h"
+#include "Font.h"
+#include "Game.h"
+#include "PCStatStruct.h"
+
 namespace ie::gs {
 
 // view flags
@@ -25,14 +31,6 @@ constexpr unsigned int IE_GUI_VIEW_DISABLED = 1 << 29;
 constexpr unsigned int IE_GUI_VIEW_IGNORE_EVENTS = 1 << 28;
 
 // button flags
-constexpr unsigned int IE_GUI_BUTTON_NORMAL = 0x00000004;
-constexpr unsigned int IE_GUI_BUTTON_NO_IMAGE = 0x00000001;
-constexpr unsigned int IE_GUI_BUTTON_PICTURE = 0x00000002;
-constexpr unsigned int IE_GUI_BUTTON_SOUND = 0x00000004;
-constexpr unsigned int IE_GUI_BUTTON_CAPS = 0x00000008;
-constexpr unsigned int IE_GUI_BUTTON_CHECKBOX = 0x00000010;
-constexpr unsigned int IE_GUI_BUTTON_RADIOBUTTON = 0x00000020;
-constexpr unsigned int IE_GUI_BUTTON_NO_TOOLTIP = 0x00800000;
 
 // textarea flags
 constexpr unsigned int IE_GUI_TEXTAREA_AUTOSCROLL = 1;
@@ -76,6 +74,73 @@ constexpr int SV_BPP = 0;
 constexpr int SV_WIDTH = 1;
 constexpr int SV_HEIGHT = 2;
 
+// button flags (more)
+constexpr unsigned int IE_GUI_BUTTON_ALIGN_ANCHOR = 0x00001000;
+
+// button states
+constexpr int IE_GUI_BUTTON_ENABLED = 0;
+constexpr int IE_GUI_BUTTON_UNPRESSED = 0;
+constexpr int IE_GUI_BUTTON_PRESSED = 1;
+constexpr int IE_GUI_BUTTON_SELECTED = 2;
+constexpr int IE_GUI_BUTTON_DISABLED = 3;
+constexpr int IE_GUI_BUTTON_LOCKED = 4;
+constexpr int IE_GUI_BUTTON_FAKEDISABLED = 5;
+constexpr int IE_GUI_BUTTON_FAKEPRESSED = 6;
+
+// font alignment
+
+// animation flags
+constexpr int A_ANI_GAMEANIM = 4; // stops when game is paused
+
+// GameControl screen flags
+constexpr unsigned int SF_CENTERONACTOR = 0;
+
+// GameControl target modes
+constexpr int TARGET_MODE_NONE = 0;
+constexpr int TARGET_MODE_TALK = 1;
+constexpr int TARGET_MODE_ATTACK = 2;
+constexpr int TARGET_MODE_CAST = 3;
+constexpr int TARGET_MODE_DEFEND = 4;
+constexpr int TARGET_MODE_PICK = 5;
+
+// Game::SelectActor flags
+
+// UpdateActionsWindow action levels
+constexpr int UAW_STANDARD = 0;
+constexpr int UAW_EQUIPMENT = 1;
+constexpr int UAW_SPELLS = 2;
+constexpr int UAW_INNATES = 3;
+constexpr int UAW_QWEAPONS = 4;
+constexpr int UAW_ALLMAGE = 5;
+constexpr int UAW_SKILLS = 6;
+constexpr int UAW_QSPELLS = 7;
+constexpr int UAW_QSHAPES = 8;
+constexpr int UAW_QSONGS = 9;
+constexpr int UAW_BOOK = 10;
+constexpr int UAW_2DASPELLS = 11;
+constexpr int UAW_SPELLS_DIRECT = 12;
+constexpr int UAW_QITEMS = 13;
+constexpr int UAW_BG2SUMMONS = 14;
+constexpr int UAW_WEAPONSETS = 15;
+constexpr int UAW_CONFIGUREBAR = 16;
+constexpr int UAW_MODALFEATS = 17;
+
+// ie_action.py
+constexpr int ACT_CLEAR = 34;
+constexpr int ACT_RESTORE = 35;
+
+// ie_modal.py
+constexpr int MS_NONE = 0;
+constexpr int MS_BATTLESONG = 1;
+constexpr int MS_DETECTTRAPS = 2;
+constexpr int MS_STEALTH = 3;
+constexpr int MS_TURNUNDEAD = 4;
+constexpr int MS_DANCE = 5;
+
+// ie_stats.py
+constexpr int CONTROLLED = 5;
+
 }
+
 
 #endif
