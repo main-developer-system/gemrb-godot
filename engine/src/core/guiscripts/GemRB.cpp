@@ -377,6 +377,39 @@ bool IsBG2OrEE() { return TypeIs("bg2") || TypeIs("bg2ee"); }
 bool IsAnyEE() { return TypeIs("bg2ee") || TypeIs("bgee") || TypeIs("pstee"); }
 bool IsGemRBDemo() { return TypeIs("demo"); }
 bool HasHOW() { return GemRB::HasResource("expmap", IE_WMP_CLASS_ID); }
+// bg2/Autodetect.py: GemRB.BG2Demo is set when the demo's two fonts are in the game folder
+// (or its data folder, AutodetectCommon's fdict) or among the resources
+bool IsBG2Demo()
+{
+	static const bool demo = [] {
+		std::set<std::string> fdict;
+		auto add = [&fdict](const std::filesystem::path& dir) {
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+				std::string name = entry.path().filename().string();
+				for (auto& ch : name) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+				if (name == "DATA") {
+					std::error_code ec2;
+					for (const auto& entry2 : std::filesystem::directory_iterator(entry.path(), ec2)) {
+						std::string name2 = entry2.path().filename().string();
+						for (auto& ch : name2) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+						fdict.insert(name2);
+					}
+				} else {
+					fdict.insert(name);
+				}
+			}
+		};
+		add(core->config.GamePath);
+		for (const char* name : { "BENEVENT", "FEINE22" }) {
+			if (!fdict.contains(std::string(name) + ".TTF") && !GemRB::HasResource(name, IE_TTF_CLASS_ID, true)) {
+				return false;
+			}
+		}
+		return true;
+	}();
+	return demo;
+}
 bool IsTOB() { return GemRB::HasResource("worldm25", IE_WMP_CLASS_ID) && GemRB::GetVar("oldgame") == 0; }
 
 // GameCheck.HasMod: a mod's backup folder in the game folder

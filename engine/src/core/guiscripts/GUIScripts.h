@@ -177,7 +177,33 @@ struct PCStatsInfo {
 	std::array<int, MAX_QUICKITEMSLOT> QuickItemHeaders {};
 	std::array<int, MAX_QUICKWEAPONSLOT> QuickWeaponSlots {};
 	std::array<int, MAX_QUICKWEAPONSLOT> QuickWeaponHeaders {};
+	// the record sheet's part
+	ieStrRef BestKilledName = ieStrRef::INVALID;
+	ieDword BestKilledXP = 0;
+	ieDword AwayTime = 0;
+	ieDword JoinDate = 0;
+	ieDword KillsChapterXP = 0;
+	ieDword KillsChapterCount = 0;
+	ieDword KillsTotalXP = 0;
+	ieDword KillsTotalCount = 0;
+	ieStrRef FavouriteSpell = ieStrRef(-1);
+	ieStrRef FavouriteWeapon = ieStrRef(-1);
 };
+// GemRB_GetCombatDetails: an empty result (Python's empty dict) is std::nullopt
+struct CombatDetails {
+	int Slot = 0, Flags = 0, Enchantment = 0, Range = 0, Proficiency = 0;
+	int DamageBonus = 0, Speed = 0, CriticalBonus = 0, Style = 0, APR = 0;
+	int CriticalMultiplier = 0, CriticalRange = 0, ProfDmgBon = 0, LauncherDmgBon = 0, WeaponStrBonus = 0;
+	int HitHeaderNumDice = 0, HitHeaderDiceSides = 0, HitHeaderDiceBonus = 0;
+	struct { int Total = 0, Natural = 0, Armor = 0, Shield = 0, Deflection = 0, Generic = 0, Dexterity = 0, Wisdom = 0; } AC;
+	struct { int Total = 0, Base = 0, Armor = 0, Shield = 0, Proficiency = 0, Generic = 0, Ability = 0, Weapon = 0; } ToHitStats;
+};
+std::optional<CombatDetails> GetCombatDetails(int globalID, int leftorright);
+bool IsDualWielding(int globalID);
+// GemRB_GetPlayerScript: none for an empty slot
+std::optional<ResRef> GetPlayerScript(int globalID, int index = -1);
+int GetMemorizableSpellsCount(int globalID, int spellType, int level, bool bonus = true);
+ieStrRef GetPlayerString(int globalID, unsigned int index);
 std::optional<PCStatsInfo> GetPCStats(int partyID);
 struct InventoryInfo {
 	std::optional<int> MagicSlot;
@@ -373,6 +399,7 @@ bool IsBG2EE();
 bool IsHOW();
 bool HasTOB();
 bool IsTOB();
+bool IsBG2Demo();
 bool IsBGEE();
 bool IsPSTEE();
 bool IsAnyEE();
@@ -384,6 +411,11 @@ bool HasWideScreenMod();
 
 // the ported modules, in GUIScripts/ order
 namespace GUICommon {
+String GetActorClassTitle(int actor);
+void DisplayAC(int pc, Window* window, ScriptingId labelID);
+bool CanDualClass(int actor);
+bool IsWarrior(int actor);
+String SetCurrentDateTokens(const GemRB::PCStatsInfo& stat, bool plural = false);
 ScriptingGroup_t GetWindowPack();
 void SelectAllOnPress();
 void SetGamedaysAndHourToken();
@@ -501,6 +533,21 @@ WorldMapControl* GetWorldMapControl();
 
 namespace GUIMACommon {
 void MoveToNewArea();
+}
+
+namespace Spellbook {
+int HasSpell(int actor, int spellType, int level, const ResRef& ref);
+}
+
+namespace GUIRECCommon {
+void OpenCustomizeWindow();
+void OpenExportWindow();
+void OpenBiographyWindow();
+}
+
+namespace GUIREC {
+Window* ToggleRecordsWindow(Control* btn);
+Window* OpenRecordsWindow(Control* btn);
 }
 
 namespace GUIContainer { // Container.py

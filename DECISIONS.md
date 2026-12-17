@@ -69,3 +69,8 @@
 - 2026-12-17: Clicking AR0603's WaukeenDoor runs the area script's move to AR0700, which the demo does not ship; Map::AddActor then crashes on the missing map, exactly as GemRB's MoveBetweenAreasCore would. Left as GemRB has it; it is a data gap of the demo, not a port difference.
 - 2026-12-17: GemRB's TlkOverride (default.toh/default.tot) is ported with its byte layout but kept in memory: GemRB's copies live in its cache, which it empties at startup, and reach disk only inside save games, which are not ported yet. One deliberate fix: rewriting a custom string with a shorter one now clears the rest of its segment; GemRB leaves the old tail there, so the shorter text read back with the old text's end.
 - 2026-12-17: The journal's chapter label and the note dates show <CurrentChapter>, <GAMEDAYS> and the like unresolved on the demo, for the same reason as <ITEMNAME>: the demo TLK marks no string as tagged.
+
+## GUIREC port (2026-12-17)
+- GetCombatDetails leaves out DamageOpcodes: only the iwd2 and pst record sheets read it. pst and iwd2 have their own GUIREC.py, so those games get RunPending.
+- GameCheck::IsBG2Demo copies bg2/Autodetect.py: the demo is the game whose folder (or data folder) or resources hold BENEVENT.TTF and FEINE22.TTF. It decides NOPORTMD vs NOPORTLG on the record portrait.
+- The customize sub-windows that list folders (portraits, voices, scripts, exports) and the export writer wait for GemRB's DirectoryIterator and Interface::WriteCharacter; their buttons report "not ported yet" rather than being hidden.

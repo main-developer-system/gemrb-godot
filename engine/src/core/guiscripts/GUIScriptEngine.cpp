@@ -28,6 +28,12 @@ Parameter Call(const ScriptEngine::FunctionParameters&)
 	return Parameter();
 }
 
+// pst and iwd2 have their own GUIREC.py; the common one is ported
+static bool GameCheck_IsPSTOrIWD2()
+{
+	return gs::GameCheck::IsPST() || gs::GameCheck::IsIWD2();
+}
+
 const std::map<std::string, Function>& Functions()
 {
 	static const std::map<std::string, Function> table = {
@@ -72,6 +78,16 @@ const std::map<std::string, Function>& Functions()
 			 return Parameter();
 		 } },
 		{ "GUIMA.ShowMap", Call<gs::GUIMA::ShowMap> },
+		{ "GUIREC.ToggleRecordsWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIREC", "ToggleRecordsWindow");
+			 gs::GUIREC::ToggleRecordsWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIREC.OpenRecordsWindow", [](const auto& params) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIREC", "OpenRecordsWindow");
+			 gs::GUIREC::OpenRecordsWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
 		// GUIScripts/<game>/GUIJRNL.py: BG2's is ported
 		{ "GUIJRNL.ToggleJournalWindow", [](const auto& params) {
 			 if (!gs::GameCheck::IsBG2OrEE()) return gs::RunPending("GUIJRNL", "ToggleJournalWindow");

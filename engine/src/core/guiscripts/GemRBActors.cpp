@@ -20,10 +20,12 @@
 #include "Log.h"
 #include "Map.h"
 #include "SClassID.h"
+#include "Spell.h"
 #include "Spellbook.h"
 #include "Variables.h"
 #include "ie_stats.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace ie::gs::GemRB {
@@ -276,7 +278,137 @@ std::optional<PCStatsInfo> GetPCStats(int partyID)
 		info.QuickWeaponSlots[i] = ps->QuickWeaponSlots[i];
 		info.QuickWeaponHeaders[i] = ps->QuickWeaponHeaders[i];
 	}
+	info.BestKilledName = ps->BestKilledName;
+	info.BestKilledXP = ps->BestKilledXP;
+	info.AwayTime = ps->AwayTime;
+	info.JoinDate = ps->JoinDate;
+	info.KillsChapterXP = ps->KillsChapterXP;
+	info.KillsChapterCount = ps->KillsChapterCount;
+	info.KillsTotalXP = ps->KillsTotalXP;
+	info.KillsTotalCount = ps->KillsTotalCount;
+
+	static auto GetFav = [](const auto& favs) {
+		auto fav = std::max_element(favs.begin(), favs.end(), [](const auto& lhs, const auto& rhs) {
+			return lhs.second < rhs.second;
+		});
+		return fav->first;
+	};
+
+	ResRef favorite = GetFav(ps->FavouriteSpells);
+	const Spell* favspell = core->gamedata->GetSpell(favorite);
+	if (favspell) {
+		info.FavouriteSpell = favspell->SpellName;
+		core->gamedata->FreeSpell(favspell, favorite, false);
+	}
+
+	favorite = GetFav(ps->FavouriteWeapons);
+	const Item* favweap = core->gamedata->GetItem(favorite);
+	if (favweap) {
+		info.FavouriteWeapon = favweap->GetItemName(true);
+		core->gamedata->FreeItem(favweap, favorite, false);
+	}
 	return info;
+}
+
+// GemRB_GetCombatDetails
+std::optional<CombatDetails> GetCombatDetails(int globalID, int leftorright)
+{
+	Actor* actor = GetActor(globalID);
+
+	leftorright = leftorright & 1;
+	const WeaponInfo& wi = actor->weaponInfo[leftorright && actor->IsDualWielding()];
+	const ITMExtHeader* hittingheader = wi.extHeader; // same header, except for ranged weapons it is the ammo header
+	int tohit = 20;
+	int DamageBonus = 0;
+	int CriticalBonus = 0;
+	int speed = 0;
+	int style = 0;
+
+	if (actor->GetStat(IE_STATE_ID) & STATE_DEAD) {
+		// equipment was dropped, just simplify and not report fists
+		return std::nullopt;
+	}
+	if (!actor->GetCombatDetails(tohit, leftorright, DamageBonus, speed, CriticalBonus, style, nullptr)) {
+		Log(LogLevel::Error, "GUIScript", "Serious problem in GetCombatDetails: could not find the hitting header!");
+		return std::nullopt;
+	}
+	CombatDetails d;
+	d.Slot = wi.slot;
+	d.Flags = int(wi.wflags);
+	d.Enchantment = wi.enchantment;
+	d.Range = int(wi.range);
+	d.Proficiency = int(wi.prof);
+	d.DamageBonus = DamageBonus;
+	d.Speed = speed;
+	d.CriticalBonus = CriticalBonus;
+	d.Style = style;
+	d.APR = int(actor->GetNumberOfAttacks());
+	d.CriticalMultiplier = wi.critmulti;
+	d.CriticalRange = wi.critrange;
+	d.ProfDmgBon = wi.profdmgbon;
+	d.LauncherDmgBon = wi.launcherDmgBonus;
+	d.WeaponStrBonus = actor->WeaponDamageBonus(wi);
+	d.HitHeaderNumDice = hittingheader->DiceThrown;
+	d.HitHeaderDiceSides = hittingheader->DiceSides;
+	d.HitHeaderDiceBonus = hittingheader->DamageBonus;
+
+	d.AC.Total = actor->AC.GetTotal();
+	d.AC.Natural = actor->AC.GetNatural();
+	d.AC.Armor = actor->AC.GetArmorBonus();
+	d.AC.Shield = actor->AC.GetShieldBonus();
+	d.AC.Deflection = actor->AC.GetDeflectionBonus();
+	d.AC.Generic = actor->AC.GetGenericBonus();
+	d.AC.Dexterity = actor->AC.GetDexterityBonus();
+	d.AC.Wisdom = actor->AC.GetWisdomBonus();
+
+	d.ToHitStats.Total = actor->ToHit.GetTotal();
+	d.ToHitStats.Base = actor->ToHit.GetBase();
+	d.ToHitStats.Armor = actor->ToHit.GetArmorBonus();
+	d.ToHitStats.Shield = actor->ToHit.GetShieldBonus();
+	d.ToHitStats.Proficiency = actor->ToHit.GetProficiencyBonus();
+	d.ToHitStats.Generic = actor->ToHit.GetGenericBonus() + actor->ToHit.GetFxBonus();
+	d.ToHitStats.Ability = actor->ToHit.GetAbilityBonus();
+	d.ToHitStats.Weapon = actor->ToHit.GetWeaponBonus();
+
+	if (!wi.item) {
+		Log(LogLevel::Warning, "Actor", "{} has a missing or invalid weapon item equipped!", MBStringFromString(actor->GetName()));
+	}
+	// the DamageOpcodes tuple (Item::GetDamageOpcodesDetails) is read only by the iwd2 and
+	// pst record sheets; it comes with them
+	return d;
+}
+
+// GemRB_IsDualWielding
+bool IsDualWielding(int globalID)
+{
+	return GetActor(globalID)->IsDualWielding() != 0;
+}
+
+// GemRB_GetPlayerScript: class script is the custom slot for player scripts
+std::optional<ResRef> GetPlayerScript(int globalID, int index)
+{
+	if (index < 0) index = SCR_CLASS;
+	ResRef scr = GetActor(globalID)->GetScript(index);
+	if (scr.IsEmpty()) {
+		return std::nullopt;
+	}
+	return scr;
+}
+
+// GemRB_GetMemorizableSpellsCount: this isn't in the actor's spellbook, handles Wisdom
+int GetMemorizableSpellsCount(int globalID, int spellType, int level, bool bonus)
+{
+	return GetActor(globalID)->spellbook.GetMemorizableSpellsCount((ieSpellType) spellType, level, bonus);
+}
+
+// GemRB_GetPlayerString
+ieStrRef GetPlayerString(int globalID, unsigned int index)
+{
+	const Actor* actor = GetActor(globalID);
+	if (index >= unsigned(Verbal::count)) {
+		throw std::runtime_error("String reference is too high!");
+	}
+	return actor->StrRefs[Verbal(index)];
 }
 
 // GemRB_GetInventoryInfo
