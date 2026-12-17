@@ -29,6 +29,7 @@
 #include <string>
 #include <cwctype>
 #include <type_traits>
+#include <tuple>
 #include <string_view>
 #include <type_traits>
 
@@ -230,14 +231,28 @@ void StringToUpper(T& str)
 	StringToUpper(std::begin(str), std::end(str), std::begin(str));
 }
 
-// fmt::format(u"...") in GemRB: std::format has no char16_t, so an ASCII format string is
-// formatted narrow and widened (the arguments are numbers or narrow strings)
-template<typename... Args>
-std::u16string FormatU16(std::u16string_view fmt, Args&&... args)
+// fmt::format(u"...") in GemRB: std::format has no char16_t, so the format is formatted
+// as UTF-8 (String arguments too, through the formatter below) and turned back to UTF-16
+// UTF-16 arguments (u"..." literals, char16_t) become Strings, which the formatter below writes
+template<typename T>
+auto FormatU16Arg(const T& a)
 {
-	std::string narrow(fmt.begin(), fmt.end());
-	std::string out = std::vformat(narrow, std::make_format_args(args...));
-	return std::u16string(out.begin(), out.end());
+	if constexpr (std::is_same_v<T, char16_t>) {
+		return std::u16string(1, a);
+	} else if constexpr (std::is_convertible_v<const T&, std::u16string_view> && !std::is_same_v<T, std::u16string>) {
+		return std::u16string(std::u16string_view(a));
+	} else {
+		return a;
+	}
+}
+
+template<typename... Args>
+std::u16string FormatU16(std::u16string_view fmt, const Args&... args)
+{
+	auto conv = std::make_tuple(FormatU16Arg(args)...);
+	return std::apply([&](auto&... a) {
+		return StringFromUtf8(std::vformat(MBStringFromString(String(fmt)), std::make_format_args(a...)));
+	}, conv);
 }
 
 // a format string known only at run time; see FixedString::Format

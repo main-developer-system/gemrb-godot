@@ -1015,6 +1015,50 @@ int Game::GetXPFromCR(int cr) const
 	return crtable[level - 1][cr - 1] / 2;
 }
 
+void Game::ShareXP(int xp, int flags) const
+{
+	int individual;
+
+	if (flags & SX_CR) {
+		xp = GetXPFromCR(xp);
+	}
+
+	if (flags & SX_DIVIDE) {
+		int PartySize = GetPartySize(true); //party size, only alive
+		if (PartySize < 1) {
+			return;
+		}
+		individual = xp / PartySize;
+	} else {
+		individual = xp;
+	}
+
+	if (!individual) {
+		return;
+	}
+
+	//you have gained/lost ... xp
+	if (core->HasFeedback(FT_MISC)) {
+		HCStrings strIdx = HCStrings::GotXP;
+		if (xp < 0) {
+			xp = -xp;
+			strIdx = HCStrings::LostXP;
+		}
+		if (core->HasFeature(GFFlags::ONSCREEN_TEXT)) {
+			ieStrRef complaint = DisplayMessage::GetStringReference(strIdx);
+			String text = FormatU16(u"{}: {}", core->GetString(complaint), xp);
+			core->GetGameControl()->SetDisplayText(text, 120);
+		} else {
+			displaymsg->DisplayConstantStringValue(strIdx, GUIColors::XPCHANGE, (ieDword) xp);
+		}
+	}
+	for (const auto& pc : PCs) {
+		if (pc->GetStat(IE_STATE_ID) & STATE_DEAD) {
+			continue;
+		}
+		pc->AddExperience(individual, flags & SX_COMBAT);
+	}
+}
 
 bool Game::EveryoneStopped() const
 {
@@ -1643,6 +1687,105 @@ bool Game::RestPartyInternal(RestChecks checks, int hp, int& hours)
 	return needToRepeat;
 }
 
+// checks: can anything prevent us from resting?
+// dream:
+//   -1: no dream
+//    0, 8+: dream based on area
+//    1-7: dream selected from a fixed list
+// hp: how much hp the rest will heal, 0 for full health
+// returns true if a cutscene dream is about to be played
+bool Game::RestParty(RestChecks checks, int dream, int hp)
+{
+	if (!CanPartyRest(checks)) {
+		return false;
+	}
+
+	// rest once
+	ieDword restUntilHealed = core->GetDictionary().Get("Heal Party on Rest", 0);
+	ieDword allowRepeatedRests = restUntilHealed && !(checks & RestChecks::NoRepeats);
+	bool interrupted = false;
+	int hours = 8;
+	interrupted = !RestPartyInternal(checks, hp, hours);
+	if (interrupted && hours != 8) return false; // true interrupt
+
+	// rest again?
+	if (hp == 0 || !allowRepeatedRests) {
+		// Healing spells cast on rest.
+		ieStrRef restedMsg = DisplayMessage::GetStringReference(HCStrings::HealingRest);
+		displaymsg->DisplayString(restedMsg, GUIColors::WHITE, STRING_FLAGS::NONE);
+	} else if (!interrupted) { // someone still needs healing
+		int hours2 = 8;
+		// skip further checks and avoid repeated movie play in areas with day/night movies
+		core->GetDictionary().Set("Heal Party on Rest", 99);
+		while (RestPartyInternal(RestChecks::NoCheck, hp, hours2)) {
+			hours += 8;
+			hours2 = 8;
+		}
+		core->GetDictionary().Set("Heal Party on Rest", restUntilHealed);
+		// fake a proper time transition to trigger any day/night changes without wasting more time
+		GameTime -= 8 * core->Time.hour_size;
+		AdvanceTime(8 * core->Time.hour_size);
+		// Healing spells cast on rest until fully healed.
+		ieStrRef restedMsg = DisplayMessage::GetStringReference(HCStrings::HealingRestFull);
+		displaymsg->DisplayString(restedMsg, GUIColors::WHITE, STRING_FLAGS::NONE);
+	}
+
+	// temporarily silence "healed" messages to avoid spam from mass cure wounds
+	// the payload happens after the rest, so we need to delay further
+	static EffectRef fx_protection_from_display_string_ref = { "Protection:String", -1 };
+	int ps = GetPartySize(true);
+	for (int idx = 0; idx < ps; idx++) {
+		Actor* tar = GetPC(idx, true);
+		if (!tar) continue;
+		auto fx = EffectQueue::CreateEffect(fx_protection_from_display_string_ref, 14022, 0, FX_DURATION_INSTANT_LIMITED);
+		if (!fx) continue;
+		fx->Duration = core->Time.round_size + GameTime;
+		tar->fxqueue.AddEffect(std::move(fx));
+	}
+
+	//movie, cutscene, and still frame dreams
+	bool cutscene = false;
+	if (dream >= 0) {
+		//cutscene dreams
+		if (core->gamedata->Exists("player1d", IE_BCS_CLASS_ID, true)) {
+			cutscene = true;
+			PlayerDream();
+			// all games have these bg1 leftovers, but only bg2 replaced the content
+		} else if (HasTextDreams()) {
+			cutscene = true;
+			TextDream();
+		}
+
+		//select dream based on area
+		const ResRef* movie;
+		if (dream == 0 || dream > 7) {
+			movie = GetDream(area);
+		} else {
+			movie = &restmovies[dream];
+		}
+		core->PlayMovie(*movie);
+	}
+
+	//set partyrested flags
+	PartyRested();
+	area->PartyRested();
+	core->SetEventFlag(EF_ACTION);
+
+	//bg1 has "You have rested for <DURATION>" while pst has "You have
+	//rested for <HOUR> <DURATION>" and then bg1 has "<HOUR> hours" while
+	//pst just has "Hours", so this works for both
+	ieStrRef restedMsg = DisplayMessage::GetStringReference(HCStrings::Rested);
+	ieStrRef hoursMsg = DisplayMessage::GetStringReference(HCStrings::Hours);
+
+	core->GetTokenDictionary()["HOUR"] = FormatU16(u"{}", hours);
+
+	//this would be bad
+	if (hoursMsg == ieStrRef::INVALID || restedMsg == ieStrRef::INVALID) return cutscene;
+
+	core->GetTokenDictionary()["DURATION"] = core->GetString(hoursMsg, STRING_FLAGS::NONE);
+	displaymsg->DisplayString(restedMsg, GUIColors::WHITE, STRING_FLAGS::NONE);
+	return cutscene;
+}
 
 // calculate an estimate of spell's healing power
 inline static int CastOnRestHealingAmount(const Actor* caster, const SpecialSpellType& specialSpell)

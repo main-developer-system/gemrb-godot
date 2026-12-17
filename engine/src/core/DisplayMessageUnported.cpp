@@ -19,25 +19,10 @@
 
 namespace ie {
 
-void DisplayMessage::DisplayMarkupString(String Text) const
-{
-	ReportUnported("DisplayMessage::DisplayMarkupString");
-}
-
-void DisplayMessage::DisplayString(const String& text) const
-{
-	ReportUnported("DisplayMessage::DisplayString");
-}
-
 Color DisplayMessage::GetSpeakerColor(String& name, const Scriptable* speaker) const
 {
 	ReportUnported("DisplayMessage::GetSpeakerColor");
 	return {};
-}
-
-void DisplayMessage::DisplayString(String text, const Color& color, Scriptable* target) const
-{
-	ReportUnported("DisplayMessage::DisplayString");
 }
 
 Color DisplayMessage::GetColor(GUIColors color) const
@@ -46,29 +31,9 @@ Color DisplayMessage::GetColor(GUIColors color) const
 	return {};
 }
 
-void DisplayMessage::DisplayConstantStringValue(HCStrings stridx, GUIColors color, ieDword value) const
-{
-	ReportUnported("DisplayMessage::DisplayConstantStringValue");
-}
-
-void DisplayMessage::DisplayConstantStringNameString(HCStrings stridx, GUIColors color, HCStrings stridx2, const Scriptable* actor) const
-{
-	ReportUnported("DisplayMessage::DisplayConstantStringNameString");
-}
-
 void DisplayMessage::DisplayConstantStringNameValue(HCStrings stridx, GUIColors color, const Scriptable* speaker, int value) const
 {
 	ReportUnported("DisplayMessage::DisplayConstantStringNameValue");
-}
-
-void DisplayMessage::DisplayConstantStringAction(HCStrings stridx, GUIColors color, const Scriptable* attacker, const Scriptable* target) const
-{
-	ReportUnported("DisplayMessage::DisplayConstantStringAction");
-}
-
-void DisplayMessage::DisplayStringName(String text, const Color& color, const Scriptable* speaker) const
-{
-	ReportUnported("DisplayMessage::DisplayStringName");
 }
 
 } // namespace ie

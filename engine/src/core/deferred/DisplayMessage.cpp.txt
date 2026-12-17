@@ -1,17 +1,3 @@
-// ---- deferred: no member named 'GetMessageTextArea' in 'ie::Interface'
-void DisplayMessage::DisplayMarkupString(String Text) const
-{
-	TextArea* ta = core->GetMessageTextArea();
-	if (ta)
-		ta->AppendText(std::move(Text));
-}
-
-// ---- deferred: no matching function for call to 'format'
-void DisplayMessage::DisplayString(const String& text) const
-{
-	DisplayMarkupString(std::format(DisplayFormatSimple, text));
-}
-
 // ---- deferred: no member named 'GetPalette16' in 'ie::Interface'
 Color DisplayMessage::GetSpeakerColor(String& name, const Scriptable* speaker) const
 {
@@ -55,70 +41,10 @@ Color DisplayMessage::GetSpeakerColor(String& name, const Scriptable* speaker) c
 	return speaker_color;
 }
 
-// ---- deferred: no member named 'GetMessageLabel' in 'ie::Interface'
-// display in the inline console if available, otherwise the message window or
-// as overhead text if neither is available
-void DisplayMessage::DisplayString(String text, const Color& color, Scriptable* target) const
-{
-	Label* l = core->GetMessageLabel();
-	if (l && l->IsVisible()) {
-		l->SetColors(color, ColorBlack);
-		l->SetText(std::move(text));
-		return;
-	}
-
-	// ees use a textarea in the inventory instead of a label
-	TextArea* ta = core->GetMessageTextArea(1);
-	if (ta && ta->IsVisible()) {
-		ta->SetText(std::format(DisplayFormat, color.Packed(), text));
-		return;
-	}
-
-	ta = core->GetMessageTextArea(0);
-	if (ta) {
-		DisplayMarkupString(std::format(DisplayFormat, color.Packed(), text));
-		return;
-	}
-
-	if (target) {
-		target->overHead.SetText(std::move(text));
-	}
-}
-
 // ---- deferred: no member named 'GetColor' in 'ie::GameData'
 Color DisplayMessage::GetColor(GUIColors color) const
 {
 	return core->gamedata->GetColor(GetColorName(color));
-}
-
-// ---- deferred: no matching function for call to 'format'
-// String format is
-// blah : whatever
-void DisplayMessage::DisplayConstantStringValue(HCStrings stridx, GUIColors color, ieDword value) const
-{
-	if (stridx > HCStrings::count) return;
-	String text = core->GetString(SRefs.Get(stridx, nullptr), STRING_FLAGS::SOUND);
-	DisplayMarkupString(std::format(DisplayFormatValue, GetColor(color).Packed(), text, value));
-}
-
-// ---- deferred: no matching function for call to 'format'
-// String format is
-// <charname> - blah blah : whatever
-void DisplayMessage::DisplayConstantStringNameString(HCStrings stridx, GUIColors color, HCStrings stridx2, const Scriptable* actor) const
-{
-	if (stridx > HCStrings::count) return;
-
-	String name;
-	Color actor_color = GetSpeakerColor(name, actor);
-	Color used_color = GetColor(color);
-	String text = core->GetString(SRefs.Get(stridx, actor), STRING_FLAGS::SOUND);
-	String text2 = core->GetString(SRefs.Get(stridx2, actor), STRING_FLAGS::SOUND);
-
-	if (!text2.empty()) {
-		DisplayMarkupString(std::format(DisplayFormatNameString, actor_color.Packed(), name, used_color.Packed(), text, text2));
-	} else {
-		DisplayMarkupString(std::format(DisplayFormatName, used_color.Packed(), name, used_color.Packed(), text));
-	}
 }
 
 // ---- deferred: no matching function for call to 'format'
@@ -129,37 +55,5 @@ void DisplayMessage::DisplayConstantStringNameValue(HCStrings stridx, GUIColors 
 	if (!speaker) return;
 	String fmt = core->GetString(SRefs.Get(stridx, speaker), STRING_FLAGS::SOUND | STRING_FLAGS::SPEECH | STRING_FLAGS::RESOLVE_TAGS);
 	DisplayStringName(std::format(fmt, value), GetColor(color), speaker);
-}
-
-// ---- deferred: no matching function for call to 'format'
-// String format is
-// <charname> - blah blah <someoneelse>
-void DisplayMessage::DisplayConstantStringAction(HCStrings stridx, GUIColors color, const Scriptable* attacker, const Scriptable* target) const
-{
-	if (stridx > HCStrings::count) return;
-
-	String name1, name2;
-
-	Color attacker_color = GetSpeakerColor(name1, attacker);
-	Color used_color = GetColor(color);
-	GetSpeakerColor(name2, target);
-
-	String text = core->GetString(SRefs.Get(stridx, attacker), STRING_FLAGS::SOUND | STRING_FLAGS::SPEECH);
-	DisplayMarkupString(std::format(DisplayFormatAction, attacker_color.Packed(), name1, used_color.Packed(), text, name2));
-}
-
-// ---- deferred: no matching function for call to 'format'
-void DisplayMessage::DisplayStringName(String text, const Color& color, const Scriptable* speaker) const
-{
-	if (!text.length() || !text.compare(u" ")) return;
-
-	String name;
-	Color speaker_color = GetSpeakerColor(name, speaker);
-
-	if (name.length() == 0) {
-		DisplayString(std::move(text), color, nullptr);
-	} else {
-		DisplayMarkupString(std::format(DisplayFormatName, speaker_color.Packed(), name, color.Packed(), text));
-	}
 }
 

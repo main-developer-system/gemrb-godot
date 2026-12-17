@@ -407,3 +407,21 @@ Holder<Sprite2D> GameData::GetBAMSprite(const ResRef& resRef, int cycle, int fra
 }
 
 }
+
+namespace ie {
+
+Holder<Sprite2D> GameData::GetAnySprite(const ResRef& resRef, int cycle, int frame, bool silent)
+{
+	Holder<Sprite2D> img = GetBAMSprite(resRef, cycle, frame, silent);
+	if (img) return img;
+	if (frame > 0) return nullptr;
+
+	// try static image formats to support PNG
+	ResourceHolder<ImageMgr> im = GetResourceHolder<ImageMgr>(resRef);
+	if (im) {
+		img = im->GetSprite2D();
+	}
+	return img;
+}
+
+}

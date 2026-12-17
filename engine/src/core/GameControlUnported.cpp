@@ -53,33 +53,9 @@ bool GameControl::OnCheatKeyRelease(const KeyboardEvent& key, unsigned short )
 	return {};
 }
 
-String GameControl::TooltipText() const
-{
-	ReportUnported("GameControl::TooltipText");
-	return {};
-}
-
-bool GameControl::MoveViewportTo(Point p, bool center, int speed)
-{
-	ReportUnported("GameControl::MoveViewportTo");
-	return {};
-}
-
 void GameControl::SetDisplayText(HCStrings text, unsigned int time)
 {
 	ReportUnported("GameControl::SetDisplayText");
-}
-
-bool GameControl::DispatchEvent(const Event& event) const
-{
-	ReportUnported("GameControl::DispatchEvent");
-	return {};
-}
-
-bool GameControl::OnKeyRelease(const KeyboardEvent& key, unsigned short mod)
-{
-	ReportUnported("GameControl::OnKeyRelease");
-	return {};
 }
 
 } // namespace ie

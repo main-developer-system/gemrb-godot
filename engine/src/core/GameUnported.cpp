@@ -48,20 +48,9 @@ bool Game::AddJournalEntry(ieStrRef strRef, JournalSection section, ieByte group
 	return {};
 }
 
-void Game::ShareXP(int xp, int flags) const
-{
-	ReportUnported("Game::ShareXP");
-}
-
 bool Game::EveryoneDead() const
 {
 	ReportUnported("Game::EveryoneDead");
-	return {};
-}
-
-bool Game::RestParty(RestChecks checks, int dream, int hp)
-{
-	ReportUnported("Game::RestParty");
 	return {};
 }
 

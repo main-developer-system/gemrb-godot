@@ -1,4 +1,4 @@
-// ---- deferred: no matching function for call to 'format'
+// ---- deferred: cannot initialize a parameter of type 'ieStrRef' with an rvalue of type 'ie::HCStrings'
 void Scriptable::DisplaySpellCastMessage(ieDword tgt, const Spell* spl) const
 {
 	if (!core->HasFeedback(FT_CASTING)) return;
@@ -19,13 +19,13 @@ void Scriptable::DisplaySpellCastMessage(ieDword tgt, const Spell* spl) const
 		if (target) {
 			// no "Casts " prefix for special powers (the originals erroneously left the space in)
 			if (spl->SpellType == IE_SPL_INNATE) {
-				str = std::format(u"{} : {}", spell, target->GetName());
+				str = FormatU16(u"{} : {}", spell, target->GetName());
 			} else {
 				const String msg = core->GetString(HCStrings::ActionCast, STRING_FLAGS::NONE);
-				str = std::format(u"{} {} : {}", msg, spell, target->GetName());
+				str = FormatU16(u"{} {} : {}", msg, spell, target->GetName());
 			}
 		} else {
-			str = std::format(u"{} : {}", spell, GetName());
+			str = FormatU16(u"{} : {}", spell, GetName());
 		}
 		displaymsg->DisplayStringName(std::move(str), GUIColors::WHITE, this);
 	}
@@ -61,7 +61,7 @@ void Scriptable::SpellcraftCheck(const Actor* caster, const ResRef& spellRef)
 			// eg. .:Casts Word of Recall:.
 			const String castmsg = core->GetString(HCStrings::Casts);
 			const String spellname = core->GetString(spl->SpellName);
-			overHead.SetText(std::format(u".:{} {}:.", castmsg, spellname));
+			overHead.SetText(FormatU16(u".:{} {}:.", castmsg, spellname));
 			displaymsg->DisplayRollStringName(ieStrRef::ROLL15, GUIColors::LIGHTGREY, detective, Spellcraft + IntMod, AdjustedSpellLevel, IntMod);
 			break;
 		}

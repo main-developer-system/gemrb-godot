@@ -3025,6 +3025,134 @@ int Actor::GetStyleExtraAPR(bool& isEligible) const
 	}
 }
 
+// refresh stats on creatures (PC or NPC) with a valid class (not animals etc)
+// internal use only, and this is maybe a stupid name :)
+void Actor::RefreshPCStats()
+{
+	RefreshHP();
+
+	// handle intoxication
+	const Game* game = core->GetGame();
+	static AutoTable intoxMod = core->gamedata->LoadTable("intoxmod", true);
+	static AutoTable intoxCon = core->gamedata->LoadTable("intoxcon", true);
+	int intoxLuck = 0; // applied further down with other luck modifiers
+	int intoxMorale = 0;
+	if (BaseStats[IE_INTOXICATION] > 0 && intoxCon) {
+		const std::string& con = std::format("{}", GetStat(IE_CON));
+		int rate = std::min(100, intoxCon->QueryFieldSigned<int>(con, "RECOVERY_RATE"));
+		if (!(game->GameTime % (core->Time.defaultTicksPerSec * rate))) {
+			BaseStats[IE_INTOXICATION]--;
+		}
+	}
+	if (BaseStats[IE_INTOXICATION] > 0 && intoxMod) {
+		const std::string& intoxLevel = std::format("{}", BaseStats[IE_INTOXICATION]);
+		intoxLuck = intoxMod->QueryFieldSigned<int>(intoxLevel, "LUCK");
+		intoxMorale = intoxMod->QueryFieldSigned<int>(intoxLevel, "MORALE");
+	}
+	// the cutoff is at half of max, coinciding with where the intoxmod penalties start
+	if (BaseStats[IE_INTOXICATION] >= 50) {
+		AddPortraitIcon(PI::DRUNK);
+	} else {
+		DisablePortraitIcon(PI::DRUNK);
+	}
+
+	//morale recovery every xth AI cycle ... except for pst pcs
+	int mrec = GetStat(IE_MORALERECOVERYTIME);
+	if (mrec) {
+		if (ShouldModifyMorale() && !(game->GameTime % mrec)) {
+			int morale = (signed) BaseStats[IE_MORALE];
+			if (morale < 10) {
+				NewBase(IE_MORALE, 1 + intoxMorale, MOD_ADDITIVE);
+			} else if (morale > 10 + intoxMorale) {
+				SetBase(IE_MORALE, GetBase(IE_MORALE) - 1);
+			}
+		}
+	} else {
+		SetBase(IE_MORALE, 10);
+	}
+
+	//get the wspattack bonuses for proficiencies
+	const ITMExtHeader* header = GetWeapon(false);
+
+	if (header && !third) {
+		// haste and monk bonuses are added on top, later
+		int defaultattacks = 2 + 2 * IsDualWielding();
+		bool eligibleForFullBonus = false;
+		int bonus = GetStyleExtraAPR(eligibleForFullBonus);
+		if (bonus) {
+			// In bg2 the proficiency and warrior level bonus is added after effects, so also ranged weapons are affected,
+			// since their rate of fire (apr) is set using an effect with a flat modifier.
+			// SetBase will compensate only for the difference between the current two stats, not considering the default
+			// example: actor with a bow gets 4 due to the equipping effect, while the wspatck bonus is 0-3
+			// the adjustment results in a base of 2-5 (2+[0-3]) and the modified stat degrades to 4+(4-[2-5]) = 8-[2-5] = 3-6
+			// instead of 4+[0-3] = 4-7
+			// For a master ranger at level 14, the difference ends up as 2 (1 apr).
+			defaultattacks += bonus;
+			if (eligibleForFullBonus) {
+				int mod = Modified[IE_NUMBEROFATTACKS] - BaseStats[IE_NUMBEROFATTACKS];
+				BaseStats[IE_NUMBEROFATTACKS] = defaultattacks;
+				if (fxqueue.HasEffectWithParam(fx_attacks_per_round_modifier_ref, 1)) { // launcher sets base APR
+					Modified[IE_NUMBEROFATTACKS] += bonus; // no default
+				} else {
+					Modified[IE_NUMBEROFATTACKS] = BaseStats[IE_NUMBEROFATTACKS] + mod;
+				}
+			} else {
+				SetBase(IE_NUMBEROFATTACKS, defaultattacks);
+			}
+		} else {
+			// unproficient user - force defaultattacks
+			SetBase(IE_NUMBEROFATTACKS, defaultattacks);
+		}
+	}
+
+	// apply the intelligence and wisdom bonus to lore
+	Modified[IE_LORE] += core->GetLoreBonus(0, Modified[IE_INT]) + core->GetLoreBonus(0, Modified[IE_WIS]);
+
+	UpdateFatigue();
+
+	// add luck bonus from difficulty and drinking
+	Modified[IE_LUCK] += CFGCache.difficultyLuckMod + intoxLuck;
+
+	// regenerate actors with high enough constitution
+	int rate = GetConHealAmount();
+	if (rate && !(game->GameTime % rate)) {
+		NewBase(IE_HITPOINTS, 1, MOD_ADDITIVE);
+		if (core->HasFeature(GFFlags::ONSCREEN_TEXT) && InParty && Modified[IE_HITPOINTS] < Modified[IE_MAXHITPOINTS]) {
+			// eeeh, no token (Heal: 1)
+			static const String text = FormatU16(u"{} 1", core->GetString(ieStrRef::HEAL));
+			overHead.SetText(text);
+		}
+	}
+
+	// adjust thieving skills with dex and race
+	// table header is in this order:
+	// (name) PICK_POCKETS  OPEN_LOCKS  FIND_TRAPS  MOVE_SILENTLY  HIDE_IN_SHADOWS  DETECT_ILLUSION  SET_TRAPS
+	Modified[IE_PICKPOCKET] += GetSkillBonus(1);
+	if (Modified[IE_RACE] == 153 && !third) { // sigh, tieflings had hardcoded bonuses instead of a table entry
+		Modified[IE_PICKPOCKET] += 20;
+	}
+	Modified[IE_LOCKPICKING] += GetSkillBonus(2);
+	// these are governed by other stats in iwd2 (int) or don't exist (set traps)
+	if (!third) {
+		Modified[IE_TRAPS] += GetSkillBonus(3);
+		Modified[IE_DETECTILLUSIONS] += GetSkillBonus(6);
+		Modified[IE_SETTRAPS] += GetSkillBonus(7);
+	}
+	Modified[IE_STEALTH] += GetSkillBonus(4);
+	Modified[IE_HIDEINSHADOWS] += GetSkillBonus(5);
+
+	if (third) {
+		ieDword LayOnHandsAmount = GetPaladinLevel();
+		if (LayOnHandsAmount) {
+			int mod = GetAbilityBonus(IE_CHR, Modified[IE_CHR]);
+			if (mod > 1) {
+				LayOnHandsAmount *= mod;
+			}
+		}
+		BaseStats[IE_LAYONHANDSAMOUNT] = LayOnHandsAmount;
+		Modified[IE_LAYONHANDSAMOUNT] = LayOnHandsAmount;
+	}
+}
 
 int Actor::GetConHealAmount() const
 {
@@ -9978,6 +10106,17 @@ bool Actor::HasVisibleHP() const
 	return true;
 }
 
+// shows hp/maxhp as overhead text
+void Actor::DisplayHeadHPRatio(bool showName)
+{
+	if (!HasVisibleHP()) return;
+
+	if (showName) {
+		overHead.SetText(FormatU16(u"{}\n{}/{}", GetName(), Modified[IE_HITPOINTS], Modified[IE_MAXHITPOINTS]), true, false);
+	} else {
+		overHead.SetText(FormatU16(u"{}/{}", Modified[IE_HITPOINTS], Modified[IE_MAXHITPOINTS]), true, false);
+	}
+}
 
 void Actor::ReleaseCurrentAction()
 {

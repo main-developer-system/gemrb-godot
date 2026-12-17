@@ -25,6 +25,7 @@
 #include <array>
 #include <vector>
 #include "GFFlags.h"
+#include "ScriptEngine.h"
 #include "Timer.h"
 #include "Video.h"
 #include "EventMgr.h"
@@ -32,6 +33,7 @@
 #include "Game.h"
 #include "GameData.h" // as in GemRB Interface.h
 #include "Region.h"
+#include "Control.h" // as in GemRB Interface.h (ItemDragOp)
 
 #include <bitset>
 #include <memory>
@@ -58,6 +60,19 @@ class ScriptEngine;
 class MusicMgr;
 class Container;
 class CREItem;
+class Label;
+class TextArea;
+
+// GemRB Interface.h: an item held by the mouse (inventory, containers, stores)
+struct ItemDragOp : public Control::ControlDragOp {
+	CREItem* item;
+
+	explicit ItemDragOp(CREItem* item);
+	~ItemDragOp() override;
+
+private:
+	static Control dragDummy;
+};
 
 class ItemList {
 public:
@@ -297,7 +312,10 @@ public:
 	bool Autopause(AUTOPAUSE flag, Scriptable* target) const;
 	bool IsFreezed() const;
 	// the window manager's view groups (GUI port, stage 10): reported until then
-	void ToggleViewsVisible(bool visible, const ResRef& group) const;
+	void ToggleViewsVisible(bool visible, const ScriptingGroup_t& group);
+	// GemRB Interface::Main's per-frame GUI pass (InterfaceGUI.cpp)
+	void HandleEvents();
+	void HandleGUIBehaviour(GameControl* gc);
 	// GemRB Audio/SpatialMonitor: fades the sounds playing in fog. No sound plays through
 	// the core until the audio stage (13), so it has nothing to fade yet; the audio port
 	// replaces it with GemRB's SpatialMonitor.cpp.
@@ -312,7 +330,7 @@ public:
 	// GemRB Interface::PlayMovie: movies play through Godot from the video stage; until then
 	// each one is reported once and counts as not found (-1, as GemRB's missing movie)
 	int PlayMovie(const ResRef& movieRef);
-	void ToggleViewsEnabled(bool enabled, const ResRef& group) const;
+	void ToggleViewsEnabled(bool enabled, const ScriptingGroup_t& group) const;
 
 	void Init(GameData& gd); // reads the features, starts the path scheduler
 	// Interface::~Interface: stops the path scheduler's worker threads
@@ -374,6 +392,14 @@ public:
 	// GemRB Interface::GetScrollCursorSprite: the edge-scroll arrow for a direction
 	Holder<Sprite2D> GetScrollCursorSprite(orient_t orient, int spriteNum) const;
 	Holder<Sprite2D> GetCursorSprite() const;
+	// GemRB Interface: the message window's controls (the "MsgSys" group MessageWindow sets up)
+	Label* GetMessageLabel() const;
+	TextArea* GetMessageTextArea(int which = 0) const;
+	// GemRB Interface: the item on the mouse
+	const ItemDragOp* GetDraggedItem() const { return DraggedItem.get(); }
+	void ReleaseDraggedItem();
+	void DragItem(CREItem* item, const ResRef& Picture);
+	std::unique_ptr<ItemDragOp> DraggedItem;
 	void LoadFonts();
 	Timer& SetTimer(const EventHandler&, tick_t interval, int repeats = -1);
 	// GemRB Interface::GameLoop's timer pass, run by the Godot side each frame

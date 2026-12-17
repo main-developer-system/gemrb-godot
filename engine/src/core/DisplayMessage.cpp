@@ -136,7 +136,17 @@ DisplayMessage::DisplayMessage()
 	GUIColorNames = GetAllColors();
 }
 
+void DisplayMessage::DisplayMarkupString(String Text) const
+{
+	TextArea* ta = core->GetMessageTextArea();
+	if (ta)
+		ta->AppendText(std::move(Text));
+}
 
+void DisplayMessage::DisplayString(const String& text) const
+{
+	DisplayMarkupString(FormatU16(DisplayFormatSimple, text));
+}
 
 
 //simply displaying a constant string
@@ -153,6 +163,34 @@ void DisplayMessage::DisplayString(ieStrRef stridx, const Color& color, STRING_F
 	DisplayString(core->GetString(stridx, flags), color, nullptr);
 }
 
+// display in the inline console if available, otherwise the message window or
+// as overhead text if neither is available
+void DisplayMessage::DisplayString(String text, const Color& color, Scriptable* target) const
+{
+	Label* l = core->GetMessageLabel();
+	if (l && l->IsVisible()) {
+		l->SetColors(color, ColorBlack);
+		l->SetText(std::move(text));
+		return;
+	}
+
+	// ees use a textarea in the inventory instead of a label
+	TextArea* ta = core->GetMessageTextArea(1);
+	if (ta && ta->IsVisible()) {
+		ta->SetText(FormatU16(DisplayFormat, color.Packed(), text));
+		return;
+	}
+
+	ta = core->GetMessageTextArea(0);
+	if (ta) {
+		DisplayMarkupString(FormatU16(DisplayFormat, color.Packed(), text));
+		return;
+	}
+
+	if (target) {
+		target->overHead.SetText(std::move(text));
+	}
+}
 
 std::map<GUIColors, std::string> DisplayMessage::GetAllColors() const
 {
@@ -186,7 +224,33 @@ void DisplayMessage::DisplayString(const String& text, GUIColors color, Scriptab
 	DisplayString(text, GetColor(color), target);
 }
 
+// String format is
+// blah : whatever
+void DisplayMessage::DisplayConstantStringValue(HCStrings stridx, GUIColors color, ieDword value) const
+{
+	if (stridx > HCStrings::count) return;
+	String text = core->GetString(SRefs.Get(stridx, nullptr), STRING_FLAGS::SOUND);
+	DisplayMarkupString(FormatU16(DisplayFormatValue, GetColor(color).Packed(), text, value));
+}
 
+// String format is
+// <charname> - blah blah : whatever
+void DisplayMessage::DisplayConstantStringNameString(HCStrings stridx, GUIColors color, HCStrings stridx2, const Scriptable* actor) const
+{
+	if (stridx > HCStrings::count) return;
+
+	String name;
+	Color actor_color = GetSpeakerColor(name, actor);
+	Color used_color = GetColor(color);
+	String text = core->GetString(SRefs.Get(stridx, actor), STRING_FLAGS::SOUND);
+	String text2 = core->GetString(SRefs.Get(stridx2, actor), STRING_FLAGS::SOUND);
+
+	if (!text2.empty()) {
+		DisplayMarkupString(FormatU16(DisplayFormatNameString, actor_color.Packed(), name, used_color.Packed(), text, text2));
+	} else {
+		DisplayMarkupString(FormatU16(DisplayFormatName, used_color.Packed(), name, used_color.Packed(), text));
+	}
+}
 
 // String format is
 // <charname> - blah blah
@@ -207,6 +271,21 @@ void DisplayMessage::DisplayConstantStringName(HCStrings stridx, GUIColors color
 }
 
 
+// String format is
+// <charname> - blah blah <someoneelse>
+void DisplayMessage::DisplayConstantStringAction(HCStrings stridx, GUIColors color, const Scriptable* attacker, const Scriptable* target) const
+{
+	if (stridx > HCStrings::count) return;
+
+	String name1, name2;
+
+	Color attacker_color = GetSpeakerColor(name1, attacker);
+	Color used_color = GetColor(color);
+	GetSpeakerColor(name2, target);
+
+	String text = core->GetString(SRefs.Get(stridx, attacker), STRING_FLAGS::SOUND | STRING_FLAGS::SPEECH);
+	DisplayMarkupString(FormatU16(DisplayFormatAction, attacker_color.Packed(), name1, used_color.Packed(), text, name2));
+}
 
 void DisplayMessage::DisplayStringName(ieStrRef str, const Color& color, const Scriptable* speaker, STRING_FLAGS flags) const
 {
@@ -215,6 +294,19 @@ void DisplayMessage::DisplayStringName(ieStrRef str, const Color& color, const S
 	DisplayStringName(core->GetString(str, flags), color, speaker);
 }
 
+void DisplayMessage::DisplayStringName(String text, const Color& color, const Scriptable* speaker) const
+{
+	if (!text.length() || !text.compare(u" ")) return;
+
+	String name;
+	Color speaker_color = GetSpeakerColor(name, speaker);
+
+	if (name.length() == 0) {
+		DisplayString(std::move(text), color, nullptr);
+	} else {
+		DisplayMarkupString(FormatU16(DisplayFormatName, speaker_color.Packed(), name, color.Packed(), text));
+	}
+}
 
 void DisplayMessage::DisplayStringName(ieStrRef stridx, GUIColors color, const Scriptable* speaker, STRING_FLAGS flags) const
 {

@@ -98,6 +98,7 @@ for round_ in range(40):
             errs.append((int(m.group(2)) - 1, m.group(3)))
         else:
             outside = True  # an error in a header: fix that first, defer nothing
+            print("outside:", m.group(0)[:300])
     if outside:
         print(p.stderr[:4000])
         sys.exit('errors outside the file; fix those first')

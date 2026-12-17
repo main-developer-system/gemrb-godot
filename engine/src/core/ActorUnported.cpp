@@ -40,11 +40,6 @@
 
 namespace ie {
 
-void Actor::RefreshPCStats()
-{
-	ReportUnported("Actor::RefreshPCStats");
-}
-
 void Actor::UpdateFatigue()
 {
 	ReportUnported("Actor::UpdateFatigue");
@@ -136,11 +131,6 @@ String Actor::GetSoundFolder(int full, const ResRef& overrideSet) const
 {
 	ReportUnported("Actor::GetSoundFolder");
 	return {};
-}
-
-void Actor::DisplayHeadHPRatio(bool showName)
-{
-	ReportUnported("Actor::DisplayHeadHPRatio");
 }
 
 } // namespace ie

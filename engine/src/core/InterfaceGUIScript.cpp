@@ -57,28 +57,6 @@ PluginHolder<Video> VideoDriver;
 
 namespace ie {
 
-// Interface::ToggleViewsVisible / ToggleViewsEnabled: the window manager shows, hides,
-// enables and disables window groups (the GUI port, stage 10); reported until then.
-static void ReportViews(const char* what, const ResRef& group)
-{
-	static std::mutex lock;
-	static std::set<std::string> reported;
-	std::lock_guard<std::mutex> g(lock);
-	const std::string name = std::string(what) + " " + group.c_str();
-	if (reported.insert(name).second) {
-		Log(LogLevel::Warning, "GUIScript", "{} waits for the GUI port (stage 10)", name);
-	}
-}
-
-void Interface::ToggleViewsVisible(bool, const ResRef& group) const
-{
-	ReportViews("ToggleViewsVisible", group);
-}
-
-void Interface::ToggleViewsEnabled(bool, const ResRef& group) const
-{
-	ReportViews("ToggleViewsEnabled", group);
-}
 
 }
 
