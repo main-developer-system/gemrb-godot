@@ -72,28 +72,17 @@ const std::map<std::string, Function>& Functions()
 			 return Parameter();
 		 } },
 		{ "GUIMA.ShowMap", Call<gs::GUIMA::ShowMap> },
-		{ "GUIMA.OpenTravelWindow", [](const auto& params) {
-			 // GameScript passes the travel direction (WMPDirection, an enum, so an integer)
-			 std::optional<int> travel;
-			 if (!params.empty() && !params[0].IsNull()) {
-				 if (params[0].Type() == typeid(long)) {
-					 travel = int(params[0].template Value<long>());
-				 } else if (params[0].Type() == typeid(unsigned long)) {
-					 travel = int(params[0].template Value<unsigned long>());
-				 }
-			 }
-			 gs::GUIMA::OpenTravelWindow(travel);
+		// GUIScripts/<game>/GUIJRNL.py: BG2's is ported
+		{ "GUIJRNL.ToggleJournalWindow", [](const auto& params) {
+			 if (!gs::GameCheck::IsBG2OrEE()) return gs::RunPending("GUIJRNL", "ToggleJournalWindow");
+			 gs::GUIJRNL::ToggleJournalWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
 			 return Parameter();
 		 } },
-		{ "GUIMA.ToggleMapWindow", [](const auto& params) {
-			 gs::GUIMA::ToggleMapWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+		{ "GUIJRNL.OpenJournalWindow", [](const auto& params) {
+			 if (!gs::GameCheck::IsBG2OrEE()) return gs::RunPending("GUIJRNL", "OpenJournalWindow");
+			 gs::GUIJRNL::OpenJournalWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
 			 return Parameter();
 		 } },
-		{ "GUIMA.OpenMapWindow", [](const auto& params) {
-			 gs::GUIMA::OpenMapWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
-			 return Parameter();
-		 } },
-		{ "GUIMA.ShowMap", Call<gs::GUIMA::ShowMap> },
 		{ "GUIMA.OpenTravelWindow", [](const auto& params) {
 			 // GameScript passes the travel direction (WMPDirection, an enum, so an integer)
 			 std::optional<int> travel;

@@ -122,6 +122,17 @@ int main(int argc, char** argv)
 		std::printf("      strref 1: \"%s\"\n", s1.substr(0, 80).c_str());
 		CHECK(!s1.empty(), "strref 1 has text");
 		CHECK(tlk.GetString(0).empty(), "strref 0 is empty without ALLOW_ZERO");
+		// GemRB CTlkOverride: custom strings (user journal notes, map notes)
+		const uint32_t ref1 = tlk.UpdateString(tlk.GetNextStrRef(), "A note \xC3\xA9t\xC3\xA9");
+		CHECK(ref1 >= 450000 && tlk.GetString(ref1) == "A note \xC3\xA9t\xC3\xA9", "custom string round-trips through the override table");
+		std::string longText(1300, 'x');
+		longText += "end";
+		const uint32_t ref2 = tlk.UpdateString(tlk.GetNextStrRef(), longText);
+		CHECK(ref2 == ref1 + 2 && tlk.GetString(ref2) == longText, "a custom string over three segments");
+		tlk.UpdateString(ref2, "short");
+		CHECK(tlk.GetString(ref2) == "short" && tlk.GetString(ref1) == "A note \xC3\xA9t\xC3\xA9", "rewriting a string frees its extra segments");
+		const uint32_t ref3 = tlk.UpdateString(tlk.GetNextStrRef(), std::string(700, 'y'));
+		CHECK(tlk.GetString(ref3) == std::string(700, 'y') && tlk.GetString(ref2) == "short", "freed segments are reused");
 		tlk.Tokens()["CHARNAME"] = "Ylva";
 		CHECK(tlk.ResolveTags("Hi <CHARNAME>, %d gold [VOICE01]!") == "Hi Ylva, {} gold !", "ResolveTags tokens/%d/voice");
 		size_t nonEmpty = 0;

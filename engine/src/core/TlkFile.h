@@ -11,6 +11,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace ie {
 
@@ -51,8 +52,40 @@ public:
 
 	// text in the table's encoding to UTF-8 (GemRB StringFromTLK uses the same encoding)
 	std::string Decode(const char* data, size_t len) const;
+	// UTF-8 to the table's encoding (GemRB TLKStringFromString)
+	std::string Encode(const std::string& utf8) const;
+
+	// GemRB TLKImporter::UpdateString and GetNextStrRef: custom strings (user journal
+	// entries, map notes, biographies) in the override table (CTlkOverride)
+	uint32_t UpdateString(uint32_t strref, const std::string& utf8) const;
+	uint32_t GetNextStrRef() const;
+
+	// GemRB CTlkOverride: default.toh (headers) and default.tot (512-byte segments). GemRB keeps
+	// them as files in its cache, which it empties at startup and copies into saves; here they
+	// are the same bytes in memory until saving is ported (save games carry them)
+	class Override {
+	public:
+		Override();
+		std::string ResolveAuxString(uint32_t strref);
+		uint32_t UpdateString(uint32_t strref, const std::string& value);
+		uint32_t GetNextStrRef();
+		std::vector<uint8_t> toh, tot;
+
+	private:
+		uint32_t AuxCount = 0;
+		uint32_t FreeOffset = 0xffffffff;
+		uint32_t NextStrRef = 0xffffffff;
+		uint32_t GetNewStrRef(uint32_t strref);
+		uint32_t LocateString(uint32_t strref) const;
+		uint32_t ClaimFreeSegment();
+		void ReleaseSegment(uint32_t offset);
+		uint32_t GetLength(uint32_t offset) const;
+		uint32_t Dword(const std::vector<uint8_t>& b, size_t at) const;
+		void SetDword(std::vector<uint8_t>& b, size_t at, uint32_t v);
+	};
 
 private:
+	mutable std::unique_ptr<Override> overrideTLK = std::make_unique<Override>();
 	std::unique_ptr<DataStream> str;
 	std::string encoding;
 	uint16_t language = 0;

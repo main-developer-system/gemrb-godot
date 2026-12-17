@@ -331,6 +331,17 @@ String Interface::GetString(ieStrRef strref, STRING_FLAGS options) const
 }
 
 
+// InterfaceGame.cpp: a custom string goes to the override table only when it changed
+ieStrRef Interface::UpdateString(ieStrRef strref, const String& text) const
+{
+	String current = GetString(strref, STRING_FLAGS::NONE);
+	if (current != text) {
+		return ieStrRef(strings->UpdateString(uint32_t(strref), MBStringFromString(text)));
+	} else {
+		return strref;
+	}
+}
+
 String Interface::GetString(HCStrings idx, STRING_FLAGS options) const
 {
 	return GetString(DisplayMessage::GetStringReference(idx), options);

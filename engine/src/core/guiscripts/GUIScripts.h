@@ -372,6 +372,7 @@ bool IsBG2OrEE();
 bool IsBG2EE();
 bool IsHOW();
 bool HasTOB();
+bool IsTOB();
 bool IsBGEE();
 bool IsPSTEE();
 bool IsAnyEE();
@@ -469,6 +470,25 @@ void Scroll(View* view, int x, int y, bool relative = true);
 namespace GUIClasses {
 MapControl* ReplaceWithMapControl(Window* win, ScriptingId id, Control* label);
 WorldMapControl* ReplaceWithWorldMapControl(Window* win, ScriptingId id, const ResRef& font, const ResRef& anim, const Color* normal, const Color* selected, const Color* notvisited);
+}
+
+namespace GemRB {
+struct JournalEntry {
+	ieStrRef Text;
+	ieDword GameTime;
+	int Section;
+	int Chapter;
+};
+int GetJournalSize(int chapter, int section = -1);
+std::optional<JournalEntry> GetJournalEntry(int chapter, int index, int section = -1);
+void SetJournalEntry(const String& text, int section = -1, ieDword chapter = ieDword(-1), ieStrRef feedback = ieStrRef::INVALID);
+void SetJournalEntry(ieStrRef strref, int section = -1, ieDword chapter = ieDword(-1), ieStrRef feedback = ieStrRef::INVALID);
+ieDword GetGameVar(const char* variable);
+}
+
+namespace GUIJRNL { // bg2's GUIJRNL.py
+Window* ToggleJournalWindow(Control* btn);
+Window* OpenJournalWindow(Control* btn);
 }
 
 namespace GUIMA {

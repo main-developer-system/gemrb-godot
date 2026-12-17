@@ -377,6 +377,7 @@ bool IsBG2OrEE() { return TypeIs("bg2") || TypeIs("bg2ee"); }
 bool IsAnyEE() { return TypeIs("bg2ee") || TypeIs("bgee") || TypeIs("pstee"); }
 bool IsGemRBDemo() { return TypeIs("demo"); }
 bool HasHOW() { return GemRB::HasResource("expmap", IE_WMP_CLASS_ID); }
+bool IsTOB() { return GemRB::HasResource("worldm25", IE_WMP_CLASS_ID) && GemRB::GetVar("oldgame") == 0; }
 
 // GameCheck.HasMod: a mod's backup folder in the game folder
 bool HasMod(const char* folder)
