@@ -4,7 +4,6 @@
 
 // Port of GemRB core/GameScript/Actions.cpp, made by tools/port_script_unit.py; the
 // definitions that need classes not ported yet are in deferred/Actions.cpp.txt.
-#include "Store.h"
 #include "GSUtils.h"
 
 #include "ScriptUnported.h"
@@ -962,7 +961,24 @@ void GameScript::SetPlayerSound(Scriptable* Sender, Holder<Action> parameters)
 	actor->StrRefs[parameters->int1Parameter] = ieStrRef(parameters->int0Parameter);
 }
 
+//this one works only on real actors, they got constants (soundoff.ids)
+void GameScript::VerbalConstantHead(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar || tar->Type != ST_ACTOR) {
+		return;
+	}
+	DisplayStringCoreVC(tar, Verbal(parameters->int0Parameter), DS_HEAD | DS_CONSOLE);
+}
 
+void GameScript::VerbalConstant(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar || tar->Type != ST_ACTOR) {
+		return;
+	}
+	DisplayStringCoreVC(tar, Verbal(parameters->int0Parameter), DS_CONSOLE);
+}
 
 //bg2 - variable
 void GameScript::SaveLocation(Scriptable* Sender, Holder<Action> parameters)
@@ -1610,9 +1626,54 @@ void GameScript::RunAwayFromPoint(Scriptable* Sender, Holder<Action> parameters)
 	RunAwayFromCore(Sender, std::move(parameters), RunAwayFlags::LeaveArea | RunAwayFlags::UsePoint);
 }
 
+void GameScript::DisplayStringNoName(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	if (!target) {
+		target = Sender;
+	}
+	if (Sender->Type == ST_ACTOR) {
+		DisplayStringCore(target, ieStrRef(parameters->int0Parameter), DS_CONSOLE | DS_NONAME);
+	} else {
+		// Virtue calls this from the global script, but maybe Pos is ok for areas
+		// set DS_CONSOLE only for ST_GLOBAL if it turns out areas don't care;
+		// could also be dependent on the subtitle setting, see DisplayStringCore
+		DisplayStringCore(target, ieStrRef(parameters->int0Parameter), DS_AREA | DS_CONSOLE | DS_NONAME);
+	}
+}
 
+void GameScript::DisplayStringNoNameHead(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	if (!target) {
+		target = Sender;
+	}
 
+	DisplayStringCore(target, ieStrRef(parameters->int0Parameter), DS_HEAD | DS_CONSOLE | DS_NONAME);
+}
 
+void GameScript::DisplayMessage(Scriptable* Sender, Holder<Action> parameters)
+{
+	DisplayStringCore(Sender, ieStrRef(parameters->int0Parameter), DS_CONSOLE | DS_NONAME);
+}
+
+//float message over target
+void GameScript::DisplayStringHead(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	if (!target) {
+		target = Sender;
+		Log(LogLevel::Warning, "Actions", "DisplayStringHead/FloatMessage got no target, assuming Sender!");
+	}
+
+	int flags = DS_HEAD | DS_SPEECH;
+	int strRef = parameters->int0Parameter;
+	if (core->HasFeature(GFFlags::ONSCREEN_TEXT) && strRef > 1000000) {
+		flags |= DS_APPEND; // force append, so several messages can be queued
+		strRef -= 1000000;
+	}
+	DisplayStringCore(target, ieStrRef(strRef), flags);
+}
 
 void GameScript::KillFloatMessage(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1624,6 +1685,18 @@ void GameScript::KillFloatMessage(Scriptable* Sender, Holder<Action> parameters)
 	target->overHead.Display(false, 0);
 }
 
+void GameScript::DisplayStringHeadOwner(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	const Game* game = core->GetGame();
+
+	int i = game->GetPartySize(true);
+	while (i--) {
+		Actor* actor = game->GetPC(i, true);
+		if (actor->inventory.HasItem(parameters->resref0Parameter, 0)) {
+			DisplayStringCore(actor, ieStrRef(parameters->int0Parameter), DS_CONSOLE | DS_HEAD);
+		}
+	}
+}
 
 static void FloatMessageAtPoint(Scriptable* Sender, const Point& pos, const ieStrRef& msgRef)
 {
@@ -1640,7 +1713,34 @@ void GameScript::FloatMessageFixed(Scriptable* Sender, Holder<Action> parameters
 	FloatMessageAtPoint(Sender, parameters->pointParameter, ieStrRef(parameters->int0Parameter));
 }
 
+// unused in the original
+void GameScript::FloatMessageFixedRnd(Scriptable* Sender, Holder<Action> parameters)
+{
+	const SrcVector* strList = core->gamedata->SrcManager.GetSrc(parameters->resref0Parameter);
+	if (strList->IsEmpty()) {
+		Log(LogLevel::Error, "GameScript", "Cannot display resource!");
+		return;
+	}
 
+	const ieStrRef& msgRef = strList->RandomRef();
+	FloatMessageAtPoint(Sender, parameters->pointParameter, msgRef);
+}
+
+void GameScript::FloatMessageRnd(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	if (!target) {
+		target = Sender;
+		Log(LogLevel::Error, "GameScript", "DisplayStringHead/FloatMessage got no target, assuming Sender!");
+	}
+
+	const SrcVector* strList = core->gamedata->SrcManager.GetSrc(parameters->resref0Parameter);
+	if (strList->IsEmpty()) {
+		Log(LogLevel::Error, "GameScript", "Cannot display resource!");
+		return;
+	}
+	DisplayStringCore(target, strList->RandomRef(), DS_CONSOLE | DS_HEAD);
+}
 
 void GameScript::DisplayStringHeadNoLog(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1651,7 +1751,44 @@ void GameScript::DisplayStringHeadNoLog(Scriptable* Sender, Holder<Action> param
 	target->overHead.SetText(std::move(msg));
 }
 
+//apparently this should not display over head (for actors)
+void GameScript::DisplayString(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	if (!target) {
+		target = Sender;
+	}
 
+	int flags = DS_CONSOLE;
+
+	if (Sender->Type != ST_ACTOR) {
+		flags |= DS_AREA;
+	}
+
+	DisplayStringCore(target, ieStrRef(parameters->int0Parameter), flags);
+}
+
+//DisplayStringHead, but wait until done
+void GameScript::DisplayStringWait(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword gt = core->GetGame()->GameTime;
+	if (Sender->CurrentActionState) {
+		if (gt >= (ieDword) parameters->int2Parameter) {
+			Sender->ReleaseCurrentAction();
+		}
+		return;
+	}
+	Scriptable* target = GetScriptableFromObject(Sender, parameters);
+	if (!target) {
+		target = Sender;
+	}
+	DisplayStringCore(target, ieStrRef(parameters->int0Parameter), DS_CONSOLE | DS_WAIT | DS_SPEECH | DS_HEAD);
+	Sender->CurrentActionState = 1;
+	// parameters->int2Parameter is unused here so hijack it to store the wait time
+	// and make sure we wait at least one round, so strings without audio have some time to display
+	unsigned long waitCounter = target->GetWait();
+	parameters->int2Parameter = gt + (waitCounter > 0 ? waitCounter : core->Time.round_size);
+}
 
 void GameScript::ForceFacing(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -1773,6 +1910,18 @@ void GameScript::SetMusic(Scriptable* Sender, Holder<Action> parameters)
 	map->SongList[parameters->int0Parameter] = parameters->int1Parameter;
 }
 
+//optional integer parameter (isSpeech)
+void GameScript::PlaySound(Scriptable* Sender, Holder<Action> parameters)
+{
+	Log(LogLevel::Message, "Actions", "PlaySound({})", parameters->string0Parameter);
+
+	if (parameters->int0Parameter) {
+		auto config = core->GetAudioSettings().ConfigPresetByChannel(SFXChannel::Char0, Sender->Pos);
+		core->GetAudioPlayback().PlaySpeech(parameters->string0Parameter, config);
+	} else {
+		core->GetAudioPlayback().Play(parameters->string0Parameter, AudioPreset::Spatial, SFXChannel::Char0, Sender->Pos);
+	}
+}
 
 void GameScript::PlaySoundPoint(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
@@ -2487,16 +2636,83 @@ void GameScript::MoveBetweenAreas(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+//spell is depleted, casting time is calculated, interruptible
+void GameScript::Spell(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellCore(Sender, std::move(parameters), SC_NO_DEAD | SC_RANGE_CHECK | SC_DEPLETE | SC_AURA_CHECK);
+}
 
+//spell is depleted, casting time is calculated, interruptible
+void GameScript::SpellPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellPointCore(Sender, std::move(parameters), SC_RANGE_CHECK | SC_DEPLETE | SC_AURA_CHECK);
+}
 
+//spell is not depleted (doesn't need to be memorised or known)
+//casting time is calculated, interruptible
+void GameScript::SpellNoDec(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellCore(Sender, std::move(parameters), SC_NO_DEAD | SC_RANGE_CHECK | SC_AURA_CHECK);
+}
 
+//spell is not depleted (doesn't need to be memorised or known)
+//casting time is calculated, interruptible
+void GameScript::SpellPointNoDec(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellPointCore(Sender, std::move(parameters), SC_RANGE_CHECK | SC_AURA_CHECK);
+}
 
+// this one has many signatures:
+// ForceSpell(O:Target*,I:Spell*Spell)
+// ForceSpellRES(S:RES*,O:Target*)
+// ForceSpellRES(S:RES*,O:Target*,I:CastingLevel*)
+// ForceSpellRESNoFeedback(S:RES*,O:Target*) - no logging or overhead text; add another SC_ flag once understood
+//spell is not depleted (doesn't need to be memorised or known)
+// casting time is calculated, not interruptible
+void GameScript::ForceSpell(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_SETLEVEL);
+}
 
+void GameScript::ForceSpellRange(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_RANGE_CHECK);
+}
 
+//spell is not depleted (doesn't need to be memorised or known)
+// casting time is calculated, not interruptible
+void GameScript::ForceSpellPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellPointCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_SETLEVEL);
+}
 
+void GameScript::ForceSpellPointRange(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellPointCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_RANGE_CHECK);
+}
 
+//ForceSpell with zero casting time
+// zero casting time, no depletion, not interruptible
+void GameScript::ReallyForceSpell(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_SETLEVEL | SC_INSTANT);
+}
 
+//ForceSpellPoint with zero casting time
+// zero casting time, no depletion (finish casting at point), not interruptible
+//no CFB
+void GameScript::ReallyForceSpellPoint(Scriptable* Sender, Holder<Action> parameters)
+{
+	SpellPointCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_SETLEVEL | SC_INSTANT);
+}
 
+// this differs from ReallyForceSpell that this one allows dead Sender casting
+// zero casting time, no depletion
+void GameScript::ReallyForceSpellDead(Scriptable* Sender, Holder<Action> parameters)
+{
+	// the difference from ReallyForceSpell is handled by the lack of AF_ALIVE being set
+	SpellCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_SETLEVEL | SC_INSTANT);
+}
 
 
 
@@ -2627,6 +2843,27 @@ void GameScript::GiveObjectGoldGlobal(Scriptable* Sender, Holder<Action> paramet
 	// no need to nullify the var, it was done manually
 }
 
+void GameScript::AddXPObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return;
+	}
+	int xp = parameters->int0Parameter;
+	SetTokenAsString("EXPERIENCEAMOUNT", xp);
+	if (core->HasFeedback(FT_MISC)) {
+		if (DisplayMessage::HasStringReference(HCStrings::GotQuestXP)) {
+			displaymsg->DisplayConstantStringName(HCStrings::GotQuestXP, GUIColors::XPCHANGE, actor);
+		} else {
+			displaymsg->DisplayConstantStringValue(HCStrings::GotXP, GUIColors::XPCHANGE, (ieDword) xp);
+		}
+	}
+
+	//normally the second parameter is 0, but it may be handy to have control over that (See SX_* flags)
+	actor->AddExperience(xp, parameters->int1Parameter);
+	core->GetAudioPlayback().PlayDefaultSound(DS_GOTXP, SFXChannel::Actions);
+}
 
 void GameScript::AddXP2DA(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
@@ -2947,6 +3184,12 @@ void GameScript::SetToken(Scriptable* /*Sender*/, Holder<Action> parameters)
 	core->GetTokenDictionary()[parameters->variable0Parameter] = std::move(str);
 }
 
+//Assigns a numeric variable to the token
+void GameScript::SetTokenGlobal(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword value = CheckVariable(Sender, parameters->string0Parameter);
+	SetTokenAsString(parameters->variable1Parameter, value);
+}
 
 //Assigns the target object's name (not scriptname) to the token
 void GameScript::SetTokenObject(Scriptable* Sender, Holder<Action> parameters)
@@ -3411,6 +3654,15 @@ void GameScript::SetCreatureAreaFlag(Scriptable* Sender, Holder<Action> paramete
 	}
 }
 
+// unused and referencing a non-existing color.ids file
+// this is a global change, since it takes no target, but it's not clear which color it affected, if it worked
+void GameScript::SetTextColor(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	Color c = Color::FromABGR(parameters->int0Parameter);
+	core->gamedata->ModifyColor(GUIColors::FLOAT_TXT_ACTOR, c);
+	core->gamedata->ModifyColor(GUIColors::FLOAT_TXT_INFO, c);
+	core->gamedata->ModifyColor(GUIColors::FLOAT_TXT_OTHER, c);
+}
 
 void GameScript::BitGlobal(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -4294,6 +4546,149 @@ void GameScript::MoveInventory(Scriptable* Sender, Holder<Action> parameters)
 	while (MoveItemCore(src, tar, "", 0, 0) != MIC::NoItem) {}
 }
 
+void GameScript::PickPockets(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* snd = Scriptable::As<Actor>(Sender);
+	if (!snd) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+	Scriptable* tar = GetStoredActorFromObject(Sender, std::move(parameters));
+	Actor* scr = Scriptable::As<Actor>(tar);
+	if (!scr) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//for PP one must go REALLY close
+	Map* map = Sender->GetCurrentArea();
+	if (!map) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (PersonalDistance(Sender, tar) > 10) {
+		MoveNearerTo(Sender, tar, 10);
+		return;
+	}
+
+	static bool turnHostile = core->HasFeature(GFFlags::STEAL_IS_ATTACK);
+	static bool reportFailure = core->HasFeedback(FT_MISC);
+	static bool breakInvisibility = true;
+	AutoTable ppBehave = core->gamedata->LoadTable("ppbehave");
+	if (ppBehave) {
+		turnHostile = ppBehave->QueryFieldSigned<int>("TURN_HOSTILE", "VALUE") == 1;
+		reportFailure &= ppBehave->QueryFieldSigned<int>("REPORT_FAILURE", "VALUE") == 1;
+		breakInvisibility = ppBehave->QueryFieldSigned<int>("BREAK_INVISIBILITY", "VALUE") == 1;
+	}
+
+	if (scr->GetStat(IE_EA) > EA_EVILCUTOFF) {
+		if (reportFailure) displaymsg->DisplayMsgAtLocation(HCStrings::PickpocketEvil, FT_ANY, Sender, Sender, GUIColors::WHITE);
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	// determine slot to steal from and potentially adjust difficulty
+	int slot = -1;
+	if ((RandomNumValue & 3) || scr->GetStat(IE_GOLD) <= 0) {
+		slot = scr->inventory.FindStealableItem();
+	}
+	int checkDC = 50;
+	AutoTable slotStealDC = core->gamedata->LoadTable("sltsteal", true);
+	if (slotStealDC && slot != -1) {
+		int realSlot = core->QuerySlot(slot);
+		checkDC = slotStealDC->QueryFieldSigned<int>(realSlot, 0);
+	}
+
+	int skill = snd->GetStat(IE_PICKPOCKET);
+	int tgt = scr->GetStat(IE_PICKPOCKET);
+	int check;
+	if (core->HasFeature(GFFlags::RULES_3ED)) {
+		skill = snd->GetSkill(IE_PICKPOCKET);
+		int roll = core->Roll(1, 20, 0);
+		int level = scr->GetXPLevel(true);
+		int wismod = scr->GetAbilityBonus(IE_WIS);
+		// ~Pick pocket check. (10 + skill w/Dex bonus) %d vs. ((d20 + target's level) + Wisdom modifier) %d + %d.~
+		displaymsg->DisplayRollStringName(ieStrRef::ROLL12, GUIColors::LIGHTGREY, snd, 10 + skill, roll + level, wismod);
+		check = (10 + skill) > (roll + level + wismod);
+		if (skill == 0) { // a trained skill, make sure we fail
+			check = 1;
+		}
+	} else {
+		//the original engine has no random here
+		if (tgt != 255) {
+			skill -= tgt;
+			//if you want original behaviour: remove this
+			skill += snd->LuckyRoll(1, 100, 0);
+		} else {
+			skill = 0;
+		}
+		//and change this 50 to 0.
+		check = skill < checkDC;
+	}
+	if (check) {
+		//noticed attempt
+		if (reportFailure) displaymsg->DisplayMsgAtLocation(HCStrings::PickpocketFail, FT_ANY, Sender, Sender, GUIColors::WHITE);
+		if (breakInvisibility) {
+			snd->SetModal(Modal::None);
+			snd->CureInvisibility();
+		}
+		if (turnHostile && !core->HasFeature(GFFlags::HAS_EE_EFFECTS)) {
+			scr->AttackedBy(snd);
+		} else {
+			//pickpocket failed trigger
+			tar->AddTrigger(TriggerEntry(trigger_pickpocketfailed, snd->GetGlobalID()));
+		}
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	MIC ret = MIC::NoItem;
+	if (slot != -1) {
+		CREItem* item = scr->inventory.RemoveItem(slot);
+		int rc = snd->inventory.AddSlotItem(item, SLOT_ONLYINVENTORY);
+		if (rc != ASI_SUCCESS) {
+			map->AddItemToLocation(snd->Pos, item);
+			ret = MIC::Full;
+		}
+	}
+
+	if (ret == MIC::NoItem) {
+		int money = 0;
+		//go for money too
+		if (scr->GetStat(IE_GOLD) > 0) {
+			money = (RandomNumValue % scr->GetStat(IE_GOLD)) + 1;
+		}
+		if (!money) {
+			//no stuff to steal
+			if (reportFailure) displaymsg->DisplayMsgAtLocation(HCStrings::PickpocketNone, FT_ANY, Sender, Sender, GUIColors::WHITE);
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+		CREItem* item = new CREItem();
+		if (!CreateItemCore(item, core->GoldResRef, money, 0, 0)) {
+			error("GameScript", "Failed to create {} of pick-pocketed gold '{}'!", money, core->GoldResRef);
+		}
+		scr->SetBase(IE_GOLD, scr->GetBase(IE_GOLD) - money);
+		if (ASI_SUCCESS != snd->inventory.AddSlotItem(item, SLOT_ONLYINVENTORY)) {
+			// drop it at my feet
+			map->AddItemToLocation(snd->Pos, item);
+			ret = MIC::Full;
+		}
+	}
+
+	if (core->HasFeedback(FT_MISC)) displaymsg->DisplayMsgAtLocation(HCStrings::PickpocketDone, FT_ANY, Sender, Sender, GUIColors::WHITE);
+	DisplayStringCoreVC(snd, Verbal::PickedPocket, DS_CONSOLE);
+
+	int xp = core->gamedata->GetXPBonus(XP_PICKPOCKET, scr->GetXPLevel(1));
+	core->GetGame()->ShareXP(xp, SX_DIVIDE);
+
+	if (ret == MIC::Full && snd->InParty) {
+		if (!core->HasFeature(GFFlags::PST_STATE_FLAGS)) snd->VerbalConstant(Verbal::InventoryFull);
+		if (reportFailure) displaymsg->DisplayMsgAtLocation(HCStrings::PickpocketInventoryFull, FT_ANY, Sender, Sender, GUIColors::WHITE);
+	}
+	Sender->ReleaseCurrentAction();
+}
 
 // gemrb extension
 void GameScript::TakeItemList(Scriptable* Sender, Holder<Action> parameters)
@@ -4410,7 +4805,32 @@ void GameScript::ExpansionEndCredits(Scriptable* Sender, Holder<Action> paramete
 	}
 }
 
+//always quits game, but based on game it can play end animation, or display
+//death text, etc
+//this covers:
+//QuitGame (play two of 3 movies in PST, display death screen with strref; names also in movval.ids)
+//EndGame (display death screen with strref)
+// LoseGame() from tobex
+void GameScript::QuitGame(Scriptable* Sender, Holder<Action> parameters)
+{
+	auto& vars = core->GetDictionary();
+	ClearAllActions(Sender, parameters);
+	vars.Set("QuitGame1", parameters->int0Parameter);
+	vars.Set("QuitGame2", parameters->int1Parameter);
+	vars.Set("QuitGame3", parameters->int2Parameter);
+	core->SetNextScript("QuitGame");
+}
 
+//BG2 demo end, shows some pictures then goes to main screen
+void GameScript::DemoEnd(Scriptable* Sender, Holder<Action> parameters)
+{
+	auto& vars = core->GetDictionary();
+	ClearAllActions(Sender, std::move(parameters));
+	vars.Set("QuitGame1", 0);
+	vars.Set("QuitGame2", 0);
+	vars.Set("QuitGame3", -1);
+	core->SetNextScript("QuitGame");
+}
 
 void GameScript::StopMoving(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -4907,6 +5327,16 @@ void GameScript::ExploreMapChunk(Scriptable* Sender, Holder<Action> parameters)
 	map->ExploreMapChunk(SearchmapPoint(parameters->pointParameter), parameters->int1Parameter, 0);
 }
 
+void GameScript::StartStore(Scriptable* Sender, Holder<Action> parameters)
+{
+	if (core->GetCurrentStore()) {
+		return;
+	}
+	core->SetCurrentStore(parameters->resref0Parameter, Sender->GetGlobalID());
+	core->SetEventFlag(EF_OPENSTORE);
+	//sorry, i have absolutely no idea when i should do this :)
+	Sender->ReleaseCurrentAction();
+}
 
 //The integer parameter is a GemRB extension, if set to 1, the player
 //gains experience for learning the spell
@@ -5586,6 +6016,25 @@ void GameScript::PolymorphCopyBase(Scriptable* Sender, Holder<Action> parameters
 }
 
 
+void GameScript::SaveGame(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	WindowManager* wm = core->GetWindowManager();
+	Holder<Sprite2D> preview = wm ? wm->GetScreenshotPreview() : nullptr;
+
+	if (core->HasFeature(GFFlags::STRREF_SAVEGAME)) {
+		String basename = u"Auto-Save";
+		AutoTable tab = core->gamedata->LoadTable("savegame");
+		if (tab) {
+			basename = StringFromTLK(tab->QueryDefault());
+		}
+		String str = core->GetString(ieStrRef(parameters->int0Parameter), STRING_FLAGS::STRREFOFF);
+		String FolderName = FormatU16(u"{} - {}", basename, str);
+		auto saveGame = core->GetSaveGameIterator()->GetSaveGame(FolderName);
+		core->GetSaveGameIterator()->CreateSaveGame(std::move(saveGame), FolderName, std::move(preview));
+	} else {
+		core->GetSaveGameIterator()->CreateSaveGame(parameters->int0Parameter, false, std::move(preview));
+	}
+}
 
 static bool FindEscapePosition(Point& pos, const Scriptable* escapee)
 {
@@ -5733,7 +6182,82 @@ void GameScript::EscapeAreaObjectNoSee(Scriptable* Sender, Holder<Action> parame
 	//EscapeAreaCore will do its ReleaseCurrentAction
 }
 
+//takes first fitting item from container at feet, doesn't seem to be working in the original engines
+void GameScript::PickUpItem(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* scr = Scriptable::As<Actor>(Sender);
+	if (!scr) {
+		return;
+	}
+	Map* map = scr->GetCurrentArea();
+	Container* c = map->GetPile(scr->Pos);
+	if (!c) { //this shouldn't happen, but lets prepare for the worst
+		return;
+	}
 
+	// the following part is coming from GUIScript.cpp with trivial changes
+	int Slot = c->inventory.FindItem(parameters->resref0Parameter, 0);
+	if (Slot < 0) {
+		return;
+	}
+	int res = core->CanMoveItem(c->inventory.GetSlotItem(Slot));
+	if (!res) { //cannot move
+		return;
+	}
+	CREItem* item = c->RemoveItem(Slot, 0);
+	if (!item) {
+		return;
+	}
+	if (res != -1) { // it is gold and we got the party pool!
+		if (scr->IsInExtendedParty()) {
+			core->GetGame()->PartyGold += res;
+			// if you want message here then use core->GetGame()->AddGold(res);
+		} else {
+			scr->SetBase(IE_GOLD, scr->GetBase(IE_GOLD) + res);
+		}
+		delete item;
+		return;
+	}
+
+	Actor* receiver = scr;
+	if (scr->GetBase(IE_EA) == EA_FAMILIAR) {
+		receiver = core->GetGame()->FindPC(1);
+	}
+	res = receiver->inventory.AddSlotItem(item, SLOT_ONLYINVENTORY);
+	if (res != ASI_SUCCESS) { //putting it back
+		c->AddItem(item);
+	}
+	return;
+}
+
+void GameScript::ChangeStoreMarkup(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	bool has_current = false;
+	ResRef current;
+	ieDword owner;
+
+	Store* store = core->GetCurrentStore();
+	if (!store) {
+		store = core->SetCurrentStore(parameters->resref0Parameter, 0);
+	} else {
+		if (store->Name != parameters->resref0Parameter) {
+			//not the current store, we need some dirty hack
+			has_current = true;
+			current = store->Name;
+			owner = store->GetOwnerID();
+			store = core->SetCurrentStore(parameters->resref0Parameter, 0);
+		}
+	}
+	store->SellMarkup = parameters->int0Parameter;
+	store->BuyMarkup = parameters->int1Parameter;
+	// additional markup, is this depreciation? Yes
+	store->DepreciationRate = parameters->int2Parameter;
+	core->CloseCurrentStore(); // will also save it
+	if (has_current) {
+		//setting back old store (this will save our current store)
+		core->SetCurrentStore(current, owner);
+	}
+}
 
 void GameScript::SetEncounterProbability(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
@@ -7157,46 +7681,5 @@ void GameScript::RestoreZoomLevel(Scriptable* /*Sender*/, Holder<Action> /*param
 //
 // 471 PlaySoundThroughVoice(S:Sound*)
 // 	Plays the specified sound through the actor's voice channel.
-
-// ported from deferred/Actions.cpp.txt with the current store
-void GameScript::StartStore(Scriptable* Sender, Holder<Action> parameters)
-{
-	if (core->GetCurrentStore()) {
-		return;
-	}
-	core->SetCurrentStore(parameters->resref0Parameter, Sender->GetGlobalID());
-	core->SetEventFlag(EF_OPENSTORE);
-	//sorry, i have absolutely no idea when i should do this :)
-	Sender->ReleaseCurrentAction();
-}
-
-void GameScript::ChangeStoreMarkup(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	bool has_current = false;
-	ResRef current;
-	ieDword owner;
-
-	Store* store = core->GetCurrentStore();
-	if (!store) {
-		store = core->SetCurrentStore(parameters->resref0Parameter, 0);
-	} else {
-		if (store->Name != parameters->resref0Parameter) {
-			//not the current store, we need some dirty hack
-			has_current = true;
-			current = store->Name;
-			owner = store->GetOwnerID();
-			store = core->SetCurrentStore(parameters->resref0Parameter, 0);
-		}
-	}
-	store->SellMarkup = parameters->int0Parameter;
-	store->BuyMarkup = parameters->int1Parameter;
-	// additional markup, is this depreciation? Yes
-	store->DepreciationRate = parameters->int2Parameter;
-	core->CloseCurrentStore(); // will also save it
-	if (has_current) {
-		//setting back old store (this will save our current store)
-		core->SetCurrentStore(current, owner);
-	}
-}
 
 }

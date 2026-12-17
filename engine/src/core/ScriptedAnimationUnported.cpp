@@ -6,6 +6,7 @@
 #include "Game.h"
 #include "GameData.h"
 #include "Interface.h"
+#include "Light.h"
 #include "Sprite2D.h"
 #include "Log.h"
 #include "Pixels.h"
@@ -19,17 +20,6 @@ namespace ie {
 void ScriptedAnimation::LoadAnimationFactory(const AnimationFactory& af, int gettwin)
 {
 	ReportUnported("ScriptedAnimation::LoadAnimationFactory");
-}
-
-void ScriptedAnimation::SetPalette(int gradient, int start)
-{
-	ReportUnported("ScriptedAnimation::SetPalette");
-}
-
-bool ScriptedAnimation::UpdatePhase()
-{
-	ReportUnported("ScriptedAnimation::UpdatePhase");
-	return {};
 }
 
 void ScriptedAnimation::UpdateSound()

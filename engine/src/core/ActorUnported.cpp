@@ -40,42 +40,9 @@
 
 namespace ie {
 
-void Actor::UpdateFatigue()
-{
-	ReportUnported("Actor::UpdateFatigue");
-}
-
-bool Actor::GetSavingThrow(ieDword type, int modifier, const Effect* fx)
-{
-	ReportUnported("Actor::GetSavingThrow");
-	return {};
-}
-
 bool Actor::VerbalConstant(Verbal start, int count, int flags) const
 {
 	ReportUnported("Actor::VerbalConstant");
-	return {};
-}
-
-void Actor::DisplayStringOrVerbalConstant(HCStrings str, Verbal vcStat, int vcCount) const
-{
-	ReportUnported("Actor::DisplayStringOrVerbalConstant");
-}
-
-tick_t Actor::ReactToDeath(const ieVariable& deadname) const
-{
-	ReportUnported("Actor::ReactToDeath");
-	return {};
-}
-
-void Actor::PlayExistenceSounds()
-{
-	ReportUnported("Actor::PlayExistenceSounds");
-}
-
-int Actor::Damage(int damage, int damagetype, Scriptable* hitter, int modtype, int critical, int saveflags, int specialFlags)
-{
-	ReportUnported("Actor::Damage");
 	return {};
 }
 
@@ -84,36 +51,9 @@ void Actor::DisplayCombatFeedback(unsigned int damage, int resisted, int damaget
 	ReportUnported("Actor::DisplayCombatFeedback");
 }
 
-void Actor::PlayWalkSound()
-{
-	ReportUnported("Actor::PlayWalkSound");
-}
-
-void Actor::PlayHitSound(const DataFileMgr* resdata, int damagetype, bool suffix) const
-{
-	ReportUnported("Actor::PlayHitSound");
-}
-
-int Actor::GetWildMod(int level)
-{
-	ReportUnported("Actor::GetWildMod");
-	return {};
-}
-
-bool Actor::CheckOnDeath()
-{
-	ReportUnported("Actor::CheckOnDeath");
-	return {};
-}
-
 void Actor::IncrementDeathVariable(Game::kaputz_t& vars, const char* format, StringView name) const
 {
 	ReportUnported("Actor::IncrementDeathVariable");
-}
-
-void Actor::PerformAttack(ieDword gameTime)
-{
-	ReportUnported("Actor::PerformAttack");
 }
 
 bool Actor::GetSoundFromINI(ResRef& sound, Verbal index) const

@@ -266,6 +266,34 @@ std::unique_ptr<Projectile> Spell::GetProjectile(Scriptable* self, int header, i
 	return pro;
 }
 
+//get the casting distance of the spell
+//it depends on the casting level of the actor
+//if actor isn't given, then the first header is used
+unsigned int Spell::GetCastingDistance(Scriptable* Sender) const
+{
+	int level = 0;
+	unsigned int limit = Sender->GetVisualRange();
+	Actor* actor = Scriptable::As<Actor>(Sender);
+	if (actor) {
+		level = actor->GetCasterLevel(SpellType);
+	}
+
+	if (level < 1) {
+		level = 1;
+	}
+	int idx = GetHeaderIndexFromLevel(level);
+	const SPLExtHeader* seh = GetExtHeader(idx);
+	if (!seh) {
+		Log(LogLevel::Error, "Spell", "Cannot retrieve spell header!!! required header: {}, maximum: {}",
+		    idx, ext_headers.size());
+		return 0;
+	}
+
+	if (seh->Target == TARGET_DEAD) {
+		return 0x7fffffff;
+	}
+	return std::min((unsigned int) seh->Range, limit);
+}
 
 // checks if any of the extended headers contains fx_damage
 bool Spell::ContainsDamageOpcode() const

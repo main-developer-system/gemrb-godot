@@ -23,7 +23,13 @@
 #include <unordered_map>
 #include <vector>
 
+#include "Effect.h"
+#include "SrcMgr.h"
+
 namespace ie {
+
+// GemRB GameData.h: the seven eyes' spells (the order of opcode_params.h's EYE_ ids)
+static const ResRef SevenEyes[7] = { "spin126", "spin127", "spin128", "spin129", "spin130", "spin131", "spin132" };
 
 class ScriptedAnimation;
 class VEFObject;
@@ -128,6 +134,10 @@ private:
 
 class GameData {
 public:
+	// GemRB GameData::GetEffect: an EFF resource, cached (InterfaceRules.cpp)
+	std::unique_ptr<Effect> GetEffect(const ResRef& resname);
+	ResRefMap<std::unique_ptr<Effect>> EffectCache;
+	SrcMgr SrcManager;
 	using index_t = Table2DA::index_t;
 	GameData(const ResourceManager& rm, const std::string& gemrbDataPath, const std::string& gameType);
 	~GameData(); // in the .cpp, where Item is complete

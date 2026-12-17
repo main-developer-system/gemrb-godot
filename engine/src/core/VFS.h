@@ -16,6 +16,7 @@
 namespace ie {
 
 constexpr char SPathDelimiter = '/';
+constexpr char PathDelimiter = '/'; // GemRB VFS.h (not Windows)
 
 bool DirExists(const path_t& path);
 bool FileExists(const path_t& path);

@@ -96,3 +96,9 @@
 - The save-date strings in the demo's TLK (10700 "<HOUR> hours") carry no tag flag, so GemRB, and we, show the tokens unresolved there.
 - Known gaps: Map::~Map is not ported (old areas leak on load); the loading screen (LoadScreen.py) and start screen are not ported (RunPending).
 
+
+## Effects (2026-12-17)
+- FXOpcodes is ported whole with the plugin tool; there is no plugin manager, so Interface::Init calls RegisterCoreOpcodes() before the first game loads, as GemRB's plugin loader would.
+- The PRO importer is linked in like the EFF importer (MakePluginHolder specialisation), and Interface::IsAvailable now reports PRO, which GetProjectileByIndex checks.
+- Sound calls the effects make (IsPlaying, SetPosition, GetLengthMs) are no-ops until the audio stage, so nothing waits on a sound.
+- The viewer gained test hooks: effect=SLOT:NAME:P1:P2:TIMING:DURATION applies one effect, watch=SLOT:STAT prints a stat and the effect list, and IE_LOG_LEVEL=4 in the environment shows GemRB's combat log.

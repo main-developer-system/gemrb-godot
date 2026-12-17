@@ -65,6 +65,11 @@ public:
 	std::shared_ptr<const AnimationFactory> owner;
 
 	Animation(std::vector<frame_t> frames, float customFPS) noexcept;
+
+	explicit operator bool() const
+	{
+		return GetFrameCount();
+	}
 	Animation() noexcept = default; // GemRB Animation.h
 	frame_t CurrentFrame() const;
 	frame_t LastFrame();

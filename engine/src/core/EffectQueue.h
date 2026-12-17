@@ -183,6 +183,8 @@ enum STITypes {
 
 /** Registers opcodes implemented by an effect plugin */
 void EffectQueue_RegisterOpcodes(int count, const EffectDesc* opcodes);
+// FXOpcodes.cpp: GemRB's FXOpcodes plugin initializer, registering the core games' opcodes
+void RegisterCoreOpcodes();
 
 /** Check if opcode is for an effect that takes a color slot as parameter. */
 bool IsColorslotEffect(int opcode);

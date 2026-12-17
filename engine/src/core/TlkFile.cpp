@@ -198,6 +198,19 @@ uint32_t TlkFile::GetNextStrRef() const
 	return ret;
 }
 
+StringBlock TlkFile::GetStringBlock(ieStrRef strref, STRING_FLAGS flags) const
+{
+	bool empty = !(flags & STRING_FLAGS::ALLOW_ZERO) && strref == ieStrRef(0);
+	if (empty) {
+		return StringBlock();
+	}
+	TlkEntry e;
+	if (!GetEntry(uint32_t(strref), e)) {
+		return StringBlock();
+	}
+	return StringBlock(StringFromUtf8(GetString(uint32_t(strref), uint32_t(flags))), e.sound);
+}
+
 void TlkFile::CloseAux() const
 {
 	overrideTLK.reset();

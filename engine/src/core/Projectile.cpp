@@ -12,6 +12,7 @@
 #include "GameData.h"
 #include "GlobalTimer.h"
 #include "Interface.h"
+#include "Light.h"
 #include "Map.h"
 #include "ProjectileServer.h"
 #include "RNG.h"
@@ -143,6 +144,19 @@ AnimArray Projectile::CreateOrientedAnimations(const AnimationFactory& af, ieByt
 	return anims;
 }
 
+//apply gradient colors
+void Projectile::SetupPalette(const AnimArray& anim, Holder<Palette>& pal, const ieByte* gradients) const
+{
+	ieDword Colors[7];
+
+	for (int i = 0; i < 7; i++) {
+		Colors[i] = gradients[i];
+	}
+	GetPaletteCopy(anim, pal);
+	if (pal) {
+		*pal = SetupPaperdollColours(Colors, 0);
+	}
+}
 
 void Projectile::GetPaletteCopy(const AnimArray& anims, Holder<Palette>& pal) const
 {
@@ -195,6 +209,131 @@ void Projectile::GetSmokeAnim()
 	//turn off smoke animation if its animation was not found
 	//you might want to issue some warning here
 	travelData.flags &= TravelData::PTF_SMOKE;
+}
+// load animations, start sound
+void Projectile::Setup()
+{
+	tint = ColorGray;
+	timeStartStep = GetMilliseconds();
+
+	const Actor* act = area->GetActorByGlobalID(Caster);
+	if (act && ExtFlags & PEF_TEXT) {
+		displaymsg->DisplayStringName(StrRef, GUIColors::LIGHTGREY, act, STRING_FLAGS::NONE);
+	}
+	SetupZPos();
+
+	//falling = vertical
+	//incoming = right side
+	//both = left side
+	if (ExtFlags & (PEF_FALLING | PEF_INCOMING)) {
+		Pos.x = Destination.x;
+		if (ExtFlags & PEF_INCOMING) {
+			if (ExtFlags & PEF_FALLING) {
+				Pos.x -= 200;
+			} else {
+				Pos.x += 200;
+			}
+		}
+		Pos.y = Destination.y - 200;
+		NextTarget(Destination);
+	}
+
+	if (ExtFlags & PEF_WALL) {
+		if (act) {
+			Orientation = act->GetOrientation();
+		} else {
+			Orientation = GetOrient(Pos, Destination);
+		}
+		NewOrientation = Orientation;
+		Pos = Destination;
+		duration = core->GetGame()->GameTime + Extension->Delay * Extension->ExplosionCount;
+		InitExplodingPhase1(); // draw immediately
+		// the wall area of effect is not circular
+		SetupWall();
+	}
+
+	//cone area of effect always disables the travel flag
+	//but also makes the caster immune to the effect
+	if (Extension) {
+		if (Extension->AFlags & PAF_CONE) {
+			// no need to recalculate orientation
+			// Pos and Destination should be the same here already and would then autoresolve to S
+			Destination = Pos;
+			ExtFlags |= PEF_NO_TRAVEL;
+		}
+
+		//this flag says the first explosion is delayed
+		//(works for delaying triggers too)
+		//getting the explosion count here, so an absent caster won't cut short
+		//on the explosion count
+		if (Extension->AFlags & PAF_DELAY) {
+			extensionDelay = Extension->Delay;
+		} else {
+			extensionDelay = 0;
+		}
+		extensionExplosionCount = CalculateExplosionCount();
+	}
+
+	//set any static tint
+	if (ExtFlags & PEF_TINT) {
+		uint8_t idx = PALSIZE / 2;
+		const auto& pal32 = core->GetPalette32(Gradients[0]);
+		const Color& tmpColor = pal32[idx];
+		// PALSIZE is usually 12, but pst has it at 32, which is now the default, so make sure we're not trying to read an empty (black) entry
+
+		if (tmpColor.r + tmpColor.g + tmpColor.b == 0) idx = 6;
+		StaticTint(pal32[idx]);
+	}
+
+	travelData.anim = CreateAnimations(BAMRes1, Seq1);
+
+	if (travelData.flags & TravelData::PTF_SHADOW) {
+		shadowAnim = CreateAnimations(BAMRes2, Seq2);
+	}
+
+	if (travelData.flags & TravelData::PTF_SMOKE) {
+		GetSmokeAnim();
+	}
+
+	//there is no travel phase, create the projectile right at the target
+	if (ExtFlags & PEF_NO_TRAVEL) {
+		Pos = Destination;
+
+		//the travel projectile should linger after explosion
+		if (ExtFlags & PEF_POP) {
+			//the explosion consists of a pop in/hold/pop out of the travel projectile (dimension door)
+			if (travelData.anim[0] && shadowAnim[0]) {
+				extensionDelay = travelData.anim[0].GetFrameCount() * 2 + shadowAnim[0].GetFrameCount();
+				travelData.anim[0].flags |= Animation::Flags::Once;
+				shadowAnim[0].flags |= Animation::Flags::Once;
+			}
+		} else if (travelData.anim[0]) {
+			extensionDelay = travelData.anim[0].GetFrameCount();
+			travelData.anim[0].flags |= Animation::Flags::Once;
+		}
+	}
+
+	if (travelData.flags & TravelData::PTF_COLOUR) {
+		SetupPalette(travelData.anim, palette, Gradients);
+	} else {
+		palette = core->gamedata->GetPalette(PaletteRes);
+	}
+
+	if (travelData.flags & TravelData::PTF_LIGHT) {
+		light = CreateLight(Size(LightX, LightY), LightZ);
+	}
+
+	auto config = core->GetAudioSettings().ConfigPresetByChannel(SFXChannel::Missile, Pos);
+	if (SFlags & PSF_LOOPING) {
+		config.loop = true;
+	}
+
+	travelData.sound = core->GetAudioPlayback().Play(FiringSound, config);
+
+	//create more projectiles
+	if (ExtFlags & PEF_ITERATION) {
+		CreateIteration();
+	}
 }
 
 Actor* Projectile::GetTarget()
@@ -392,6 +531,21 @@ void Projectile::StopSound()
 	}
 }
 
+void Projectile::UpdateSound()
+{
+	if (!(SFlags & PSF_SOUND2)) {
+		StopSound();
+	}
+	if (!travelData.sound || !travelData.sound->IsPlaying()) {
+		auto config = core->GetAudioSettings().ConfigPresetByChannel(SFXChannel::Missile, Pos);
+		if (SFlags & PSF_LOOPING2) {
+			config.loop = true;
+		}
+
+		travelData.sound = core->GetAudioPlayback().Play(ArrivalSound, config);
+		SFlags |= PSF_SOUND2;
+	}
+}
 
 //control the state change when the projectile reached its target
 //possible actions: vanish, hover over point, explode
@@ -491,7 +645,150 @@ ProjectileState Projectile::EndTravel()
 	}
 }
 
+//Note: trails couldn't be higher than VVC, but this shouldn't be a problem
+int Projectile::AddTrail(const ResRef& BAM, const ieByte* pal) const
+{
+	auto vef = core->gamedata->GetVEFObject(BAM, false);
+	if (!vef) return 0;
 
+	auto sca = vef->GetSingleObject();
+	if (!sca) {
+		return 0;
+	}
+
+	if (pal) {
+		if (ExtFlags & PEF_TINT) {
+			const auto& pal32 = core->GetPalette32(pal[0]);
+			sca->Tint = pal32[PALSIZE / 2];
+			sca->Transparency |= BlitFlags::COLOR_MOD;
+		} else {
+			for (int i = 0; i < 7; i++) {
+				sca->SetPalette(pal[i], 4 + i * PALSIZE);
+			}
+		}
+	}
+	sca->SetOrientation(Orientation);
+	sca->PlayOnce();
+	sca->SetBlend();
+	sca->SetPos(Pos);
+	// oddly, there's no visible difference in setting or not setting sca->ZOffset = ZPos
+	// the heights are still fine even for the large dragon offsets
+	area->AddVVCell(std::move(vef));
+	return sca->GetSequenceDuration(core->Time.defaultTicksPerSec);
+}
+
+ProjectileState Projectile::DoStep()
+{
+	if (pathcounter) {
+		pathcounter--;
+	} else {
+		path.Clear();
+	}
+
+	//intro trailing, drawn only once at the beginning
+	if (pathcounter == 0x7ffe) {
+		for (size_t i = 0; i < travelData.trailSpeed.size(); i++) {
+			if (!travelData.trailSpeed[i] && !travelData.trailBAM[i].IsEmpty()) {
+				extensionDelay = AddTrail(travelData.trailBAM[i], (ExtFlags & PEF_TINT) ? Gradients : nullptr);
+			}
+		}
+	}
+
+	if (!path) {
+		return GetNextTravelState();
+	}
+
+	if (Pos == Destination) {
+		path.Clear();
+		return GetNextTravelState();
+	}
+
+	//don't bug out on 0 smoke frequency like the original IE
+	if ((travelData.flags & TravelData::PTF_SMOKE) && SmokeSpeed && !(pathcounter % SmokeSpeed)) {
+		AddTrail(smokebam, SmokeGrad);
+	}
+
+	for (size_t i = 0; i < travelData.trailSpeed.size(); i++) {
+		if (travelData.trailSpeed[i] && !(pathcounter % travelData.trailSpeed[i])) {
+			AddTrail(travelData.trailBAM[i], (ExtFlags & PEF_TINT) ? Gradients : nullptr);
+		}
+	}
+
+	if (ExtFlags & PEF_LINE) {
+		ProjectileState newState;
+
+		if (Extension) {
+			//transform into an explosive line
+			newState = EndTravel();
+		} else {
+			if (!(ExtFlags & PEF_FREEZE) && travelData.anim[0]) {
+				//switch to 'fading' phase
+				SetDelay(100);
+			}
+			newState = GetNextTravelState();
+		}
+		//don't change position
+		return newState;
+	}
+
+	// path shouldn't be calculated if Speed == 0, so this shouldn't be reached
+	assert(Speed);
+	// calculate delay between moves
+	// good enough? Path has one node per px of distance and
+	// we don't account for diagonals or perspective
+	// ... but we slow it down manually any way
+	unsigned int timePerPx = static_cast<unsigned int>(1 * core->Time.Ticks2Ms(1) / Speed);
+	static constexpr unsigned int slowDownFactor = 2; // TODO: empirical, shouldn't be needed!
+	unsigned int timePerStep = slowDownFactor * std::max(1U, timePerPx);
+	tick_t time = GetMilliseconds();
+
+	auto step = path.begin() + path.currentStep;
+	auto start = step;
+	auto last = --path.end();
+	tick_t count = (time - timeStartStep) / timePerStep;
+	while (step != last && count > 0) {
+		++step;
+		--count;
+		timeStartStep += timePerStep;
+	}
+
+	if (ExtFlags & PEF_CONTINUE) {
+		// check for every step along the way
+		// the test case is lightning bolt, its a long projectile,
+		LineTarget(start, std::next(step));
+	}
+
+	SetOrientation(step->orient, false);
+	Pos = step->point;
+	path.currentStep = step - path.begin();
+
+	if (travelData.sound) {
+		travelData.sound->SetPosition(Pos);
+	}
+
+	if (step == last) {
+		path.Clear();
+		NewOrientation = Orientation;
+		return GetNextTravelState();
+	}
+
+	if (SFlags & PSF_SPARKS) {
+		drawSpark = 1;
+	}
+
+	tick_t delta = time - timeStartStep;
+	auto next = std::next(step);
+	if (next->point.x > step->point.x)
+		Pos.x += (next->point.x - Pos.x) * delta / timePerStep;
+	else
+		Pos.x -= (Pos.x - next->point.x) * delta / timePerStep;
+	if (next->point.y > step->point.y)
+		Pos.y += (next->point.y - Pos.y) * delta / timePerStep;
+	else
+		Pos.y -= (Pos.y - next->point.y) * delta / timePerStep;
+
+	return state;
+}
 
 void Projectile::SetCaster(ieDword caster, int level)
 {
@@ -667,6 +964,48 @@ int Projectile::CalculateTargetFlag() const
 	return flags ^ (GA_NO_ALLY | GA_NO_ENEMY);
 }
 
+//get actors covered in area of trigger radius
+ProjectileState Projectile::CheckTrigger(unsigned int radius)
+{
+	if (state == ProjectileState::AWAITING_TRIGGER) {
+		//special trigger flag, explode only if the trigger animation has
+		//passed a hardcoded sequence number
+		if (Extension->AFlags & PAF_TRIGGER_D && travelData.anim[Orientation]) {
+			int anim = travelData.anim[Orientation].GetCurrentFrameIndex();
+			if (anim < 30) {
+				return state;
+			}
+		}
+	}
+
+	// we can use the normal radius for all, since walls effectively use only half of it
+	if (!(ExtFlags & PEF_WALL)) {
+		radius /= 16;
+	}
+	std::vector<Actor*> actors = area->GetAllActorsInRadius(Pos, CalculateTargetFlag(), radius);
+	bool overlap = false;
+	if (ExtFlags & PEF_WALL) {
+		for (const Actor* actor : actors) {
+			if (Extension->wall.PointIn(actor->Pos)) {
+				overlap = true;
+				break;
+			}
+		}
+	} else {
+		overlap = !actors.empty();
+	}
+	if (overlap) {
+		if (state == ProjectileState::AWAITING_TRIGGER) {
+			extensionDelay = (ExtFlags & PEF_WALL) ? 5 : Extension->Delay;
+			return ProjectileState::EXPLODING;
+		}
+	} else if (state == ProjectileState::EXPLODING && Extension->AFlags & PAF_DELAYED) {
+		//the explosion is revoked
+		return ProjectileState::AWAITING_TRIGGER;
+	}
+
+	return state;
+}
 
 void Projectile::SetEffectsCopy(const EffectQueue& eq, const Point& source)
 {
@@ -1020,6 +1359,51 @@ bool Projectile::IsStillIntact() const
 	return state != ProjectileState::EXPIRED;
 }
 
+Region Projectile::DrawingRegion(const Region& viewPort) const
+{
+	// adjust position for magic missile and the like
+	Point pos = Pos;
+	if (bend && state == ProjectileState::TRAVELLING && Origin != Destination) {
+		pos -= viewPort.origin;
+		BendPosition(pos);
+		pos += viewPort.origin;
+	}
+	Region r(pos, Size());
+	r.y -= ZPos;
+
+	for (const auto& child : children) {
+		r.ExpandToRegion(child.DrawingRegion(viewPort));
+	}
+
+	orient_t face = GetOrientation();
+	const Animation& travel = travelData.anim[face];
+	if (travel) {
+		Region r2 = travel.animArea;
+		r2.origin += Pos;
+		r.ExpandToRegion(r2);
+		// NOTE: fireball: small part of the ball and spread can still be out of the final region
+		// perhaps we need to account for the BAM center coordinates again?
+		// we reuse `travel` for both animations and assuming they're at the same height
+	}
+	const Animation& shadow = shadowAnim[face];
+	if (shadow) {
+		Region r2 = shadow.animArea;
+		r2.origin += Pos;
+		r2.y += ZPos; // always on the ground
+		r.ExpandToRegion(r2);
+	}
+	// we can ignore BAMRes1, BAMRes2, Extension->Spread: used only to create the above two
+	// same for TrailBAMs, smokebam, Extension->VVCRes: used to create standalone VVCs
+
+	if (light) {
+		Region lightArea = light->Frame;
+		lightArea.origin += Pos;
+		lightArea.y += ZPos; // always on the ground
+		r.ExpandToRegion(lightArea);
+	}
+
+	return r;
+}
 
 void Projectile::Draw(const Region& viewport, BlitFlags flags)
 {
@@ -1102,8 +1486,190 @@ void Projectile::SpawnFragments(const Holder<ProjectileExtension>& extension) co
 	}
 }
 
+void Projectile::InitExplodingPhase1() const
+{
+	core->GetAudioPlayback().Play(Extension->SoundRes, AudioPreset::Spatial, SFXChannel::Missile, Pos);
+
+	// play VVC in center
+	if (!(Extension->AFlags & PAF_VVC)) {
+		return;
+	}
+
+	std::unique_ptr<ScriptedAnimation> vvc;
+	auto vef = core->gamedata->GetVEFObject(Extension->VVCRes, false);
+	if (vef) {
+		if (vef->GetSingleObject()) {
+			vvc = vef->GetSingleObjectUptr();
+		} else {
+			vef.reset();
+		}
+	} else {
+		vvc = core->gamedata->GetScriptedAnimation(Extension->VVCRes, false);
+	}
+	if (!vvc) {
+		return;
+	}
+
+	if (Extension->APFlags & APF_VVCPAL) {
+		// if the palette is used as tint (as opposed to clown colorset) tint the vvc
+		if (Extension->APFlags & APF_TINT) {
+			const auto& pal32 = core->GetPalette32(Extension->ExplColor);
+			vvc->Tint = pal32[PALSIZE / 2];
+			vvc->Transparency |= BlitFlags::COLOR_MOD;
+		} else {
+			vvc->SetPalette(Extension->ExplColor);
+		}
+	}
+
+	// if the trail oriented, then the center is oriented too
+	if (ExtFlags & PEF_TRAIL) {
+		vvc->SetOrientation(Orientation);
+	}
+
+	vvc->SetPos(Pos);
+	// iwdee provides some womoon.vvc; if it doesn't work, perhaps limit the following modifications to only bam vefs
+	if (ExtFlags & PEF_WALL) {
+		vvc->SetDefaultDuration(duration - core->GetGame()->GameTime);
+		vvc->SetSound(P_HOLD, Extension->AreaSound);
+	} else {
+		vvc->PlayOnce();
+	}
+
+	vvc->SetBlend();
+	if (vef) {
+		area->AddVVCell(std::move(vef));
+	} else {
+		area->AddVVCell(std::move(vvc));
+	}
+
+	// bg2 comet has the explosion split into two vvcs, with just a starting cycle difference
+	// until we actually need two vvc fields in the extension, let's just hack around it
+	if (Extension->VVCRes == "SPCOMEX1") {
+		auto secondVVC = core->gamedata->GetScriptedAnimation("SPCOMEX2", false);
+		if (secondVVC) {
+			secondVVC->SetPos(Pos);
+			secondVVC->PlayOnce();
+			secondVVC->SetBlend();
+			area->AddVVCell(std::move(secondVVC));
+		}
+	}
+}
 
 constexpr Point ZeroPoint;
+void Projectile::SpawnChild(size_t idx, bool firstExplosion, const Point& offset)
+{
+	int apFlags = Extension->APFlags;
+	ResRef tmp = Extension->Spread;
+	if (apFlags & APF_BOTH && RandomFlip()) {
+		tmp = Extension->Secondary;
+	}
+
+	// create a custom projectile with single traveling effect
+	auto pro = server->CreateDefaultProjectile((unsigned int) ~0);
+	// not setting Caster, so we target the ground (ZPos 0)
+	pro->BAMRes1 = tmp;
+	pro->SetEffects(EffectQueue());
+
+	if (ExtFlags & PEF_TRAIL) {
+		pro->Aim = Aim;
+	}
+	// bg2 cone of cold of course has Aim set to "don't orient" ...
+	// perhaps all PAF_CONE should take Aim into account?
+	if (tmp == "SPCCOLDL") pro->Aim = 5;
+	// it also spawned several children for the same direction slightly shifted
+	// some of them appeared later, some not
+	// we just emulate some of this mess
+	if (firstExplosion && tmp == "SPCCOLDL") {
+		orient_t face = GetOrient(Pos, Destination);
+		Point followerOffset;
+		for (int i = 1; i <= 4; ++i) {
+			followerOffset = OrientedOffset(face, 9 * i);
+			SpawnChild(idx, false, followerOffset);
+		}
+	}
+
+	// calculate the child projectile's target point, it is either
+	// a perimeter or an inside point of the explosion radius
+	int rad = Extension->ExplosionRadius;
+	Point newdest;
+	if (apFlags & APF_FILL) {
+		rad = RAND(1, rad);
+	}
+	int max = 360;
+	int add = 0;
+	if (Extension->AFlags & PAF_CONE) {
+		max = Extension->ConeWidth;
+		add = (Orientation * 45 - max) / 2;
+	}
+	max = RAND(1, max ? max : 90) + add;
+	float_t degree = max * M_PI / 180;
+	newdest.x = (int) -(rad * std::sin(degree));
+	newdest.y = (int) (rad * std::cos(degree));
+	newdest += Destination;
+
+	// these fields and flags are always inherited by all children
+	pro->Speed = Speed;
+	pro->ExtFlags = ExtFlags & (PEF_HALFTRANS | PEF_CYCLE | PEF_RGB);
+	pro->RGB = RGB;
+	pro->ColorSpeed = ColorSpeed;
+
+	if (apFlags & APF_FILL) {
+		// a bit of difference in case crowding is needed
+		// make this a separate flag if speed difference
+		// is not always wanted
+		pro->Speed -= RAND(0, 7);
+
+		int delay = Extension->Delay * extensionExplosionCount;
+		if (apFlags & APF_BOTH && delay) {
+			delay = RAND(0, delay - 1);
+		}
+		// this needs to be commented out for ToB horrid wilting
+		//if(ExtFlags&PEF_FREEZE) {
+		delay += Extension->Delay;
+		//}
+		pro->SetDelay(delay);
+	}
+
+	if (apFlags & APF_FILL) { // add another bit if it turns out we need more control
+		if (firstExplosion) {
+			childLocations.push_back(newdest);
+		} else {
+			newdest = childLocations[idx];
+		}
+	}
+
+	if (apFlags & APF_SCATTER) {
+		pro->MoveTo(area, newdest);
+	} else {
+		pro->MoveTo(area, Pos + offset);
+	}
+	pro->SetTarget(newdest);
+
+	// sets up the gradient color for the explosion animation
+	if (apFlags & (APF_PALETTE | APF_TINT)) {
+		pro->SetGradient(Extension->ExplColor, !(apFlags & APF_PALETTE));
+	}
+	// i'm unsure if we need blending for all anims or just the tinted ones
+	// FIXME: this seems suspect
+	pro->travelData.flags |= TravelData::PTF_TRANS;
+	if (!(ExtFlags & PEF_CYCLE) || (ExtFlags & PEF_RANDOM)) {
+		pro->ExtFlags |= PEF_RANDOM;
+	}
+
+	pro->Update();
+
+	// currently needed by bg2/how Web (less obvious in bg1)
+	// the original hardcoded a cycle switch to 1 or 2 at random when reaching the end, which results in the same frame
+	// TODO: original behaviour was to repeat individually (per-child) not as a whole
+	if (pro->travelData.anim[0] && Extension->APFlags & APF_PLAYONCE) {
+		// set on all orients while we don't force one for single-orientation animations (see CreateOrientedAnimations)
+		for (auto& anim : pro->travelData.anim) {
+			anim.flags |= Animation::Flags::Once;
+		}
+	}
+
+	children.push_back(std::move(*pro));
+}
 
 void Projectile::SpawnChildren()
 {
@@ -1254,8 +1820,31 @@ void Projectile::DrawExplosion(const Region& vp, BlitFlags flags)
 	}
 }
 
+int Projectile::GetTravelPos(orient_t face) const
+{
+	if (travelData.anim[face]) {
+		return travelData.anim[face].GetCurrentFrameIndex();
+	}
+	return 0;
+}
 
+int Projectile::GetShadowPos(orient_t face) const
+{
+	if (shadowAnim[face]) {
+		return shadowAnim[face].GetCurrentFrameIndex();
+	}
+	return 0;
+}
 
+void Projectile::SetFrames(orient_t face, int frame1, int frame2)
+{
+	if (travelData.anim[face]) {
+		travelData.anim[face].SetFrame(frame1);
+	}
+	if (shadowAnim[face]) {
+		shadowAnim[face].SetFrame(frame2);
+	}
+}
 
 void Projectile::DrawLine(const Region& vp, orient_t face, BlitFlags flag)
 {
@@ -1337,6 +1926,99 @@ void Projectile::DrawPopping(orient_t face, const Point& pos, BlitFlags flags, c
 	Draw(frame, pos, flags, popTint);
 }
 
+void Projectile::DrawTravel(const Region& viewport, BlitFlags flags)
+{
+	const Game* game = core->GetGame();
+
+	if (ExtFlags & PEF_HALFTRANS) {
+		flags |= BlitFlags::HALFTRANS;
+	}
+
+	//static tint (use the tint field)
+	if (ExtFlags & PEF_TINT) {
+		flags |= BlitFlags::COLOR_MOD;
+	}
+
+	//Area tint
+	if (travelData.flags & TravelData::PTF_TINT) {
+		tint = area->GetLighting(Pos);
+		tint.a = 255;
+		flags |= BlitFlags::COLOR_MOD;
+	}
+
+	orient_t face = GetNextFace(Orientation, NewOrientation);
+	if (face != Orientation) {
+		SetFrames(face, GetTravelPos(face), GetShadowPos(face));
+	}
+
+	Point pos = Pos - viewport.origin;
+	if (bend && state == ProjectileState::TRAVELLING && Origin != Destination) {
+		BendPosition(pos);
+	}
+
+	// set up the tint for the rest of the blits, but don't overwrite the saved one
+	Color tint2 = tint;
+
+	if (travelData.flags & TravelData::PTF_TINT && game) {
+		game->ApplyGlobalTint(tint2, flags);
+	}
+
+	if (light) {
+		Draw(light, pos, BlitFlags::NONE, tint2);
+	}
+
+	if (ExtFlags & PEF_POP) {
+		DrawPopping(face, pos, flags, tint2);
+		return;
+	}
+
+	if (ExtFlags & PEF_LINE) {
+		DrawLine(viewport, face, flags);
+		return;
+	}
+
+	if (shadowAnim[face]) {
+		Holder<Sprite2D> frame = shadowAnim[face].NextFrame();
+		Draw(frame, pos, flags, tint2);
+	}
+
+	pos.y -= ZPos;
+
+	if (travelData.flags & TravelData::PTF_TRANS) {
+		flags |= BlitFlags::ONE_MINUS_DST;
+	}
+	if (travelData.flags & TravelData::PTF_BLEND) {
+		flags |= BlitFlags::DST;
+	}
+	if (travelData.flags & TravelData::PTF_TRANS_BLEND) {
+		flags |= BlitFlags::SRC;
+	}
+
+	if (ExtFlags & PEF_PILLAR) {
+		//draw all frames simultaneously on top of each other
+		for (int i = 0; i < Aim; i++) {
+			if (travelData.anim[i]) {
+				Holder<Sprite2D> frame = travelData.anim[i].NextFrame();
+				Draw(frame, pos, flags, tint2);
+				pos.y -= frame->Frame.y;
+			}
+		}
+	} else if (travelData.anim[face]) {
+		Holder<Sprite2D> frame;
+		if (game && game->IsTimestopActive() && !(travelData.flags & TravelData::PTF_TIMELESS)) {
+			frame = travelData.anim[face].LastFrame();
+			flags |= BlitFlags::GREY; // move higher if it interferes with other tints badly
+		} else {
+			frame = travelData.anim[face].NextFrame();
+		}
+		Draw(frame, pos, flags, tint2);
+	}
+
+	if (drawSpark) {
+		area->Sparkle(0, SparkColor, SPARKLE_EXPLOSION, pos, 0, ZPos);
+		drawSpark = 0;
+	}
+}
 
 int Projectile::GetZPos() const
 {

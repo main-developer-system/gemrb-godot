@@ -48,12 +48,6 @@ void Map::DrawMap(const Region& viewport, FogRenderer& fogRenderer, uint32_t dFl
 	ReportUnported("Map::DrawMap");
 }
 
-Actor* Map::GetActorByResource(const ResRef& resref) const
-{
-	ReportUnported("Map::GetActorByResource");
-	return {};
-}
-
 void Map::PlayAreaSong(AreaSong SongType, bool restart, bool hard) const
 {
 	ReportUnported("Map::PlayAreaSong");

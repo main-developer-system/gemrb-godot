@@ -52,6 +52,8 @@ public:
 	}
 	// NUL terminated only for a ResRef made as one (not one read through a script union)
 	const char* c_str() const { return chars; }
+	// GemRB's ResRef converts to its StringView (functional casts in the ported code)
+	explicit operator std::string_view() const { return std::string_view(chars); }
 	// lowercased here too: a ResRef read through a script parameter union keeps the
 	// script's case, and GemRB compares resrefs without case
 	// GemRB FixedSizeString's raw buffer access, for the text parser

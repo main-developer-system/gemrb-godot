@@ -748,6 +748,8 @@ public:
 	void Response(int type) const;
 	tick_t ReactToDeath(const ieVariable& deadname) const;
 	void IncrementDeathVariable(Game::kaputz_t& vars, const char* format, StringView name) const;
+	// GemRB passes its run-time format type here too (Interface::GetDeathVarFormat)
+	void IncrementDeathVariable(Game::kaputz_t& vars, RuntimeFormat format, StringView name) const { IncrementDeathVariable(vars, format.f, name); }
 	/* sends trigger_died to everyone in visual range */
 	void SendDiedTrigger() const;
 	/* called when someone talks to Actor */

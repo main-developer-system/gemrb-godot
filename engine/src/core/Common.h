@@ -343,6 +343,13 @@ public:
 		if (sv.length() > N) return false;
 		return strncasecmp(buf, sv.data(), sv.length()) == 0;
 	}
+	// GemRB's ResRef is one of its string types: BeginsWith takes it too
+	template<typename S>
+		requires requires(const S& s) { s.c_str(); }
+	bool BeginsWith(const S& s) const noexcept
+	{
+		return BeginsWith(std::string_view(s.c_str()));
+	}
 	std::string_view view() const { return { buf, length() }; }
 	std::string str() const { return std::string(view()); }
 	const char* c_str() const { return buf; }

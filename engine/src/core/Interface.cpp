@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+#include "EffectQueue.h"
 #include "Store.h"
 #include "DialogMgr.h"
 #include "Dialog.h"
@@ -157,6 +158,9 @@ void Interface::Init(GameData& gd)
 	// GemRB's start screen begins a new game with GemRB.LoadGame(None): the default game
 	// (baldur.gam and the world map), so the game has the data's own version and party data.
 	// The viewer starts in a game, so it is loaded here.
+	// GemRB loads its plugins (the FXOpcodes initializer registers the effect opcodes)
+	// before any game
+	RegisterCoreOpcodes();
 	LoadGame(nullptr, GAMVersion::GemRB);
 }
 
@@ -359,6 +363,7 @@ bool Interface::IsAvailable(int filetype) const
 		case IE_WED_CLASS_ID:
 		case IE_ITM_CLASS_ID:
 		case IE_EFF_CLASS_ID:
+		case IE_PRO_CLASS_ID:
 			return true;
 		default:
 			return false;

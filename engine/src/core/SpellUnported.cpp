@@ -13,17 +13,13 @@
 
 #include "script/ScriptUnported.h"
 
+#include <cstdlib>
+
 namespace ie {
 
 void Spell::AddCastingGlow(EffectQueue* fxqueue, ieDword duration, int gender) const
 {
 	ReportUnported("Spell::AddCastingGlow");
-}
-
-unsigned int Spell::GetCastingDistance(Scriptable* Sender) const
-{
-	ReportUnported("Spell::GetCastingDistance");
-	return {};
 }
 
 } // namespace ie

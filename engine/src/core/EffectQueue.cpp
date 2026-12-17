@@ -45,8 +45,98 @@ void EffectQueue_RegisterOpcodes(int count, const EffectDesc* opcodes)
 	});
 }
 
+// ---- ours (tools/port_replace.py, deferred/EffectQueue.port-replace.cpp)
+// replaces: static EffectDesc* FindEffect(
+// our StringView is std::string_view, which has no c_str: the key is copied first
+static EffectDesc* FindEffect(StringView effectname)
+{
+	const std::string name(effectname); // a NUL-terminated key for bsearch
+	if (effectname.empty() || effectnames.empty()) {
+		return nullptr;
+	}
 
+	void* tmp = bsearch(name.c_str(), effectnames.data(), effectnames.size(), sizeof(EffectDesc), [](const void* a, const void* b) {
+		return stricmp((const char*) a, ((const EffectDesc*) b)->Name);
+	});
 
+	if (!tmp) {
+		Log(LogLevel::Warning, "EffectQueue", "Couldn't assign effect: {}", effectname);
+	}
+	return (EffectDesc*) tmp;
+}
+// ---- end of ours
+
+void Globals::Init(bool clear)
+{
+	pstflags = core->HasFeature(GFFlags::PST_STATE_FLAGS);
+	iwd2fx = core->HasFeature(GFFlags::ENHANCED_EFFECTS);
+
+	int eT = core->LoadSymbol("effects");
+	if (eT < 0) {
+		error("EffectQueue", "A critical scripting file is missing!");
+	}
+	auto effectsTable = core->GetSymbol(eT);
+	if (!effectsTable) {
+		error("EffectQueue", "A critical scripting file is damaged!");
+	}
+
+	if (clear) {
+		Opcodes.fill({});
+	}
+
+	AutoTable efftextTable = core->gamedata->LoadTable("efftext");
+	int maxOpcode = core->GetDictionary().Get("MaxFXOpcode", 999999);
+	for (int i = 0; i < MAX_EFFECTS; i++) {
+		const auto& effectname = effectsTable->GetValue(i);
+		if (effectname.empty()) continue; // past the table size or undefined effect
+
+		EffectDesc* poi = FindEffect(effectname);
+		assert(poi != nullptr);
+
+		// make sure the opcode is within original engine limits for save compatibility
+		if (i > maxOpcode) {
+			// this is fine for effects that don't linger
+			// but we don't have a good way of detecting that
+			//Log(LogLevel::Debug, "EffectQueue", "Opcode {} '{}' is higher than the original max {}! Saves will be incompatible", i, effectname, maxOpcode);
+		}
+
+		Opcodes[i] = *poi;
+
+		// reverse linking opcode number
+		// using this unused field
+		if (poi->opcode != -1 && effectname[0] != '*' && !clear) {
+			error("EffectQueue", "Clashing Opcodes FN: {} vs. {}, {}", i, poi->opcode, effectname);
+		}
+		poi->opcode = i;
+
+		if (!efftextTable) continue;
+		TableMgr::index_t row = efftextTable->GetRowCount();
+		while (row--) {
+			const char* ret = efftextTable->GetRowName(row).c_str();
+			int val;
+			if (valid_signednumber(ret, val) && (i == val)) {
+				Opcodes[i].Strref = efftextTable->QueryFieldAsStrRef(row, 1);
+				break;
+			} else {
+				Opcodes[i].Strref = ieStrRef::INVALID;
+			}
+		}
+	}
+	core->DelSymbol(eT);
+}
+
+// nonstatic, this actually depends on Globals() indirectly
+void Globals::ResolveEffectRefImp(EffectRef& effectReference) const
+{
+	if (effectReference.opcode == -1) {
+		const EffectDesc* ref = FindEffect(StringView(effectReference.Name));
+		if (ref && ref->opcode >= 0) {
+			effectReference.opcode = ref->opcode;
+			return;
+		}
+		effectReference.opcode = -2;
+	}
+}
 
 static EffectRef fx_unsummon_creature_ref = { "UnsummonCreature", -1 };
 static EffectRef fx_ac_vs_creature_type_ref = { "ACVsCreatureType", -1 };
@@ -1931,6 +2021,27 @@ bool EffectQueue::WeaponImmunity(int enchantment, ieDword weapontype) const
 	return WeaponImmunity(fx_weapon_immunity_ref.opcode, enchantment, weapontype);
 }
 
+void EffectQueue::AddWeaponEffects(EffectQueue* fxqueue, EffectRef& fx_ref, ieDword param2) const
+{
+	Globals::ResolveEffectRef(fx_ref);
+	if (fx_ref.opcode < 0) {
+		return;
+	}
+
+	ieDword opcode = fx_ref.opcode;
+	Point p(-1, -1);
+
+	for (const auto& fx : effects) {
+		MATCH_OPCODE()
+		MATCH_LIVE_FX()
+		if (!param2 && fx.Parameter2 != param2) continue;
+
+		auto fx2 = core->GetEffect(fx.Resource, fx.Power, p);
+		if (!fx2) continue;
+		fx2->Target = FX_TARGET_PRESET;
+		fxqueue->AddEffect(std::move(fx2), true);
+	}
+}
 
 // figure out how much damage reduction applies for a given weapon enchantment and damage type
 int EffectQueue::SumDamageReduction(EffectRef& effectReference, ieDword weaponEnchantment, int& total) const

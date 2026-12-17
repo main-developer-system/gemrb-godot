@@ -24,22 +24,6 @@
 
 namespace ie {
 
-void Scriptable::DisplaySpellCastMessage(ieDword tgt, const Spell* spl) const
-{
-	ReportUnported("Scriptable::DisplaySpellCastMessage");
-}
-
-void Scriptable::SpellcraftCheck(const Actor* caster, const ResRef& spellRef)
-{
-	ReportUnported("Scriptable::SpellcraftCheck");
-}
-
-int Scriptable::CheckWildSurge()
-{
-	ReportUnported("Scriptable::CheckWildSurge");
-	return {};
-}
-
 bool Scriptable::HandleHardcodedSurge(const ResRef& surgeSpell, const Spell* spl, Actor* caster)
 {
 	ReportUnported("Scriptable::HandleHardcodedSurge");

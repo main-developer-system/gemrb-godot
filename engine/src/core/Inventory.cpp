@@ -2189,6 +2189,34 @@ int Inventory::InBackpack(int slot) const
 	return slot >= SLOT_INV && slot <= LAST_INV;
 }
 
+void Inventory::EnforceUsability()
+{
+	size_t maxSlot = Slots.size();
+	for (size_t i = 0; i < maxSlot; i++) {
+		CREItem* itm = Slots[i];
+		if (!itm) continue;
+		if (InBackpack(i)) continue;
+
+		const Item* item = core->gamedata->GetItem(itm->ItemResRef, true);
+		if (!item) continue;
+
+		// use CanUseItemType if this turns out to be insufficient
+		HCStrings idx = Owner->Unusable(item);
+		core->gamedata->FreeItem(item, itm->ItemResRef, false);
+		if (idx == HCStrings::count) continue;
+
+		// pst-only feedback: unusable item placed {in backpack, on the ground}
+		itm = RemoveItem(i);
+		if (AddSlotItem(itm, SLOT_ONLYINVENTORY) == ASI_SUCCESS) {
+			String msg = core->GetString(HCStrings::UnusableDroppedBag);
+			Owner->overHead.SetText(std::move(msg), true, true, ColorWhite);
+		} else {
+			DropItemAtLocation(i, 0, Owner->GetCurrentArea(), Owner->Pos);
+			String msg = core->GetString(HCStrings::UnusableDroppedGround);
+			Owner->overHead.SetText(std::move(msg), true, true, ColorWhite);
+		}
+	}
+}
 
 void Inventory::ResolveItemExpiry(const ieDword hour) const
 {

@@ -10,6 +10,7 @@
 #include "Game.h"
 #include "GameData.h"
 #include "Interface.h"
+#include "Light.h"
 #include "Sprite2D.h"
 
 #include "Log.h"
@@ -252,6 +253,25 @@ void ScriptedAnimation::SetFullPalette(int idx)
 	//no need to call twin
 }
 
+void ScriptedAnimation::SetPalette(int gradient, int start)
+{
+	//get a palette
+	GetPaletteCopy();
+	if (!palette)
+		return;
+	//default start
+	if (start == -1) {
+		start = 4;
+	}
+
+	constexpr int PALSIZE = 12;
+	const auto& pal16 = core->GetPalette16(gradient);
+	palette->CopyColors(start, &pal16[0], &pal16[PALSIZE]);
+
+	if (twin) {
+		twin->SetPalette(gradient, start);
+	}
+}
 
 Animation::index_t ScriptedAnimation::GetCurrentFrame() const
 {
@@ -303,6 +323,88 @@ void ScriptedAnimation::SetOrientation(orient_t orientation)
 	}
 }
 
+bool ScriptedAnimation::UpdatePhase()
+{
+	const Game* game = core->GetGame();
+
+	if (justCreated) {
+		if (Phase == P_NOTINITED) {
+			Log(LogLevel::Error, "ScriptedAnimation", "Not fully initialised VVC!");
+			return true;
+		}
+		tick_t time = GetMilliseconds();
+		if (starttime == 0) {
+			starttime = time;
+		}
+		tick_t inc = 0;
+		if ((time - starttime) >= tick_t(1000 / FrameRate)) {
+			inc = (time - starttime) * FrameRate / 1000;
+			starttime += inc * 1000 / FrameRate;
+		}
+
+		if (Delay >= inc) {
+			Delay -= inc;
+			return false;
+		}
+		Delay = 0;
+
+		if (SequenceFlags & IE_VVC_LIGHTSPOT) {
+			light = CreateLight(Size(LightX, LightY), LightZ);
+		}
+
+		if (Duration != 0xffffffff) {
+			Duration += core->GetGame()->GameTime;
+		}
+
+		justCreated = false;
+	}
+
+	// if we're looping forever and we didn't get 'bumped' by an effect
+	if (effect_owned && (SequenceFlags & IE_VVC_LOOP) && Duration == 0xffffffff && !active) {
+		PlayOnce();
+	}
+
+retry:
+	if (Phase > P_RELEASE) {
+		return true;
+	}
+
+	auto& anim = anims[Phase * MAX_ORIENT + Orientation];
+	if (!anim) {
+		IncrementPhase();
+		goto retry;
+	}
+
+	if (game->IsTimestopActive()) {
+		return false;
+	}
+
+	auto frame = anim->NextFrame();
+
+	//explicit duration
+	if (Phase == P_HOLD && game->GameTime > Duration) {
+		IncrementPhase();
+		goto retry;
+	}
+	if (SequenceFlags & IE_VVC_FREEZE) {
+		return false;
+	}
+
+	//automatically slip from onset to hold to release
+	if (!frame || anim->endReached) {
+		//this section implements the freeze fading effect (see ice dagger)
+		if (frame && Fade && Tint.a && (Phase == P_HOLD)) {
+			if (Tint.a <= Fade) {
+				return true;
+			}
+			Tint.a -= Fade;
+			return false;
+		}
+		IncrementPhase();
+		goto retry;
+	}
+	return false;
+}
 
 void ScriptedAnimation::StopSound()
 {

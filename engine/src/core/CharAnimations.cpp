@@ -2977,6 +2977,11 @@ Palette SetupGlobalRGBModification(const std::shared_ptr<Palette>& src, const RG
 	return pal;
 }
 
+Palette SetupPaperdollColours(const ieDword* colors, unsigned int type) noexcept
+{
+	return SetupPaperdollColours(*core->gamedata, colors, type);
+}
+
 Palette SetupPaperdollColours(const GameData& gd, const ieDword* colors, unsigned int type) noexcept
 {
 	unsigned int s = Clamp<ieDword>(8 * type, 0, 8 * sizeof(ieDword) - 1);

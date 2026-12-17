@@ -61,19 +61,11 @@ int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
-
 void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("Activate");
-}
-
-void GameScript::AddXPObject(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AddXPObject");
 }
 
 void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
@@ -82,7 +74,6 @@ void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
 	(void) parameters;
 	ReportUnported("AmbientActivate");
 }
-
 
 void GameScript::CreateCreatureObject(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -98,109 +89,11 @@ void GameScript::Deactivate(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("Deactivate");
 }
 
-void GameScript::DemoEnd(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DemoEnd");
-}
-
-void GameScript::DisplayMessage(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisplayMessage");
-}
-
-void GameScript::DisplayString(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisplayString");
-}
-
-void GameScript::DisplayStringHead(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisplayStringHead");
-}
-
-void GameScript::DisplayStringHeadOwner(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisplayStringHeadOwner");
-}
-
-void GameScript::DisplayStringNoName(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisplayStringNoName");
-}
-
-void GameScript::DisplayStringNoNameHead(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisplayStringNoNameHead");
-}
-
-void GameScript::DisplayStringWait(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("DisplayStringWait");
-}
-
 void GameScript::ExportParty(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("ExportParty");
-}
-
-void GameScript::FloatMessageFixedRnd(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("FloatMessageFixedRnd");
-}
-
-void GameScript::FloatMessageRnd(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("FloatMessageRnd");
-}
-
-void GameScript::ForceSpell(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ForceSpell");
-}
-
-void GameScript::ForceSpellRange(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ForceSpellRange");
-}
-
-void GameScript::ForceSpellPoint(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ForceSpellPoint");
-}
-
-void GameScript::ForceSpellPointRange(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ForceSpellPointRange");
 }
 
 void GameScript::IncrementKillStat(Scriptable* Sender, Holder<Action> parameters)
@@ -230,20 +123,6 @@ void GameScript::MoveToCampaign(Scriptable* /*Sender*/, Holder<Action> parameter
 	ReportUnported("MoveToCampaign");
 }
 
-void GameScript::PickPockets(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PickPockets");
-}
-
-void GameScript::PickUpItem(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PickUpItem");
-}
-
 void GameScript::PlaySequence(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -256,48 +135,6 @@ void GameScript::PlaySequenceGlobal(Scriptable* Sender, Holder<Action> parameter
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("PlaySequenceGlobal");
-}
-
-void GameScript::PlaySound(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PlaySound");
-}
-
-void GameScript::QuitGame(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("QuitGame");
-}
-
-void GameScript::ReallyForceSpell(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ReallyForceSpell");
-}
-
-void GameScript::ReallyForceSpellDead(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ReallyForceSpellDead");
-}
-
-void GameScript::ReallyForceSpellPoint(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ReallyForceSpellPoint");
-}
-
-void GameScript::SaveGame(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SaveGame");
 }
 
 void GameScript::SetPCStatsTokens(Scriptable* Sender, Holder<Action> parameters)
@@ -319,20 +156,6 @@ void GameScript::SetNamelessDeathParty(Scriptable* Sender, Holder<Action> parame
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("SetNamelessDeathParty");
-}
-
-void GameScript::SetTextColor(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetTextColor");
-}
-
-void GameScript::SetTokenGlobal(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetTokenGlobal");
 }
 
 void GameScript::SetupWish(Scriptable* Sender, Holder<Action> parameters)
@@ -362,34 +185,6 @@ void GameScript::SoundActivate(Scriptable* Sender, Holder<Action> parameters)
 	ReportUnported("SoundActivate");
 }
 
-void GameScript::Spell(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Spell");
-}
-
-void GameScript::SpellNoDec(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SpellNoDec");
-}
-
-void GameScript::SpellPoint(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SpellPoint");
-}
-
-void GameScript::SpellPointNoDec(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SpellPointNoDec");
-}
-
 void GameScript::StartCutSceneEx(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
@@ -402,21 +197,6 @@ void GameScript::StartSong(Scriptable* Sender, Holder<Action> parameters)
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("StartSong");
-}
-
-
-void GameScript::VerbalConstant(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("VerbalConstant");
-}
-
-void GameScript::VerbalConstantHead(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("VerbalConstantHead");
 }
 
 } // namespace ie

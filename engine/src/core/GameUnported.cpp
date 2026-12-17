@@ -42,12 +42,6 @@ bool Game::CheckForReplacementActor(size_t i)
 	return {};
 }
 
-bool Game::AddJournalEntry(ieStrRef strRef, JournalSection section, ieByte group, ieStrRef feedback)
-{
-	ReportUnported("Game::AddJournalEntry");
-	return {};
-}
-
 bool Game::EveryoneDead() const
 {
 	ReportUnported("Game::EveryoneDead");

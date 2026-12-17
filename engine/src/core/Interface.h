@@ -12,6 +12,7 @@
 #include "Plugin.h"
 #include "ResourceSource.h"
 #include "StringMgr.h"
+#include "TlkFile.h"
 #include "Tables.h"
 #include "Audio.h"
 #include "Orientation.h"
@@ -536,6 +537,14 @@ public:
 	void SetupLoadGame(Holder<SaveGame> save, GAMVersion verOverride);
 	void LoadGame(Holder<SaveGame> save, GAMVersion verOverride);
 	void QuitGame(int backtomain);
+	// GemRB Interface.cpp (InterfaceRules.cpp): used by the effect opcodes
+	Actor* SummonCreature(const ResRef& resource, const ResRef& animRes, Scriptable* Owner, const Actor* target, const Point& position, int eamod, int level, std::unique_ptr<Effect> fx, bool sexmod = true);
+	std::unique_ptr<Effect> GetEffect(const ResRef& resname, int level, const Point& p);
+	void GetResRefFrom2DA(const ResRef& resref, ResRef& resource1, ResRef& resource2, ResRef& resource3) const;
+	const std::vector<ieDword>* GetListFrom2DA(const ResRef& resref);
+	std::vector<ieDword> GetListFrom2DAInternal(const ResRef& resref) const;
+	int ResolveStatBonus(const Actor* actor, const ResRef& tableName, ieDword flags = 0, int value = 0);
+	StringMap<std::vector<ieDword>> lists;
 	int SwapoutArea(Map* map) const;
 	int WriteGame(const path_t& folder);
 	int WriteWorldMap(const path_t& folder);
@@ -591,6 +600,13 @@ public:
 	int LoadSymbol(const ResRef& name);
 	PluginHolder<SymbolMgr> GetSymbol(int index) const { return index >= 0 && size_t(index) < symbols.size() ? symbols[size_t(index)] : nullptr; }
 	std::vector<std::shared_ptr<IdsTable>> symbols;
+	// GemRB Interface::DelSymbol: frees an IDS table loaded with LoadSymbol
+	bool DelSymbol(unsigned int index)
+	{
+		if (index >= symbols.size() || !symbols[index]) return false;
+		symbols[index].reset();
+		return true;
+	}
 	// Interface::GetDeathVarFormat: the global a creature's death counts in
 	static RuntimeFormat GetDeathVarFormat() { return { deathVarFormat }; }
 	static inline const char* deathVarFormat = "SPRITE_IS_DEAD{}";

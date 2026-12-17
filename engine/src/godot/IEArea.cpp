@@ -2,6 +2,7 @@
 #include "WorldMap.h"
 #include "Interface.h"
 #include "IEArea.h"
+#include "EffectQueue.h"
 #include "TextArea.h"
 #include "guiscripts/GUIScripts.h"
 
@@ -262,6 +263,42 @@ void IEArea::GUIFrame()
 		ie::core->winmgr->DrawWindows();
 		ie::VideoDriver->SwapBuffers(0);
 	}
+}
+
+int IEArea::get_pc_stat(int slot, int stat, bool base) const
+{
+	ie::Game* game = ie::core->GetGame();
+	const ie::Actor* pc = game ? game->FindPC(slot) : nullptr;
+	if (!pc) return -1;
+	return int(base ? pc->GetBase(unsigned(stat)) : pc->GetStat(unsigned(stat)));
+}
+
+int IEArea::apply_pc_effect(int slot, const String& effect, int param1, int param2, int timing, int duration)
+{
+	ie::Game* game = ie::core->GetGame();
+	ie::Actor* pc = game ? game->FindPC(slot) : nullptr;
+	if (!pc) return -1;
+	const std::string name = Std(effect);
+	ie::EffectRef ref { name.c_str(), -1 };
+	auto fx = ie::EffectQueue::CreateEffect(ref, ie::ieDword(param1), ie::ieDword(param2), ie::ieWord(timing));
+	if (!fx) return -2;
+	fx->Duration = ie::ieDword(duration);
+	fx->Target = FX_TARGET_PRESET;
+	return ie::core->ApplyEffect(std::move(fx), pc, pc);
+}
+
+PackedStringArray IEArea::get_pc_effects(int slot) const
+{
+	PackedStringArray out;
+	ie::Game* game = ie::core->GetGame();
+	const ie::Actor* pc = game ? game->FindPC(slot) : nullptr;
+	if (!pc) return out;
+	out.push_back("id " + String::num_int64(pc->GetGlobalID()) + " " + String(pc->GetScriptName().c_str()));
+	auto it = pc->fxqueue.GetFirstEffect();
+	while (const ie::Effect* fx = pc->fxqueue.GetNextEffect(it)) {
+		out.push_back(String::num_int64(fx->Opcode) + "/" + String(fx->SourceRef.c_str()));
+	}
+	return out;
 }
 
 Vector2i IEArea::get_protagonist_position() const
@@ -1418,6 +1455,9 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_regions"), &IEArea::get_regions);
 	ADD_SIGNAL(MethodInfo("game_reset"));
 	ClassDB::bind_method(D_METHOD("get_protagonist_position"), &IEArea::get_protagonist_position);
+	ClassDB::bind_method(D_METHOD("get_pc_stat", "slot", "stat", "base"), &IEArea::get_pc_stat);
+	ClassDB::bind_method(D_METHOD("get_pc_effects", "slot"), &IEArea::get_pc_effects);
+	ClassDB::bind_method(D_METHOD("apply_pc_effect", "slot", "effect", "param1", "param2", "timing", "duration"), &IEArea::apply_pc_effect);
 	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
 	ClassDB::bind_method(D_METHOD("open_window", "pack", "id", "position"), &IEArea::open_window);

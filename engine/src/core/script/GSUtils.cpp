@@ -413,7 +413,132 @@ static bool GetItemContainer(CREItem& itemslot2, const Inventory* inventory, con
 	return false;
 }
 
+void DisplayStringCoreVC(Scriptable* Sender, Verbal vc, int flags)
+{
+	//no one hears you when you are in the Limbo!
+	if (!Sender || !Sender->GetCurrentArea()) {
+		return;
+	}
 
+	Log(LogLevel::Message, "GameScript", "Displaying string on: {}", Sender->GetScriptName());
+
+	ieStrRef Strref = ieStrRef::INVALID;
+	flags |= DS_CONST;
+
+	const Actor* actor = Scriptable::As<Actor>(Sender);
+	if (!actor) {
+		Log(LogLevel::Error, "GameScript", "Verbal constant not supported for non actors!");
+		return;
+	}
+
+	Strref = actor->GetVerbalConstant(vc);
+	if (Strref == ieStrRef::INVALID || (actor->GetStat(IE_MC_FLAGS) & MC_EXPORTABLE)) {
+		//get soundset based string constant
+		ResRef soundRef;
+		actor->GetVerbalConstantSound(soundRef, vc, flags & DS_RESOLVED);
+		std::string sound;
+		if (actor->PCStats && actor->PCStats->SoundFolder[0]) {
+			sound = std::format("{}{}{}", fmt::WideToChar { actor->PCStats->SoundFolder }, PathDelimiter, soundRef);
+		} else {
+			sound = soundRef.c_str();
+		}
+		return DisplayStringCore(Sender, Strref, flags, sound.c_str());
+	}
+	DisplayStringCore(Sender, Strref, flags);
+}
+
+void DisplayStringCore(Scriptable* const Sender, ieStrRef Strref, int flags, const char* soundpath)
+{
+	if (Strref == ieStrRef::INVALID && soundpath == nullptr) return;
+
+	// Check if subtitles are not enabled
+	ieDword charactersubtitles = core->GetDictionary().Get("Subtitles", 0);
+
+	// display the verbal constants in the console; some callers force this themselves
+	if (charactersubtitles) {
+		// to avoid spam in Saradush while subtitles are enabled, skip printing to MSGWIN if too far
+		if (!(flags & DS_HEAD) || Sender->GetCurrentArea()->IsVisible(Sender->Pos)) {
+			flags |= DS_CONSOLE;
+		}
+	}
+
+	// PST does not echo verbal constants in the console, their strings
+	// actually contain development related identifying comments
+	// thus the console flag is unset.
+	// The console flag is also unset when we get a string from an ACTOR without
+	// subtitles enabled, but e.g. AREA strings should still be displayed.
+	if (core->HasFeature(GFFlags::ONSCREEN_TEXT) || (Sender->Type == ST_ACTOR && !charactersubtitles)) {
+		flags &= ~DS_CONSOLE;
+	}
+
+	ResRef buffer;
+	if (soundpath == nullptr || soundpath[0] == '\0') {
+		StringBlock sb = core->strings->GetStringBlock(Strref, STRING_FLAGS::RESOLVE_TAGS);
+		if (!sb.Sound.IsEmpty()) {
+			buffer = sb.Sound;
+			soundpath = buffer.c_str();
+		}
+		if (!sb.text.empty()) {
+			if (flags & DS_CONSOLE) {
+				//can't play the sound here, we have to delay action
+				//and for that, we have to know how long the text takes
+				if (flags & DS_NONAME) {
+					displaymsg->DisplayString(sb.text);
+				} else {
+					// Default color is white, color for party is different.
+					Actor* actor = Scriptable::As<Actor>(Sender);
+					auto color = GUIColors::MSG;
+					if (actor && actor->InParty) {
+						color = GUIColors::MSGPARTY;
+					}
+					displaymsg->DisplayStringName(Strref, color, Sender, STRING_FLAGS::NONE);
+				}
+			}
+			if (flags & (DS_HEAD | DS_AREA)) {
+				Sender->overHead.SetText(sb.text, true, flags & DS_APPEND);
+				if (flags & DS_AREA) {
+					Sender->overHead.FixPos(Sender->Pos);
+				}
+			}
+		}
+	}
+
+	if (soundpath && soundpath[0] && !(flags & DS_SILENT)) {
+		Actor* actor = Scriptable::As<Actor>(Sender);
+		SFXChannel channel = SFXChannel::Dialog;
+		if (flags & DS_CONST && actor) {
+			if (actor->InParty > 0) {
+				channel = SFXChannel(ieByte(SFXChannel::Char0) + actor->InParty - 1);
+			} else if (actor->GetStat(IE_EA) >= EA_EVILCUTOFF) {
+				channel = SFXChannel::Monster;
+			}
+		}
+		auto config = core->GetAudioSettings().ConfigPresetEnvVoice(channel);
+
+		// Spatial unless PC, cutscene or dialog
+		if (actor && !actor->InParty && !core->InCutSceneMode() && !core->GetGameControl()->InDialog()) {
+			config = core->GetAudioSettings().ConfigPresetSpatialVoice(channel, Sender->Pos);
+		}
+
+		tick_t length = 0;
+		if (flags & DS_SPEECH) {
+			length = core->GetAudioPlayback().PlaySpeech(StringView(soundpath), config, !(flags & DS_QUEUE));
+		} else {
+			auto handle = core->GetAudioPlayback().Play(StringView(soundpath), config);
+			if (handle) {
+				length = handle->GetLengthMs();
+			}
+		}
+		tick_t counter = (core->Time.defaultTicksPerSec * length) / 1000;
+
+		if (actor && length > 0 && flags & DS_CIRCLE) {
+			actor->SetAnimatedTalking(length);
+		}
+
+		if ((counter != 0) && (flags & DS_WAIT))
+			Sender->SetWait(counter);
+	}
+}
 
 int CanSee(const Scriptable* Sender, const Scriptable* target, bool range, int seeflag, bool halveRange)
 {
@@ -1969,9 +2094,333 @@ Gem_Polygon* GetPolygon2DA(ieDword index)
 	return polygons[index];
 }
 
+static bool InterruptSpellcasting(Scriptable* Sender)
+{
+	Actor* caster = Scriptable::As<Actor>(Sender);
+	if (!caster) return false;
+
+	// ouch, we got hit
+	if (Sender->InterruptCasting) {
+		if (caster->InParty) {
+			displaymsg->DisplayConstantString(HCStrings::SpellDisrupted, GUIColors::WHITE, Sender);
+		} else {
+			displaymsg->DisplayConstantStringName(HCStrings::SpellFailed, GUIColors::WHITE, Sender);
+		}
+		DisplayStringCoreVC(Sender, Verbal::SpellDisrupted, DS_CONSOLE);
+		return true;
+	}
+
+	// abort casting on invisible or dead targets
+	// not all spells should be interrupted on death - some for chunking, some for raising the dead
+	if (Sender->objects.LastSpellTarget) {
+		const Actor* target = core->GetGame()->GetActorByGlobalID(Sender->objects.LastSpellTarget);
+		if (!target) return false; // shouldn't happen, though perhaps it would be better to return true
+
+		ieDword state = target->GetStat(IE_STATE_ID);
+		if (!(state & STATE_DEAD) || (state & ~(STATE_PETRIFIED | STATE_FROZEN)) != state) {
+			return false;
+		}
+
+		const Spell* spl = core->gamedata->GetSpell(Sender->SpellResRef, true);
+		if (!spl) return false;
+
+		const SPLExtHeader* seh = spl->GetExtHeader(0); // potentially wrong, but none of the existing spells is problematic
+		bool invalidTarget = seh && seh->Target != TARGET_DEAD;
+		core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+		if (!invalidTarget) return false;
+
+		if (caster->InParty) {
+			core->Autopause(AUTOPAUSE::NOTARGET, caster);
+		}
+		caster->SetStance(IE_ANI_READY);
+		return true;
+	}
+	return false;
+}
+
+// shared spellcasting action code for casting on scriptables
+void SpellCore(Scriptable* Sender, Holder<Action>parameters, int flags)
+{
+	ResRef spellResRef;
+	int level = 0;
+	static bool third = core->HasFeature(GFFlags::RULES_3ED);
+
+	// handle iwd2 marked spell casting (MARKED_SPELL is 0)
+	// NOTE: supposedly only casting via SpellWait checks this, so refactor if needed
+	if (third && parameters->int0Parameter == 0 && parameters->resref0Parameter.IsEmpty()) {
+		if (!Sender->objects.LastMarkedSpell) {
+			// otherwise we spam a lot
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+		ResolveSpellName(spellResRef, Sender->objects.LastMarkedSpell);
+	}
+
+	//resolve spellname
+	if (spellResRef.IsEmpty() && !ResolveSpellName(spellResRef, parameters)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	} else {
+		if (Sender->SpellResRef.IsEmpty() || Sender->SpellResRef != spellResRef) {
+			if (Sender->CurrentActionTicks) {
+				Log(LogLevel::Warning, "GameScript", "SpellCore: Action ({}) lost spell somewhere!", parameters->actionID);
+			}
+			Sender->SetSpellResRef(spellResRef);
+		}
+	}
+	if (!Sender->CurrentActionTicks) {
+		parameters->int2Parameter = 1;
+	}
+
+	// use the passed level instead of the caster's casting level
+	// if it's still 0 afterwards, it will revert to the caster's level
+	if (flags & SC_SETLEVEL) {
+		if (parameters->resref0Parameter.IsEmpty()) {
+			level = parameters->int1Parameter; // int0 was the spell id
+		} else {
+			level = parameters->int0Parameter;
+		}
+	}
+
+	Actor* act = Scriptable::As<Actor>(Sender);
+	// handle also held enemies, since their scripts still run
+	if (act && act->Immobile()) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	//parse target
+	int seeflag = 0;
+	unsigned int dist = GetSpellDistance(spellResRef, Sender);
+	if ((flags & SC_NO_DEAD) && dist != 0x7fffffff) {
+		seeflag = GA_NO_DEAD;
+	}
+
+	Scriptable* tar = GetStoredActorFromObject(Sender, parameters, seeflag);
+	if (!tar) {
+		parameters->int2Parameter = 0;
+		Sender->ReleaseCurrentAction();
+		if (act) {
+			act->SetStance(IE_ANI_READY);
+		}
+		return;
+	}
+	dist = GetSpellDistance(spellResRef, Sender, tar->Pos);
+
+	if (act) {
+		// make sure we can still see the target
+		const Actor* target = Scriptable::As<const Actor>(tar);
+		const Spell* spl = core->gamedata->GetSpell(Sender->SpellResRef, true);
+		if (Sender != tar && target && !(flags & SC_NOINTERRUPT) &&
+		    ((!(spl->Flags & SF_TARGETS_INVISIBLE) && target->IsInvisibleTo(Sender, 7)) ||
+		     (tar->GetInternalFlag() & (IF_ACTIVE | IF_VISIBLE)) != (IF_ACTIVE | IF_VISIBLE) ||
+		     target->GetStat(IE_AVATARREMOVAL))) {
+			Sender->ReleaseCurrentAction();
+			Sender->AddTrigger(TriggerEntry(trigger_targetunreachable, tar->GetGlobalID()));
+			displaymsg->DisplayConstantStringName(HCStrings::NoSeeNoCast, GUIColors::RED, Sender);
+			core->Autopause(AUTOPAUSE::NOTARGET, Sender);
+			core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+			return;
+		}
+
+		//move near to target
+		if ((flags & SC_RANGE_CHECK) && dist != 0x7fffffff) {
+			if (PersonalDistance(tar, Sender) > dist) {
+				MoveNearerTo(Sender, tar, dist, MNT::FinalDistance);
+				core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+				return;
+			}
+			if (!Sender->GetCurrentArea()->IsVisibleLOS(Sender->SMPos, tar->SMPos)) {
+				if (!(spl->Flags & SF_NO_LOS)) {
+					core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+					MoveNearerTo(Sender, tar, dist, MNT::FinalDistance);
+					return;
+				}
+			}
+
+			// finish approach before continuing with casting
+			if (act->InMove()) {
+				core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+				return;
+			}
+		}
+
+		//face target
+		if (tar != Sender) {
+			act->SetOrientation(act->Pos, tar->Pos, false);
+		}
+
+		//stop doing anything else
+		act->SetModal(Modal::None);
+		core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+	}
+
+	if ((flags & SC_AURA_CHECK) && parameters->int2Parameter && Sender->AuraPolluted()) {
+		return;
+	}
+
+	// mark as uninterruptible in the action sense, so further script
+	// updates don't remove the action before the casting is done
+	// the originals or at least iwd2 even marked it as IF_NOINT,
+	// so it also guarded against the ClearActions action
+	// ... but just for the actual spellcasting part
+	Sender->CurrentActionInterruptible = false;
+
+	int duration;
+	if (!parameters->int2Parameter) {
+		duration = Sender->CurrentActionState--;
+	} else {
+		duration = Sender->CastSpell(tar, flags & SC_DEPLETE, flags & SC_INSTANT, flags & SC_NOINTERRUPT, level);
+	}
+	if (Sender->Type == ST_DOOR) duration = 0;
+	if (duration == -1) {
+		// some kind of error
+		parameters->int2Parameter = 0;
+		Sender->ReleaseCurrentAction();
+		return;
+	} else if (duration > 0) {
+		if (parameters->int2Parameter) {
+			Sender->CurrentActionState = duration;
+			parameters->int2Parameter = 0;
+		}
+		if (!(flags & SC_NOINTERRUPT) && InterruptSpellcasting(Sender)) {
+			parameters->int2Parameter = 0;
+			Sender->ReleaseCurrentAction();
+		}
+		return;
+	}
+	if (!(flags & SC_NOINTERRUPT) && InterruptSpellcasting(Sender)) {
+		parameters->int2Parameter = 0;
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (Sender->objects.LastSpellTarget) {
+		//if target was set, fire spell
+		Sender->CastSpellEnd(level, flags & SC_INSTANT);
+	} else if (!Sender->objects.LastTargetPos.IsInvalid()) {
+		//the target was converted to a point
+		Sender->CastSpellPointEnd(level, flags & SC_INSTANT);
+	} else {
+		Log(LogLevel::Error, "GameScript", "SpellCore: Action ({}) lost target somewhere!", parameters->actionID);
+	}
+	parameters->int2Parameter = 0;
+	Sender->ReleaseCurrentAction();
+}
 
 
+// shared spellcasting action code for casting on the ground
+void SpellPointCore(Scriptable* Sender, Holder<Action>parameters, int flags)
+{
+	ResRef spellResRef;
+	int level = 0;
 
+	//resolve spellname
+	if (!ResolveSpellName(spellResRef, parameters)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	} else {
+		if (Sender->SpellResRef.IsEmpty() || Sender->SpellResRef != spellResRef) {
+			if (Sender->CurrentActionTicks) {
+				Log(LogLevel::Warning, "GameScript", "SpellPointCore: Action ({}) lost spell somewhere!", parameters->actionID);
+			}
+			Sender->SetSpellResRef(spellResRef);
+		}
+	}
+	if (!Sender->CurrentActionTicks) {
+		parameters->int2Parameter = 1;
+	}
+
+	// use the passed level instead of the caster's casting level
+	// if it's still 0 afterwards, it will revert to the caster's level
+	if (flags & SC_SETLEVEL) {
+		if (parameters->resref0Parameter.IsEmpty()) {
+			level = parameters->int1Parameter;
+		} else {
+			level = parameters->int0Parameter;
+		}
+	}
+
+	Actor* act = Scriptable::As<Actor>(Sender);
+	if (act) {
+		// handle also held enemies, since their scripts still run
+		if (act->Immobile()) {
+			Sender->ReleaseCurrentAction();
+			return;
+		}
+
+		//move near to target
+		if (flags & SC_RANGE_CHECK) {
+			unsigned int dist = GetSpellDistance(spellResRef, Sender, parameters->pointParameter);
+			if (PersonalDistance(parameters->pointParameter, Sender) > dist) {
+				MoveNearerTo(Sender, parameters->pointParameter, dist, MNT::FinalDistance);
+				return;
+			}
+			if (!Sender->GetCurrentArea()->IsVisibleLOS(Sender->SMPos, SearchmapPoint(parameters->pointParameter))) {
+				const Spell* spl = core->gamedata->GetSpell(Sender->SpellResRef, true);
+				if (!(spl->Flags & SF_NO_LOS)) {
+					core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+					MoveNearerTo(Sender, parameters->pointParameter, dist, MNT::FinalDistance);
+					return;
+				}
+				core->gamedata->FreeSpell(spl, Sender->SpellResRef, false);
+			}
+
+			// finish approach before continuing with casting
+			if (act->InMove()) return;
+		}
+
+		//face target
+		act->SetOrientation(act->Pos, parameters->pointParameter, false);
+		//stop doing anything else
+		act->SetModal(Modal::None);
+	}
+
+	if ((flags & SC_AURA_CHECK) && parameters->int2Parameter && Sender->AuraPolluted()) {
+		return;
+	}
+
+	// mark as uninterruptible in the action sense, so further script
+	// updates don't remove the action before the casting is done
+	// the originals or at least iwd2 even marked it as IF_NOINT,
+	// so it also guarded against the ClearActions action
+	// ... but just for the actual spellcasting part
+	Sender->CurrentActionInterruptible = false;
+
+	int duration;
+	if (!parameters->int2Parameter) {
+		duration = Sender->CurrentActionState--;
+	} else {
+		duration = Sender->CastSpellPoint(parameters->pointParameter, flags & SC_DEPLETE, flags & SC_INSTANT, flags & SC_NOINTERRUPT, level);
+	}
+	if (Sender->Type == ST_DOOR) duration = 0;
+	if (duration == -1) {
+		// some kind of error
+		Sender->ReleaseCurrentAction();
+		return;
+	} else if (duration > 0) {
+		if (parameters->int2Parameter) {
+			Sender->CurrentActionState = duration;
+			parameters->int2Parameter = 0;
+		}
+		if (!(flags & SC_NOINTERRUPT) && InterruptSpellcasting(Sender)) {
+			Sender->ReleaseCurrentAction();
+		}
+		return;
+	}
+	if (!(flags & SC_NOINTERRUPT) && InterruptSpellcasting(Sender)) {
+		Sender->ReleaseCurrentAction();
+		return;
+	}
+
+	if (!Sender->objects.LastTargetPos.IsInvalid()) {
+		//if target was set, fire spell
+		Sender->CastSpellPointEnd(level, flags & SC_INSTANT);
+	} else {
+		Log(LogLevel::Error, "GameScript", "SpellPointCore: Action ({}) lost target somewhere!", parameters->actionID);
+	}
+	Sender->ReleaseCurrentAction();
+}
 
 void AddXPCore(const Holder<Action>& parameters, bool divide)
 {

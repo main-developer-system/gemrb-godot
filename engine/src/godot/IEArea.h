@@ -119,6 +119,13 @@ public:
 	int get_gemrb_cursor() const;
 	// where the first selected PC stands (GemRB centres the view there on entering a game)
 	Vector2i get_protagonist_position() const;
+	// for tests: a party member's stat (GemRB Actor::GetStat, or GetBase)
+	int get_pc_stat(int slot, int stat, bool base) const;
+	// for tests: the opcodes and source spells of a party member's effects, "op/spell" each
+	PackedStringArray get_pc_effects(int slot) const;
+	// for tests: GemRB EffectQueue::CreateEffect (by effects.ids-style name, as EffectRef) + Interface::ApplyEffect on a party member;
+	// returns ApplyEffect's FX_* result, or -1 when there is no such member
+	int apply_pc_effect(int slot, const String& effect, int param1, int param2, int timing, int duration);
 
 protected:
 	static void _bind_methods();

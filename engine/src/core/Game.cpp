@@ -891,6 +891,77 @@ void Game::DeleteJournalGroup(ieByte group)
 		}
 	}
 }
+/* returns true if it modified or added a journal entry */
+bool Game::AddJournalEntry(ieStrRef strRef, JournalSection section, ieByte group, ieStrRef feedback)
+{
+	GAMJournalEntry* je = FindJournalEntry(strRef);
+	if (je) {
+		//don't set this entry again in the same section
+		if (je->Section == UnderType(section)) {
+			return false;
+		}
+		if ((section == JournalSection::Solved) && group) {
+			//removing all of this group and adding a new entry
+			DeleteJournalGroup(group);
+		} else {
+			//modifying existing entry
+			je->Section = UnderType(section);
+			je->Group = group;
+			ieDword chapter = 0;
+			if (!core->HasFeature(GFFlags::NO_NEW_VARIABLES)) {
+				chapter = GetGlobal("CHAPTER", 0);
+			}
+			je->Chapter = (ieByte) chapter;
+			je->GameTime = GameTime;
+			return true;
+		}
+	}
+
+	auto newEntry = std::make_unique<GAMJournalEntry>();
+	newEntry->GameTime = GameTime;
+	ieDword chapter = 0;
+	if (!core->HasFeature(GFFlags::NO_NEW_VARIABLES)) {
+		chapter = GetGlobal("CHAPTER", 0);
+	}
+	newEntry->Chapter = (ieByte) chapter;
+	newEntry->unknown09 = 0;
+	newEntry->Section = UnderType(section);
+	newEntry->Group = group;
+	newEntry->Text = strRef;
+
+	Journals.push_back(std::move(newEntry));
+
+	// print some feedback, but it has to be constructed first
+	String msg(u"\n[color=bcefbc]");
+	ieStrRef strJournalChange = DisplayMessage::GetStringReference(HCStrings::JournalChange);
+	msg += core->GetString(strJournalChange);
+	if (feedback == ieStrRef::INVALID) feedback = strRef;
+	String str = core->GetString(feedback);
+	if (!str.empty()) {
+		// cutting off the strings at the first crlf
+		size_t newlinePos = str.find_first_of(L'\n');
+		if (newlinePos != String::npos) {
+			str.resize(newlinePos);
+		}
+		msg += u" - [/color][p][color=ffd4a9]" + str + u"[/color][/p]";
+	} else {
+		msg += u"[/color]\n";
+	}
+	if (core->HasFeedback(FT_MISC)) {
+		if (core->HasFeature(GFFlags::ONSCREEN_TEXT)) {
+			core->GetGameControl()->SetDisplayText(HCStrings::JournalChange, 120);
+		} else {
+			displaymsg->DisplayMarkupString(std::move(msg));
+		}
+	}
+	// pst/bg2 also has a sound attached to the base string, so play it manually
+	StringBlock sb = core->strings->GetStringBlock(strJournalChange);
+	if (sb.Sound.IsEmpty()) return true;
+
+	core->GetAudioPlayback().Play(StringView(sb.Sound), AudioPreset::Dialog, SFXChannel::Dialog);
+
+	return true;
+}
 
 void Game::AddJournalEntry(std::unique_ptr<GAMJournalEntry> entry)
 {

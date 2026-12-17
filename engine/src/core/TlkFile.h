@@ -6,6 +6,8 @@
 
 #include "DataStream.h"
 #include "ResRef.h"
+#include "StringMgr.h"
+#include "ie_types.h"
 
 #include <functional>
 #include <memory>
@@ -59,6 +61,8 @@ public:
 	// entries, map notes, biographies) in the override table (CTlkOverride)
 	uint32_t UpdateString(uint32_t strref, const std::string& utf8) const;
 	uint32_t GetNextStrRef() const;
+	// GemRB TLKImporter::GetStringBlock: the text and the entry's sound
+	StringBlock GetStringBlock(ieStrRef strref, STRING_FLAGS flags = STRING_FLAGS::NONE) const;
 	// GemRB TLKImporter::CloseAux / OpenAux: the override table is dropped when a game is
 	// loaded, then reopened from the cache, where the loaded save put its default.toh/.tot
 	void CloseAux() const;

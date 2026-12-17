@@ -1845,6 +1845,16 @@ Actor* Map::GetItemByDialog(const ResRef& resref) const
 	return nullptr;
 }
 
+//this function finds an actor by its original resref (not correct yet)
+Actor* Map::GetActorByResource(const ResRef& resref) const
+{
+	for (auto actor : actors) {
+		if (actor->GetScriptName().BeginsWith(resref)) { //temporarily!
+			return actor;
+		}
+	}
+	return nullptr;
+}
 
 Actor* Map::GetActorByScriptName(const ieVariable& name) const
 {

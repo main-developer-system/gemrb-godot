@@ -108,6 +108,10 @@ func _ready() -> void:
 			place_at = Vector2i(int(pxy[0]), int(pxy[1]))
 		if a.begins_with("hour="): hour = int(a.substr(5))
 		if a.begins_with("action="): actions.append(a.substr(7))
+		if a.begins_with("watch="): watched.append(a.substr(6))
+		if a.begins_with("effect="):
+			effects.append(a.substr(7))
+			if actions.is_empty(): actions.append("1:NoAction()")
 		if a.begins_with("actiontick="): action_tick = int(a.substr(11))
 		if a.begins_with("window="): windows.append(a.substr(7))
 		if a.begins_with("at="):
@@ -205,6 +209,26 @@ func _scripted_actions() -> void:
 		var ok: bool = area.run_action(a.substr(colon + 1), int(a.substr(0, colon)))
 		print("action '", a, "' queued ", ok)
 	actions.clear()
+	_print_watched("before")
+	# effect=SLOT:OPCODE:P1:P2:TIMING:DURATION (repeatable)
+	for e in effects:
+		var f := e.split(":")
+		print("effect ", e, " -> ", area.apply_pc_effect(int(f[0]), f[1], int(f[2]), int(f[3]), int(f[4]), int(f[5])))
+	_print_watched("at the action")
+	watch_until = area.get_game_ticks() + 240
+
+# watch=SLOT:STAT (repeatable): a party member's stat, printed at the action and after it
+var watched: Array[String] = []
+var effects: Array[String] = []
+var watch_until := -1 # until then the stats print every 30 ticks (and the screenshot waits)
+var watch_last := -1
+func _print_watched(when: String) -> void:
+	var slots := {}
+	for w in watched: slots[int(w.split(":")[0])] = true
+	for s in slots: print("effects ", s, " ", when, ": ", area.get_pc_effects(s))
+	for w in watched:
+		var p := w.split(":")
+		print("stat ", w, " ", when, ": ", area.get_pc_stat(int(p[0]), int(p[1]), false), " (base ", area.get_pc_stat(int(p[0]), int(p[1]), true), ")")
 
 func _scripted_clicks() -> void:
 	if clicks.is_empty() or area.get_game_ticks() < next_click_tick: return
@@ -278,6 +302,15 @@ func _report_party_later(at: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	_scripted_actions()
+	if watch_until >= 0:
+		var t := area.get_game_ticks()
+		if t >= watch_last + 30:
+			watch_last = t
+			_print_watched("tick %d" % t)
+		if t >= watch_until: watch_until = -1
+		else:
+			last_click_frame = Engine.get_process_frames()
+			next_click_tick = t + 1
 	_scripted_clicks()
 	var v := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	cam.position += v * 900.0 * delta / cam.zoom.x

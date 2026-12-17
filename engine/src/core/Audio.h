@@ -19,6 +19,10 @@ namespace ie {
 class PlaybackHandle {
 public:
 	void Stop() {}
+	// GemRB PlaybackHandle::GetLengthMs: no sound plays before the audio stage, so 0
+	tick_t GetLengthMs() const { return 0; }
+	bool IsPlaying() const { return false; }
+	void SetPosition(const Point&) {}
 };
 
 // GemRB Audio/AudioBackend.h, the part the game calls before sound arrives (stage 12): the
@@ -54,6 +58,15 @@ public:
 		}
 		return Play(std::string_view(defaultSounds[index].c_str()), config);
 	}
+	// a literal converts to both a view and a ResRef: GemRB's Play takes a StringView
+	std::shared_ptr<PlaybackHandle> Play(const char* resource, AudioPreset preset, SFXChannel channel, const Point& point)
+	{
+		return Play(std::string_view(resource), preset, channel, point);
+	}
+	std::shared_ptr<PlaybackHandle> Play(const char* resource, AudioPreset preset, SFXChannel channel)
+	{
+		return Play(std::string_view(resource), preset, channel);
+	}
 	// script strings (FixedString) convert to both a view and a ResRef: GemRB takes them as a view
 	template<size_t N>
 	std::shared_ptr<PlaybackHandle> Play(const FixedString<N>& resource, AudioPreset preset, SFXChannel channel, const Point& point)
@@ -68,6 +81,10 @@ public:
 	std::shared_ptr<PlaybackHandle> Play(const ResRef& resource, AudioPreset preset, SFXChannel channel, const Point& point)
 	{
 		return Play(std::string_view(resource.c_str()), preset, channel, point);
+	}
+	std::shared_ptr<PlaybackHandle> Play(const ResRef& resource, const AudioPlaybackConfig& config)
+	{
+		return Play(std::string_view(resource.c_str()), config);
 	}
 	std::shared_ptr<PlaybackHandle> Play(const ResRef& resource, AudioPreset preset, SFXChannel channel)
 	{

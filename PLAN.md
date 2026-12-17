@@ -25,6 +25,8 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 7. [ ] GameScript VM and interaction: BCS, 426 triggers, 629 actions, objects; map clicks through GameControl for walking, doors, containers, info text and travel (in progress: 950 of 1,047 script functions live, clicks for all five work in the engine; the rest listed in engine/src/core/script/deferred/ with the class each waits for)
 8. [ ] Dialogs (DLG) and journal
 9. [ ] Rules: effects (~500 opcodes), items, spells, projectiles, combat
+   - [x] Core effect opcodes (GemRB FXOpcodes, whole), the effect queue, projectiles (PRO reader, server, class), spell-casting script actions; checked in the viewer (stat effects, damage, healing, a cast spell's effects landing)
+   - [ ] IWD and PST opcode sets; combat (melee and ranged rounds) checked in play; casting glow, wild surges, combat feedback text
 10. [ ] GUI toolkit + CHU layouts, fonts, text system
 11. [ ] Port GUI scripts (menus, chargen, inventory, level-up...) to C++
 12. [ ] Audio: ACM/WAV/OGG, ambients, MUS music, reverb
