@@ -266,7 +266,7 @@ void STOImporter::PutPurchasedCategories(DataStream* stream, const Store* s) con
 
 void STOImporter::PutHeader(DataStream* stream, const Store* s)
 {
-	ResRef signature = "STORV0.0";
+	FixedString<8> signature = "STORV0.0";
 
 	version = s->version;
 	int verNum = static_cast<int>(version);

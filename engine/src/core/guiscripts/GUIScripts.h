@@ -591,6 +591,11 @@ Window* TogglePriestWindow(Control* btn);
 Window* OpenPriestWindow(Control* btn);
 }
 
+namespace GUISAVE {
+void OpenSaveWindow();
+void QuickSavePressed();
+}
+
 namespace GUIOPT {
 Window* ToggleOptionsWindow(Control* btn);
 Window* OpenOptionsWindow(Control* btn);

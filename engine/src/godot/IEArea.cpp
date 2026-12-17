@@ -224,6 +224,21 @@ void IEArea::SyncGameView()
 	gc->MoveViewportUnlockedTo(ie::Point(int(std::floor(origin.x)), int(std::floor(origin.y))), false);
 }
 
+void IEArea::gemrb_text(const String& text)
+{
+	if (!video || !video->GetEventMgr()) return;
+	SyncGameView();
+	video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateTextEvent(text.utf8().get_data()));
+}
+
+void IEArea::gemrb_key(int key)
+{
+	if (!video || !video->GetEventMgr()) return;
+	SyncGameView();
+	video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateKeyEvent(ie::KeyboardKey(key), true));
+	video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateKeyEvent(ie::KeyboardKey(key), false));
+}
+
 bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 {
 	if (!video || !video->GetEventMgr() || event.is_null()) return false;
@@ -1312,6 +1327,8 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("add_actor", "actor", "pos", "adjust"), &IEArea::add_actor, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("load_are", "resources", "are_resref"), &IEArea::load_are);
 	ClassDB::bind_method(D_METHOD("gemrb_mouse", "event"), &IEArea::gemrb_mouse);
+	ClassDB::bind_method(D_METHOD("gemrb_text", "text"), &IEArea::gemrb_text);
+	ClassDB::bind_method(D_METHOD("gemrb_key", "key"), &IEArea::gemrb_key);
 	ClassDB::bind_method(D_METHOD("get_gemrb_cursor"), &IEArea::get_gemrb_cursor);
 	ClassDB::bind_method(D_METHOD("get_are_name"), &IEArea::get_are_name);
 	ClassDB::bind_method(D_METHOD("get_area_actors"), &IEArea::get_area_actors);

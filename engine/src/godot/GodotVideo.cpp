@@ -673,14 +673,58 @@ void GodotVideo::BlitVideoBufferFully(const ie::VideoBufferPtr& buf, ie::BlitFla
 	BlitTexture(static_cast<GodotVideoBuffer&>(*buf).texture, buf->Rect(), drawingBuffer->Rect(), flags, &tint);
 }
 
-ie::Holder<ie::Sprite2D> GodotVideo::GetScreenshot(ie::Region r, const ie::VideoBufferPtr&)
+ie::Holder<ie::Sprite2D> GodotVideo::GetScreenshot(ie::Region r, const ie::VideoBufferPtr& buf)
 {
-	// saved-game previews: the saving stage
-	ReportOnce("GetScreenshot");
-	const int w = r.w ? r.w : screenSize.w;
-	const int h = r.h ? r.h : screenSize.h;
-	void* px = calloc(size_t(w) * size_t(h), 4);
-	return CreateSprite(ie::Region(0, 0, w, h), px, ie::PixelFormat::ARGB32Bit());
+	// SDL20VideoDriver::GetScreenshot reads the render target back. Here every window and
+	// the area view are composed by Godot into the main viewport, so its last frame is read
+	// back: a window's buffer (the game window, for save previews) is cut out of it at the
+	// buffer's place. Godot composes the frame, so windows above the area show too.
+	ie::Region src = r;
+	if (buf) {
+		src.x += buf->Rect().x;
+		src.y += buf->Rect().y;
+	}
+	if (src.w <= 0) src.w = screenSize.w;
+	if (src.h <= 0) src.h = screenSize.h;
+	const int w = src.w;
+	const int h = src.h;
+	uint8_t* px = static_cast<uint8_t*>(calloc(size_t(w) * size_t(h), 4));
+	static const ie::PixelFormat rgba(0, 0, 0, 0, 0, 8, 16, 24, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000, 4, 32, 0, false, false, nullptr);
+
+	godot::Ref<godot::Image> img;
+	if (mainViewport.is_valid()) {
+		// a window's own picture (the game window, for save previews) is the area without
+		// the GUI on it, as GemRB draws that window alone: draw one frame with the GUI hidden
+		const bool alone = buf && screenItem.is_valid();
+		if (alone) {
+			RS()->canvas_item_set_visible(screenItem, false);
+			RS()->force_draw(false);
+		}
+		RID tex = RS()->viewport_get_texture(mainViewport);
+		if (tex.is_valid()) img = RS()->texture_2d_get(tex);
+		if (alone) RS()->canvas_item_set_visible(screenItem, true);
+	}
+	if (img.is_valid() && !img->is_empty()) {
+		img->convert(godot::Image::FORMAT_RGBA8);
+		// the viewport may be larger than the game's screen (window scaling)
+		const float sx = float(img->get_width()) / float(std::max(1, screenSize.w));
+		const float sy = float(img->get_height()) / float(std::max(1, screenSize.h));
+		for (int y = 0; y < h; ++y) {
+			const int iy = std::clamp(int(float(src.y + y) * sy), 0, img->get_height() - 1);
+			for (int x = 0; x < w; ++x) {
+				const int ix = std::clamp(int(float(src.x + x) * sx), 0, img->get_width() - 1);
+				const godot::Color c = img->get_pixel(ix, iy);
+				uint8_t* p = px + (size_t(y) * w + x) * 4;
+				p[0] = uint8_t(c.get_r8());
+				p[1] = uint8_t(c.get_g8());
+				p[2] = uint8_t(c.get_b8());
+				p[3] = 0xff;
+			}
+		}
+	} else {
+		ReportOnce("GetScreenshot without a rendered frame");
+	}
+	return CreateSprite(ie::Region(0, 0, w, h), px, rgba);
 }
 
 void GodotVideo::DrawRawGeometry(const std::vector<float>&, const std::vector<ie::Color>&, ie::BlitFlags)

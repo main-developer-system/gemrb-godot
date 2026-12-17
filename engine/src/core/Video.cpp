@@ -4,6 +4,7 @@
 
 #include "Video.h"
 
+#include "Palette.h"
 #include "Polygon.h"
 #include "Sprite2D.h"
 
@@ -200,8 +201,71 @@ void Video::BlitSprite(const Holder<Sprite2D>& spr, Point p, const Region* clip,
 	BlitSprite(spr, src, fClip, flags | BlitFlags::BLENDED);
 }
 
+void Video::BlitGameSpriteWithPalette(const Holder<Sprite2D>& spr, const Holder<Palette>& pal, const Point& p,
+				      BlitFlags flags, Color tint)
+{
+	if (pal) {
+		Holder<Palette> oldpal = spr->GetPalette();
+		spr->SetPalette(pal);
+		BlitGameSprite(spr, p, flags, tint);
+		spr->SetPalette(oldpal);
+	} else {
+		BlitGameSprite(spr, p, flags, tint);
+	}
+}
 
+Holder<Sprite2D> Video::SpriteScaleDown(const Holder<Sprite2D>& sprite, unsigned int ratio)
+{
+	Region scaledFrame = sprite->Frame;
+	scaledFrame.w /= ratio;
+	scaledFrame.h /= ratio;
 
+	unsigned int* pixels = (unsigned int*) malloc(scaledFrame.w * scaledFrame.h * 4);
+	int i = 0;
+
+	for (int y = 0; y < scaledFrame.h; y++) {
+		for (int x = 0; x < scaledFrame.w; x++) {
+			Color c = SpriteGetPixelSum(sprite, x, y, ratio);
+
+			*(pixels + i++) = c.r + (c.g << 8) + (c.b << 16) + (c.a << 24);
+		}
+	}
+
+	static const PixelFormat fmt(4, 0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000);
+	Holder<Sprite2D> small = CreateSprite(scaledFrame, pixels, fmt);
+
+	small->Frame.x = sprite->Frame.x / ratio;
+	small->Frame.y = sprite->Frame.y / ratio;
+
+	return small;
+}
+
+Color Video::SpriteGetPixelSum(const Holder<Sprite2D>& sprite, unsigned short xbase, unsigned short ybase, unsigned int ratio) const
+{
+	// TODO: turn this into one of our software "shaders"
+	assert(ratio > 0);
+	Color sum;
+	unsigned int count = ratio * ratio;
+	unsigned int r = 0, g = 0, b = 0, a = 0;
+
+	for (unsigned int x = 0; x < ratio; x++) {
+		for (unsigned int y = 0; y < ratio; y++) {
+			const Point p(xbase * ratio + x, ybase * ratio + y);
+			Color c = sprite->GetPixel(p);
+			r += Gamma22toGamma10[c.r];
+			g += Gamma22toGamma10[c.g];
+			b += Gamma22toGamma10[c.b];
+			a += Gamma22toGamma10[c.a];
+		}
+	}
+
+	sum.r = Gamma10toGamma22[r / count];
+	sum.g = Gamma10toGamma22[g / count];
+	sum.b = Gamma10toGamma22[b / count];
+	sum.a = Gamma10toGamma22[a / count];
+
+	return sum;
+}
 
 static Color ApplyFlagsForColor(const Color& inCol, BlitFlags& flags)
 {

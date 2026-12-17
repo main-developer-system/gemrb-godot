@@ -767,7 +767,7 @@ int GAMImporter::PutVariables(DataStream* stream, const Game* game) const
 
 int GAMImporter::PutHeader(DataStream* stream, const Game* game) const
 {
-	ResRef signature = "GAMEV0.0";
+	FixedString<8> signature = "GAMEV0.0";
 	signature[5] += static_cast<int>(game->version) / 10;
 	if (game->version == GAMVersion::PST || game->version == GAMVersion::BG) { //pst/bg1 saved version
 		signature[7] += 1;

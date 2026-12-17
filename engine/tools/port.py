@@ -18,6 +18,8 @@ def convert(s: str) -> str:
     for f in ('format_to_n', 'format_to', 'vformat', 'make_format_args', 'format_string', 'formatter'):
         s = s.replace(f'fmt::{f}', f'std::{f}')
     s = re.sub(r'\bFixedSizeString<', 'FixedString<', s)
+    # file signatures are built in a ResRef there, which keeps case; ours lowercases
+    s = re.sub(r'\bResRef signature = "', 'FixedString<8> signature = "', s)
     # the port's DataStream::ReadLine answers false where GemRB's answers DataStream::Error
     s = re.sub(r'(ReadLine\([^()]*\)) != DataStream::Error', r'\1', s)
     return s

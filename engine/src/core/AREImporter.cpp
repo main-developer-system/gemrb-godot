@@ -1700,7 +1700,7 @@ int AREImporter::GetStoredFileSize(Map* map)
 
 void AREImporter::PutHeader(DataStream* stream, const Map* map) const
 {
-	ResRef signature = "AREAV1.0";
+	FixedString<8> signature = "AREAV1.0";
 
 	if (map->version == AREVersion::V9_1) {
 		signature[5] = '9';

@@ -1052,7 +1052,7 @@ static void OpenMovieWindow()
 static void OpenSaveMsgWindow()
 {
 	GemRB::SetVar("QuitAfterSave", 0);
-	RunPending("GUISAVE", "OpenSaveWindow");
+	GUISAVE::OpenSaveWindow();
 }
 
 static void LoadGamePress()
@@ -1074,7 +1074,7 @@ static void SaveGamePress()
 {
 	CloseQuitMsgWindow();
 	GemRB::SetVar("QuitAfterSave", 1);
-	RunPending("GUISAVE", "OpenSaveWindow");
+	GUISAVE::OpenSaveWindow();
 }
 
 static void QuitGamePress()

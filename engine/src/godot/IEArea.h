@@ -113,6 +113,8 @@ public:
 	// GameControl (OnMouseOver/OnMouseDown/OnMouseUp), as SDL events do in GemRB. True if
 	// GemRB took it.
 	bool gemrb_mouse(const Ref<InputEvent>& event);
+	void gemrb_text(const String& text); // typed text, as SDL_TEXTINPUT
+	void gemrb_key(int key); // a GemRB key code (GEM_RETURN...), pressed and released
 	// GameControl's cursor (IE_CURSOR_*), as it chose it for the spot under the mouse
 	int get_gemrb_cursor() const;
 

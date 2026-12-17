@@ -376,6 +376,7 @@ public:
 		std::string CachePath = "Cache2"; // InterfaceConfig: relative to the working folder, as GemRB
 		std::string SavePath; // InterfaceConfig: defaults to GamePath
 		bool KeepCache = false;
+		bool MultipleQuickSaves = false; // InterfaceConfig
 		std::string GameType = "auto";
 		int Width = 640; // InterfaceConfig: the game window (the viewer sets its own)
 		int Height = 480;

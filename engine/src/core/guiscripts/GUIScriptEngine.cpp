@@ -103,6 +103,16 @@ const std::map<std::string, Function>& Functions()
 			 gs::GUIPR::TogglePriestWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
 			 return Parameter();
 		 } },
+		{ "GUISAVE.OpenSaveWindow", [](const auto&) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUISAVE", "OpenSaveWindow");
+			 gs::GUISAVE::OpenSaveWindow();
+			 return Parameter();
+		 } },
+		{ "GUISAVE.QuickSavePressed", [](const auto&) {
+			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUISAVE", "QuickSavePressed");
+			 gs::GUISAVE::QuickSavePressed();
+			 return Parameter();
+		 } },
 		{ "GUIOPT.ToggleOptionsWindow", [](const auto& params) {
 			 if (GameCheck_IsPSTOrIWD2()) return gs::RunPending("GUIOPT", "ToggleOptionsWindow");
 			 gs::GUIOPT::ToggleOptionsWindow(params.empty() ? nullptr : params[0].template Value<Control*>());

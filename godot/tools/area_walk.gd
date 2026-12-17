@@ -43,6 +43,9 @@ var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (f
 var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through GemRB
 var screen_clicks: Array[int] = []  # click=sX,Y (left) or rX,Y (right): a screen point (a GUI button); 0 for an area point
 var next_click_tick := 60
+const TYPED := 101  # click=tTEXT types TEXT, kN presses GemRB key code N (134 is Return)
+var typed := {} # click index: "tTEXT" or "kN"
+var click_index := 0
 const SHIFT_LEFT := 100  # click=hX,Y: a shift+left click on a screen point
 var actions: Array[String] = []  # action=SLOT:ACTION (repeatable): GemRB script actions run as that party member at tick 30
 var action_tick := 30  # actiontick=N: run them at tick N instead (after the opening dialog, say)
@@ -84,6 +87,11 @@ func _ready() -> void:
 			scripted = true
 			for xy in a.substr(6).split(";"):
 				var kind := 0
+				if xy.begins_with("t") or xy.begins_with("k"): # typed text, or a GemRB key code
+					typed[clicks.size()] = xy
+					clicks.append(Vector2.ZERO)
+					screen_clicks.append(TYPED)
+					continue
 				if xy.begins_with("s"): kind = MOUSE_BUTTON_LEFT
 				elif xy.begins_with("r"): kind = MOUSE_BUTTON_RIGHT
 				elif xy.begins_with("h"): kind = SHIFT_LEFT
@@ -202,6 +210,15 @@ func _scripted_clicks() -> void:
 	var at: Vector2 = clicks.pop_front()
 	var on_screen: int = screen_clicks.pop_front()
 	next_click_tick = area.get_game_ticks() + 1000000 # until this click is done
+	last_click_frame = Engine.get_process_frames() # nor may the shot fire while it runs
+	click_index += 1
+	if on_screen == TYPED:
+		var what: String = typed[click_index - 1]
+		if what.begins_with("t"): area.gemrb_text(what.substr(1))
+		else: area.gemrb_key(int(what.substr(1)))
+		print("typed ", what)
+		next_click_tick = area.get_game_ticks() + 30
+		return
 	if on_screen:
 		await _screen_click(at, on_screen)
 		return
