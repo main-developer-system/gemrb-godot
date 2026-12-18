@@ -61,6 +61,7 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	if (ie::core->config.SavePath.empty()) ie::core->config.SavePath = cfg.gamePath;
 	ie::core->config.GameType = cfg.gameType;
 	ie::core->Init(*gd); // GemRB Interface::Init: the features and tables the game objects read
+	if (tlk) ie::InstallTlkTokens(*tlk); // GemRB makes the TLKImporter (and its tokens) in Init
 	ie::InitializeIEScript(*gd);
 	return true;
 }

@@ -84,6 +84,7 @@ void Interface::Init(GameData& gd)
 			}
 		}
 	}
+	calendar = std::make_unique<Calendar>();
 	// Interface::LoadGemRBINI
 	MaximumAbility = gd.GemRBIni().GetInt("resources", "MaximumAbility", 25);
 	features.startActive = gd.HasFeature("StartActive");

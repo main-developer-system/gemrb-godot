@@ -287,6 +287,26 @@ int IEArea::apply_pc_effect(int slot, const String& effect, int param1, int para
 	return ie::core->ApplyEffect(std::move(fx), pc, pc);
 }
 
+String IEArea::get_tlk_string(int strref, int flags) const
+{
+	if (!ie::core || !ie::core->strings) return String();
+	return String::utf8(ie::core->strings->GetString(uint32_t(strref), uint32_t(flags)).c_str());
+}
+
+PackedStringArray IEArea::get_pc_items(int slot) const
+{
+	PackedStringArray out;
+	ie::Game* game = ie::core->GetGame();
+	const ie::Actor* pc = game ? game->FindPC(slot) : nullptr;
+	if (!pc) return out;
+	for (int i = 0; i < pc->inventory.GetSlotCount(); ++i) {
+		const ie::CREItem* item = pc->inventory.GetSlotItem(ie::ieDword(i));
+		if (!item) continue;
+		out.push_back(String::num_int64(i) + ":" + String(item->ItemResRef.c_str()) + ":" + String::num_int64(item->Usages[0]));
+	}
+	return out;
+}
+
 PackedStringArray IEArea::get_pc_effects(int slot) const
 {
 	PackedStringArray out;
@@ -1457,6 +1477,8 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_protagonist_position"), &IEArea::get_protagonist_position);
 	ClassDB::bind_method(D_METHOD("get_pc_stat", "slot", "stat", "base"), &IEArea::get_pc_stat);
 	ClassDB::bind_method(D_METHOD("get_pc_effects", "slot"), &IEArea::get_pc_effects);
+	ClassDB::bind_method(D_METHOD("get_pc_items", "slot"), &IEArea::get_pc_items);
+	ClassDB::bind_method(D_METHOD("get_tlk_string", "strref", "flags"), &IEArea::get_tlk_string);
 	ClassDB::bind_method(D_METHOD("apply_pc_effect", "slot", "effect", "param1", "param2", "timing", "duration"), &IEArea::apply_pc_effect);
 	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);

@@ -7,6 +7,7 @@
 
 #include "SaveGameIterator.h"
 #include "SaveGameAREExtractor.h"
+#include "Calendar.h"
 #include "DataFileMgr.h"
 #include "IniFile.h"
 
@@ -483,6 +484,9 @@ public:
 	// GemRB Interface::INIbeasts (pst's beast.ini); only its presence is asked
 	const IniFile* GetBeastsINI() const { return INIbeasts.get(); }
 	std::unique_ptr<IniFile> INIbeasts;
+	// GemRB Interface::GetCalendar (months.2da), made in Interface::Init
+	std::unique_ptr<Calendar> calendar;
+	const std::unique_ptr<Calendar>& GetCalendar() const { return calendar; }
 	// GemRB Interface::GetResDataINI: resdata.ini (PST) or sounds.ini (IWD), monster sounds
 	DataFileMgr* GetResDataINI() const { return INIresdata.get(); }
 	PluginHolder<DataFileMgr> INIresdata;
@@ -627,6 +631,8 @@ void SetTokenAsString(const ieVariable& key, T&& newValue)
 
 // Strings/StringConversion.h StringFromTLK: text stored in the game's TLK encoding
 String StringFromTLK(std::string_view tlkview);
+// TlkTokens.cpp: GemRB TLKImporter's built-in and tokentxt.2da tokens, for the string table
+void InstallTlkTokens(class TlkFile& tlk);
 // StringConversion.h TLKStringFromString: text in the game's TLK encoding, cut at a NUL
 std::string TLKStringFromString(const String& string);
 template<size_t N>

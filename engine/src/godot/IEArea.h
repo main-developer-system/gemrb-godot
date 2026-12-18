@@ -123,6 +123,10 @@ public:
 	int get_pc_stat(int slot, int stat, bool base) const;
 	// for tests: the opcodes and source spells of a party member's effects, "op/spell" each
 	PackedStringArray get_pc_effects(int slot) const;
+	// for tests: a party member's filled inventory slots, "slot:item:count" each
+	PackedStringArray get_pc_items(int slot) const;
+	// for tests: a TLK string as the game resolves it (GemRB Interface::GetString)
+	String get_tlk_string(int strref, int flags) const;
 	// for tests: GemRB EffectQueue::CreateEffect (by effects.ids-style name, as EffectRef) + Interface::ApplyEffect on a party member;
 	// returns ApplyEffect's FX_* result, or -1 when there is no such member
 	int apply_pc_effect(int slot, const String& effect, int param1, int param2, int timing, int duration);

@@ -109,6 +109,9 @@ func _ready() -> void:
 		if a.begins_with("hour="): hour = int(a.substr(5))
 		if a.begins_with("action="): actions.append(a.substr(7))
 		if a.begins_with("watch="): watched.append(a.substr(6))
+		if a.begins_with("tlk="):
+			tlks.append(a.substr(4))
+			if actions.is_empty(): actions.append("1:NoAction()")
 		if a.begins_with("effect="):
 			effects.append(a.substr(7))
 			if actions.is_empty(): actions.append("1:NoAction()")
@@ -210,6 +213,10 @@ func _scripted_actions() -> void:
 		print("action '", a, "' queued ", ok)
 	actions.clear()
 	_print_watched("before")
+	# tlk=STRREF:FLAGS (repeatable): the string as the game resolves it
+	for t in tlks:
+		var f := t.split(":")
+		print("tlk ", t, ": ", area.get_tlk_string(int(f[0]), int(f[1])))
 	# effect=SLOT:OPCODE:P1:P2:TIMING:DURATION (repeatable)
 	for e in effects:
 		var f := e.split(":")
@@ -220,12 +227,15 @@ func _scripted_actions() -> void:
 # watch=SLOT:STAT (repeatable): a party member's stat, printed at the action and after it
 var watched: Array[String] = []
 var effects: Array[String] = []
+var tlks: Array[String] = []
 var watch_until := -1 # until then the stats print every 30 ticks (and the screenshot waits)
 var watch_last := -1
 func _print_watched(when: String) -> void:
 	var slots := {}
 	for w in watched: slots[int(w.split(":")[0])] = true
-	for s in slots: print("effects ", s, " ", when, ": ", area.get_pc_effects(s))
+	for s in slots:
+		print("effects ", s, " ", when, ": ", area.get_pc_effects(s))
+		print("items ", s, " ", when, ": ", area.get_pc_items(s))
 	for w in watched:
 		var p := w.split(":")
 		print("stat ", w, " ", when, ": ", area.get_pc_stat(int(p[0]), int(p[1]), false), " (base ", area.get_pc_stat(int(p[0]), int(p[1]), true), ")")
