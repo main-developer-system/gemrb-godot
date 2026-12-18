@@ -120,7 +120,9 @@ static Control* ToggleArgs = nullptr; // ToggleSpellWindow.Args
 
 static ResRef FlashResRef()
 {
-	return GameCheck::IsBG2OrEE() ? "FLASHBR" : "FLASH";
+	// Not in GemRB: the BG2 demo has no FLASHBR, and without one the book would not refresh
+	if (GameCheck::IsBG2OrEE() && GemRB::HasResource("FLASHBR", IE_BAM_CLASS_ID, true)) return "FLASHBR";
+	return "FLASH";
 }
 
 static void InitMageWindow(Window* window);

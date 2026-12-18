@@ -122,9 +122,13 @@ func _ready() -> void:
 			shot_at = Vector2(float(xy[0]), float(xy[1]))
 	# the party: known NPCs if the data has them, else the first creatures that load
 	var probe := IEActor.new()
-	for c in CANDIDATES:
+	# party=CRE,CRE...: exactly these (the filler below can pick monsters that turn hostile)
+	var asked := PackedStringArray()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("party="): asked = arg.substr(6).split(",")
+	for c in (asked if not asked.is_empty() else PackedStringArray(CANDIDATES)):
 		if probe.load_creature(res, c): party_refs.append(c)
-	if party_refs.size() < 4:
+	if party_refs.size() < 4 and asked.is_empty():
 		for c in res.list_resources(0x3F1):
 			if party_refs.size() >= 4: break
 			if not party_refs.has(c) and probe.load_creature(res, c) and probe.get_speed() > 0: party_refs.append(c)
