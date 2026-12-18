@@ -344,7 +344,11 @@ func _process(delta: float) -> void:
 			get_tree().create_timer(15.0).timeout.connect(func():
 				print("no frame drawn in 15 s (window covered or minimized?): screenshot skipped")
 				get_tree().quit(3))
-			await RenderingServer.frame_post_draw
+			# a covered window gets no frames of its own, so after 2 s draw one by force
+			get_tree().create_timer(2.0).timeout.connect(func(): RenderingServer.force_draw())
+			for i in 3: # the first forced frame can miss what was queued while covered
+				await RenderingServer.frame_post_draw
+				if i < 2: get_tree().create_timer(0.5).timeout.connect(func(): RenderingServer.force_draw())
 			get_viewport().get_texture().get_image().save_png(shot)
 			print("saved ", shot, " fog build ms ", area.get_fog_build_ms())
 			for a in area.get_area_actors():

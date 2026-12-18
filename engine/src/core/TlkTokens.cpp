@@ -261,6 +261,11 @@ void InstallTlkTokens(TlkFile& tlk)
 		for (auto& c : key) c = char(std::toupper(static_cast<unsigned char>(c)));
 		out = BuiltinToken(*st, key);
 		if (out.empty()) out = ExternalToken(key);
+		if (out.empty()) {
+			const auto& tokens = core->GetTokenDictionary();
+			auto lookup = tokens.find(upper);
+			if (lookup != tokens.cend()) out = Utf8(lookup->second);
+		}
 		return !out.empty();
 	});
 }

@@ -61,6 +61,9 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	if (ie::core->config.SavePath.empty()) ie::core->config.SavePath = cfg.gamePath;
 	ie::core->config.GameType = cfg.gameType;
 	ie::core->Init(*gd); // GemRB Interface::Init: the features and tables the game objects read
+	// Not in GemRB: the BG2 demo's string table marks no string as tagged, so under bg2's
+	// AllStringsTagged = 0 every <TOKEN> would show raw. Treat such a table as bg1's and iwd's.
+	if (tlk && !tlk->HasTagMarks()) ie::core->SetFeature(ie::GFFlags::ALL_STRINGS_TAGGED);
 	if (tlk) ie::InstallTlkTokens(*tlk); // GemRB makes the TLKImporter (and its tokens) in Init
 	ie::InitializeIEScript(*gd);
 	return true;

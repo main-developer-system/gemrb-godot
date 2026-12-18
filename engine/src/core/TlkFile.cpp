@@ -81,6 +81,16 @@ bool TlkFile::GetEntry(uint32_t strref, TlkEntry& e) const
 	return true;
 }
 
+bool TlkFile::HasTagMarks() const
+{
+	for (uint32_t i = 0; i < count; ++i) {
+		uint16_t type = 0;
+		if (!str || !str->Seek(18 + size_t(i) * 0x1A) || !str->ReadU16(type)) return false;
+		if (type & 4) return true;
+	}
+	return false;
+}
+
 std::string TlkFile::GetString(uint32_t strref, uint32_t flags) const
 {
 	bool empty = !(flags & STR_ALLOW_ZERO) && strref == 0;

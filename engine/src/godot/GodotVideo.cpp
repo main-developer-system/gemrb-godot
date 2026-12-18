@@ -114,7 +114,8 @@ RID Material(Blend blend, int greyMode, float brightness, float contrast)
 		}
 		std::string code = std::string("shader_type canvas_item;\nrender_mode unshaded, ") + mode + ";\n"
 			"uniform float brightness = 1.0;\nuniform float contrast = 1.0;\n"
-			"void fragment() {\n\tvec4 color = texture(TEXTURE, UV) * COLOR;\n";
+			// Godot 4 hands fragment() a COLOR that already holds texture * tint
+			"void fragment() {\n\tvec4 color = COLOR;\n";
 		if (blend != Blend::Clear) {
 			code += "\tcolor.rgb += (brightness - 1.0);\n\tcolor.rgb *= contrast;\n\tcolor.rgb = clamp(color.rgb, 0.0, 1.0);\n";
 		}

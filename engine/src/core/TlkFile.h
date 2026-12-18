@@ -43,6 +43,8 @@ public:
 
 	bool GetEntry(uint32_t strref, TlkEntry& out) const;
 	// GemRB TLKImporter::GetString minus sound playback (the caller plays entry.sound).
+	// whether any entry carries the "has tokens" mark (type bit 4)
+	bool HasTagMarks() const;
 	std::string GetString(uint32_t strref, uint32_t flags = STR_NONE) const;
 	// GemRB TLKImporter::ResolveTags: <TOKEN>, %d -> {}, strip [voice directives].
 	std::string ResolveTags(const std::string& source) const;

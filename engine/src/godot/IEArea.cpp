@@ -314,6 +314,10 @@ PackedStringArray IEArea::get_pc_effects(int slot) const
 	const ie::Actor* pc = game ? game->FindPC(slot) : nullptr;
 	if (!pc) return out;
 	out.push_back("id " + String::num_int64(pc->GetGlobalID()) + " " + String(pc->GetScriptName().c_str()));
+	// spellbook: per type, level 1's memorizable (with bonus) and known counts
+	for (int type = 0; type < 3; ++type) {
+		out.push_back("book" + String::num_int64(type) + " mem " + String::num_int64(pc->spellbook.GetMemorizableSpellsCount(type, 0, true)) + " known " + String::num_int64(pc->spellbook.GetKnownSpellsCount(type, 0)) + " memorized " + String::num_int64(pc->spellbook.GetMemorizedSpellsCount(type, 0, false)));
+	}
 	auto it = pc->fxqueue.GetFirstEffect();
 	while (const ie::Effect* fx = pc->fxqueue.GetNextEffect(it)) {
 		out.push_back(String::num_int64(fx->Opcode) + "/" + String(fx->SourceRef.c_str()));

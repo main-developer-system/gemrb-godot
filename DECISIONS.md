@@ -93,7 +93,7 @@
 - Save previews: GemRB draws the game window alone into its buffer. Godot composes the area and the GUI in one viewport, so GetScreenshot of a window draws one frame with the GUI canvas hidden (RenderingServer::force_draw) and reads that back.
 - The custom-string override table (default.toh/.tot) is written to the cache after every change, as GemRB writes those files directly, so CompressSave puts them in saves; LoadGame reopens it from the cache.
 - Interface::Main's QuitFlag handling (quit, load, enter game, next script) runs in IEArea::HandleQuitFlags. On a quit or load, every creature view is detached before the game is deleted, since the game owns its party and areas.
-- The save-date strings in the demo's TLK (10700 "<HOUR> hours") carry no tag flag, so GemRB, and we, show the tokens unresolved there.
+- The save-date strings in the demo's TLK (10700 "<HOUR> hours") carry no tag flag, so GemRB shows the tokens unresolved there. (We did too until 2026-12-17; see Text tokens.)
 - Known gaps: Map::~Map is not ported (old areas leak on load); the loading screen (LoadScreen.py) and start screen are not ported (RunPending).
 
 
@@ -102,3 +102,9 @@
 - The PRO importer is linked in like the EFF importer (MakePluginHolder specialisation), and Interface::IsAvailable now reports PRO, which GetProjectileByIndex checks.
 - Sound calls the effects make (IsPlaying, SetPosition, GetLengthMs) are no-ops until the audio stage, so nothing waits on a sound.
 - The viewer gained test hooks: effect=SLOT:NAME:P1:P2:TIMING:DURATION applies one effect, watch=SLOT:STAT prints a stat and the effect list, and IE_LOG_LEVEL=4 in the environment shows GemRB's combat log.
+
+## Text tokens and window colors (2026-12-17)
+- TLKImporter's built-in, gender.2da and tokentxt.2da tokens live in TlkTokens.cpp, installed into TlkFile as its resolver after Interface::Init. The resolver ends with the engine's token dictionary, as GemRB does.
+- Difference from GemRB: none of the 61,393 strings in the BG2 demo's dialog.tlk carries the "has tokens" mark, so bg2's AllStringsTagged = 0 leaves every <TOKEN> raw. A table without a single mark now turns on GemRB's own ALL_STRINGS_TAGGED. A table that marks any string is unaffected.
+- The window shader multiplied the texture in twice (Godot 4's fragment COLOR already holds it), which squared the colors of every GemRB window and drew modal ones at the 4th power. Found by comparing screenshots with the MOS art; tests/mos_cmp.gd measures it without a window.
+- Test runs that open the game window wait until the user says the Mac is free.
