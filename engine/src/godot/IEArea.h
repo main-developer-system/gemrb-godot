@@ -49,6 +49,7 @@ public:
 	void set_game_time(int ticks);
 	int get_game_time() const;
 	void set_hour(int hour);
+	void make_outdoor(); // for tests: the demo has no area with weather
 	int get_hour() const;
 	Vector2i get_area_size() const { return Vector2i(width * 64, height * 64); }
 	int get_tile_count() const { return int(atlasTiles); }

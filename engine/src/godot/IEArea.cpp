@@ -1318,6 +1318,12 @@ void IEArea::set_hour(int hour)
 	ie::core->GetGame()->GameTime = ie::ieDword(((hour % 24) + 24) % 24) * hourSize + hourSize / 2;
 }
 
+void IEArea::make_outdoor()
+{
+	ie::Map* m = ie::core->GetGame() ? ie::core->GetGame()->GetCurrentArea() : nullptr;
+	if (m) m->AreaType |= ie::AT_OUTDOOR | ie::AT_WEATHER;
+}
+
 int IEArea::get_hour() const
 {
 	if (!ie::core->GetGame()) return 0; // between quitting a game and entering the next
@@ -1425,6 +1431,7 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("set_game_time", "ticks"), &IEArea::set_game_time);
 	ClassDB::bind_method(D_METHOD("get_game_time"), &IEArea::get_game_time);
 	ClassDB::bind_method(D_METHOD("set_hour", "hour"), &IEArea::set_hour);
+	ClassDB::bind_method(D_METHOD("make_outdoor"), &IEArea::make_outdoor);
 	ClassDB::bind_method(D_METHOD("get_hour"), &IEArea::get_hour);
 	ClassDB::bind_method(D_METHOD("remove_actor", "actor"), &IEArea::remove_actor);
 	ClassDB::bind_method(D_METHOD("get_search_flags", "pos"), &IEArea::get_search_flags);
