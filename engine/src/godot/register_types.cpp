@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "Interface.h"
+#include "GodotSound.h"
 #include "IEActor.h"
 #include "IEArea.h"
 #include "IEResources.h"
@@ -26,6 +27,8 @@ static void initialize_gemrb(ModuleInitializationLevel level)
 			UtilityFunctions::print(line);
 		}
 	});
+	GDREGISTER_INTERNAL_CLASS(IESoundPlayback);
+	GDREGISTER_INTERNAL_CLASS(IESoundStream);
 	GDREGISTER_CLASS(IEResources);
 	GDREGISTER_CLASS(IEArea);
 	GDREGISTER_CLASS(IEActor);

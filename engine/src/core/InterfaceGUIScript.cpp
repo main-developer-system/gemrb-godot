@@ -29,50 +29,6 @@ namespace ie {
 
 }
 
-#include "MusicMgr.h"
-
-namespace ie {
-
-namespace {
-
-// the music manager until the audio stage: it remembers the current playlist (the
-// Godot side reads it from there when music arrives) and reports nothing playing
-class PendingMusic : public MusicMgr {
-public:
-	void End() override {}
-	void HardEnd() override {}
-	void Start() override {}
-	bool Init() override { return true; }
-	bool OpenPlaylist(const ieVariable& name) override
-	{
-		current = name;
-		return true;
-	}
-	int SwitchPlayList(const ieVariable& name, bool) override
-	{
-		current = name;
-		return 0;
-	}
-	void PlayNext() override {}
-	bool IsPlaying() override { return false; }
-	bool IsCurrentPlayList(const ieVariable& name) override { return current == name; }
-
-private:
-	ieVariable current;
-};
-
-}
-
-PluginHolder<MusicMgr> Interface::GetMusicMgr() const
-{
-	static PluginHolder<MusicMgr> music = std::make_shared<PendingMusic>();
-	return music;
-}
-
-}
-
-#include <set>
-
 namespace ie {
 
 int Interface::PlayMovie(const ResRef& movieRef)

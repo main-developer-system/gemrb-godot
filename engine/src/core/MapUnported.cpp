@@ -38,16 +38,6 @@
 
 namespace ie {
 
-Map::~Map(void)
-{
-	ReportUnported("Map::~Map");
-}
-
-void Map::PlayAreaSong(AreaSong SongType, bool restart, bool hard) const
-{
-	ReportUnported("Map::PlayAreaSong");
-}
-
 bool Map::IsWalkableTo(const Point& s, const Point& d, bool actorsAreBlocking, const Actor* caller) const
 {
 	ReportUnported("Map::IsWalkableTo");
@@ -58,16 +48,6 @@ bool Map::IsWalkableTo(const SearchmapPoint& s, const SearchmapPoint& d, bool ac
 {
 	ReportUnported("Map::IsWalkableTo");
 	return {};
-}
-
-void Map::SetAmbients(std::vector<Ambient*> ambs, MapReverb::id_t id)
-{
-	ReportUnported("Map::SetAmbients");
-}
-
-void Map::SetupAmbients() const
-{
-	ReportUnported("Map::SetupAmbients");
 }
 
 void Map::LoadIniSpawn()

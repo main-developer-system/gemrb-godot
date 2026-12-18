@@ -12,6 +12,7 @@
 #include "Item.h" // likewise (GemRB GameData.h)
 #include "IniFile.h"
 #include "ImageMgr.h"
+#include "SoundMgr.h"
 #include "PalettedImageMgr.h"
 #include "ResourceManager.h"
 #include "SClassID.h"
@@ -248,12 +249,17 @@ public:
 	{
 		if constexpr (std::is_same_v<T, PalettedImageMgr>) {
 			return PalettedHolder(ResRef(name), silent);
+		} else if constexpr (std::is_same_v<T, SoundMgr>) {
+			return SoundHolder(std::string(name.c_str()), silent);
 		} else {
-			static_assert(std::is_same_v<T, ImageMgr>, "only images are fetched as resource holders");
+			static_assert(std::is_same_v<T, ImageMgr>, "only images and sounds are fetched as resource holders");
 			return ImageHolder(ResRef(name));
 		}
 	}
 	ResourceHolder<ImageMgr> ImageHolder(const ResRef& name) const;
+	// a sound by name, or by folder/name under the game's sounds folder (IWD2's sound sets)
+	ResourceHolder<SoundMgr> SoundHolder(const std::string& name, bool silent) const;
+	bool SoundExists(const std::string& name) const;
 	ResourceHolder<PalettedImageMgr> PalettedHolder(const ResRef& name, bool silent) const;
 	// GemRB GameData::GetPalette: the palette of a (BMP) image, cached.
 	std::shared_ptr<Palette> GetPalette(const ResRef& ref); // GemRB returns Holder<Palette>

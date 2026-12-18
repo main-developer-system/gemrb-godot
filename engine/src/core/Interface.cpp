@@ -107,7 +107,7 @@ void Interface::Init(GameData& gd)
 	if (!gd.ReadResRefTable(ResRef("defsound"), gd.defaultSounds)) {
 		Log(LogLevel::Error, "Core", "Cannot find defsound.2da.");
 	}
-	audioPlayback.defaultSounds = gd.defaultSounds;
+	InitAudio();
 	InitItemTypes();
 	ReadRandomItems();
 	InitAbilityTables();
@@ -317,6 +317,7 @@ void Interface::Shutdown()
 	delete game;
 	game = nullptr;
 	worldmap.reset();
+	ShutdownAudio();
 }
 
 int Interface::LoadSymbol(const ResRef& name)

@@ -218,7 +218,11 @@ void Interface::QuitGame(int BackToMain)
 	if (auto music = GetMusicMgr()) {
 		music->HardEnd();
 	}
-	// stop any ambients which are still enqueued: no ambients play before the audio stage
+	// stop any ambients which are still enqueued
+	if (musicLoop) {
+		GetAmbientManager().Deactivate();
+		musicLoop->Stop(); // also kill sounds
+	}
 	//delete game, worldmap
 	delete game;
 	game = nullptr;
@@ -341,7 +345,8 @@ void Interface::LoadGame(Holder<SaveGame> sg, GAMVersion verOverride)
 		savStr = nullptr;
 	}
 
-	// rarely caused crashes while loading, so stop the ambients (none play before the audio stage)
+	// rarely caused crashes while loading, so stop the ambients
+	GetAmbientManager().Reset();
 
 	// Let's assume that now is everything loaded OK and swap the objects
 	delete game;

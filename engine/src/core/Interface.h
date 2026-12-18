@@ -325,18 +325,29 @@ public:
 	// GemRB Interface::Main's per-frame GUI pass (InterfaceGUI.cpp)
 	void HandleEvents();
 	void HandleGUIBehaviour(GameControl* gc);
-	// GemRB Audio/SpatialMonitor: fades the sounds playing in fog. No sound plays through
-	// the core until the audio stage (13), so it has nothing to fade yet; the audio port
-	// replaces it with GemRB's SpatialMonitor.cpp.
-	struct SpatialMonitor {
-		void UpdateSoundEffects() {}
-		void UpdateSoundForHandle(const std::shared_ptr<PlaybackHandle>&) {}
-	};
-	SpatialMonitor& GetAudioSpatialMonitor() { return spatialMonitor; }
-	SpatialMonitor spatialMonitor;
-	// GemRB Interface::GetMusicMgr. Music plays through Godot from the audio stage (13);
-	// until then the manager keeps the playlist the game asks for and plays nothing.
-	PluginHolder<MusicMgr> GetMusicMgr() const;
+	// GemRB Interface::InitAudio and what it makes (InterfaceAudio.cpp). The device is whoever
+	// calls AudioMixer::Mix; without one set before Init the sounds go nowhere (NullSound).
+	void InitAudio();
+	void ShutdownAudio();
+	bool ReadMusicTable(const ResRef& name, int col);
+	bool ReadSoundChannelsTable();
+	// the parts GemRB runs on threads of their own: ambients and music, once a frame
+	void UpdateAudio();
+	PluginHolder<AudioBackend> AudioDriver = std::make_shared<NullSound>();
+	const PluginHolder<AudioBackend>& GetAudioDrv() const { return AudioDriver; }
+	AmbientMgr& GetAmbientManager();
+	MusicLoop& GetMusicLoop();
+	SpatialMonitor& GetAudioSpatialMonitor();
+	AudioPlayback& GetAudioPlayback();
+	const PluginHolder<MusicMgr>& GetMusicMgr() const { return music; }
+	const ieVariable& GetMusicPlaylist(size_t SongType) const;
+	void DisableMusicPlaylist(size_t SongType);
+	std::unique_ptr<AmbientMgr> ambientManager;
+	std::unique_ptr<MusicLoop> musicLoop;
+	std::unique_ptr<SpatialMonitor> audioSpatialMonitor;
+	std::unique_ptr<AudioPlayback> audioPlayback;
+	PluginHolder<MusicMgr> music;
+	std::vector<ieVariable> musiclist;
 	// GemRB Interface::PlayMovie: movies play through Godot from the video stage; until then
 	// each one is reported once and counts as not found (-1, as GemRB's missing movie)
 	int PlayMovie(const ResRef& movieRef);
@@ -447,9 +458,6 @@ public:
 	int GetMouseScrollSpeed() const { return mousescrollspd; }
 	// GemRB Interface::HasCurrentArea
 	bool HasCurrentArea() const;
-	// GemRB Interface::GetAudioDrv (a PluginHolder<AudioBackend> there)
-	AudioBackend* GetAudioDrv() { return &audioDrv; }
-	AudioBackend audioDrv;
 	// GemRB Interface::winmgr: the screen's windows; the Godot side makes it with its video driver
 	std::unique_ptr<WindowManager> winmgr;
 	WindowManager* GetWindowManager() const { return winmgr.get(); }
@@ -466,8 +474,6 @@ public:
 	}
 	int EventFlag = 0;
 
-	// Interface::GetAudioPlayback (sounds play from stage 12)
-	AudioPlayback& GetAudioPlayback() { return audioPlayback; }
 	const AudioSettings& GetAudioSettings() const { return audioSettings; }
 	// Interface's world map (WMP), loaded with the game (Interface::LoadGame)
 	std::unique_ptr<WorldMapArray> worldmap;
@@ -494,7 +500,6 @@ public:
 	int SavedExtension(const path_t& filename) const;
 	std::unique_ptr<SaveGameIterator> sgIterator = std::make_unique<SaveGameIterator>();
 	AudioSettings audioSettings;
-	AudioPlayback audioPlayback;
 
 	// Interface::GetString / GetMBString: dialog.tlk text. The Godot side opens the
 	// string table (IEResources) and lends it here.

@@ -31,6 +31,8 @@ IEActor::~IEActor()
 		if (game && game->InParty(owned.get()) >= 0) {
 			game->LeaveParty(owned.get(), false);
 			(void) owned.release();
+		} else if (game && game->InStore(owned.get()) >= 0) {
+			(void) owned.release(); // it left the party while playing (it died, or was dismissed): the game's
 		}
 	}
 	FreeParts();

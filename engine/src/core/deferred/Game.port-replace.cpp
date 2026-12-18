@@ -2,9 +2,8 @@
 #include "SClassID.h"
 
 // replaces: int Game::LoadMap(
-// GemRB Game::LoadMap without the parts that belong to the Godot side: the load screen
-// (GUI script LoadScreen) and the reverb (audio, stage 13). Everything else is GemRB's,
-// in its order.
+// GemRB Game::LoadMap without the load screen (GUI script LoadScreen), which belongs to the
+// Godot side. Everything else is GemRB's, in its order.
 int Game::LoadMap(const ResRef& resRef, bool /*loadscreen*/)
 {
 	int index = FindMap(resRef);
@@ -49,6 +48,8 @@ int Game::LoadMap(const ResRef& resRef, bool /*loadscreen*/)
 		newMap->UpdateFog();
 		newMap->LoadIniSpawn();
 	}
+
+	core->GetAudioDrv()->SetReverbProperties(newMap->GetReverbProperties());
 
 	core->LoadProgress(100);
 	return ret;

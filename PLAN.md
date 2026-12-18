@@ -33,6 +33,6 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
    - [x] Items and spells through the screens: learn, memorize, rest, cast, quick spells, equipment, ammunition and weapon abilities (BG2 demo)
 10. [ ] GUI toolkit + CHU layouts, fonts, text system
 11. [ ] Port GUI scripts (menus, chargen, inventory, level-up...) to C++
-12. [ ] Audio: ACM/WAV/OGG, ambients, MUS music, reverb
+12. [ ] Audio: ACM/WAV, ambients, MUS music, voices, effects, interface sounds and reverb play (recorded from the running game without a speaker); not yet judged by ear. Waiting: OGG (Enhanced Editions only; needs the Vorbis library, so the user's OK)
 13. [ ] Movies (MVE/BIK), saving/loading (GAM/SAV), world map. Saving and loading done (2026-12-17): save and load screens, SAV archives, the ARE/CRE/EFF/STO/WMP/GAM writers, custom strings in saves; quick save and quick load are ported but not bound to keys yet. Movies remain.
 14. [ ] Other game types (BG1, IWD, IWD2, PST, EE incl. PVRZ/BAM V2/MOS V2), parity testing

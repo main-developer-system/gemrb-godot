@@ -7,6 +7,7 @@
 //Actor is a scriptable object (Scriptable). See Scriptable.cpp
 
 #include "Actor.h"
+#include "VFS.h"
 
 #include "damages.h"
 #include "defsounds.h"
@@ -11812,6 +11813,91 @@ bool Actor::TouchAttack(const Projectile* pro) const
 uint8_t Actor::getSizeCategory() const
 {
 	return this->circleSize;
+}
+
+bool Actor::VerbalConstant(Verbal start, int count, int flags) const
+{
+	assert(count > 0);
+	start = VCMap[start];
+	if (start != Verbal::Die) {
+		//can't talk when dead or silenced
+		if (Modified[IE_STATE_ID] & (STATE_CANTLISTEN | STATE_SILENCED)) return false;
+	}
+
+	flags ^= DS_CONSOLE | DS_SPEECH | DS_CIRCLE;
+
+	//If we are main character (has SoundSet) we have to check a corresponding wav file exists
+	bool found = false;
+	if (PCStats && !PCStats->SoundSet.IsEmpty()) {
+		ResRef soundRef;
+		do {
+			count--;
+			int firstVB = static_cast<int>(start);
+			GetVerbalConstantSound(soundRef, Verbal(firstVB + count));
+			auto soundFolder = GetSoundFolder(1, soundRef);
+			if (core->gamedata->SoundExists(MBStringFromString(soundFolder))) {
+				DisplayStringCoreVC((Scriptable*) this, Verbal(firstVB + RAND(0, count)), flags | DS_CONST | DS_RESOLVED);
+				found = true;
+				break;
+			}
+		} while (count > 0);
+	} else { //If we are anyone else we have to check there is a corresponding strref
+		ieStrRef str = GetVerbalConstant(start, count);
+		if (str != ieStrRef(-1)) {
+			DisplayStringCore((Scriptable*) this, str, flags);
+			found = true;
+		}
+	}
+	return found;
+}
+
+void Actor::SetSoundFolder(const String& soundset) const
+{
+	if (!core->HasFeature(GFFlags::SOUNDFOLDERS)) {
+		PCStats->SoundSet = TLKStringFromString(soundset);
+		return;
+	}
+
+	PCStats->SoundFolder = soundset;
+
+	auto soundFolder = MBStringFromString(PCStats->SoundFolder);
+	DirectoryIterator dirIt(PathJoin(core->config.GamePath, "sounds", soundFolder));
+	if (dirIt) {
+		do {
+			const path_t& name = dirIt.GetName();
+			size_t end = name.find('.');
+			if (end != path_t::npos && end >= 2 && name.compare(end - 2, 2, "01") == 0) { // GemRB's EndsWithFilter
+				// need to truncate the "01" from the name, eg. HaFT_01.wav -> HaFT
+				// but also 2df_007.wav -> 2df_0, meaning the data is less diverse than it may seem
+				PCStats->SoundSet = ResRef(name.substr(0, end - 2));
+				break;
+			}
+		} while (++dirIt);
+	}
+}
+
+String Actor::GetSoundFolder(int full, const ResRef& overrideSet) const
+{
+	ResRef set;
+	if (overrideSet.IsEmpty()) {
+		set = PCStats->SoundSet;
+	} else {
+		set = overrideSet;
+	}
+
+	String wSet = StringFromTLK(set);
+	String soundset;
+	if (core->HasFeature(GFFlags::SOUNDFOLDERS)) {
+		if (full) {
+			soundset = FormatU16(u"{}{}{}", PCStats->SoundFolder, PathDelimiter, wSet);
+		} else {
+			soundset = FormatU16(u"{}", PCStats->SoundFolder);
+		}
+	} else {
+		soundset = std::move(wSet);
+	}
+
+	return soundset;
 }
 
 }

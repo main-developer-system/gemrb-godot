@@ -7682,4 +7682,114 @@ void GameScript::RestoreZoomLevel(Scriptable* /*Sender*/, Holder<Action> /*param
 // 471 PlaySoundThroughVoice(S:Sound*)
 // 	Plays the specified sound through the actor's voice channel.
 
+// pst and bg2 can play a song designated by index (songs.ids in pst)
+//actually pst has some extra params not currently implemented (never used - always the same)
+//switchplaylist implements fade by simply scheduling the next
+//music after the currently running one
+//FIXME: This code is similar to PlayAreaSong, consider refactoring
+void GameScript::StartSong(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	//the force play logic should be handled by SwitchPlayList
+	bool force;
+	const ieVariable& poi = core->GetMusicPlaylist(parameters->int0Parameter);
+	if (IsStar(poi)) return;
+
+	// if fade parameter is force, force the music, otherwise just schedule it for next
+	// NOTE: see songflag.ids for potential modes
+	if (parameters->int1Parameter == 1) {
+		force = true;
+	} else {
+		force = false;
+	}
+	int ret = core->GetMusicMgr()->SwitchPlayList(poi, force);
+	if (ret) {
+		core->DisableMusicPlaylist(parameters->int0Parameter);
+	}
+}
+
+// not in IESDP but this one should affect ambients
+void GameScript::SoundActivate(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	AmbientMgr& ambientmgr = core->GetAmbientManager();
+	if (parameters->int0Parameter) {
+		ambientmgr.Activate(parameters->objects[1]->objectName);
+	} else {
+		ambientmgr.Deactivate(parameters->objects[1]->objectName);
+	}
+}
+
+// according to IESDP this action is about animations
+//PST's SetCorpseEnabled also handles containers, but no one uses it
+void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
+{
+	AmbientActivateCore(Sender, parameters, parameters->int0Parameter);
+}
+
+// PlaySequence without object parameter defaults to Sender
+void GameScript::PlaySequence(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword value = parameters->int0Parameter;
+	PlaySequenceCore(Sender, std::move(parameters), value);
+}
+
+//same as PlaySequence, but the value comes from a variable
+void GameScript::PlaySequenceGlobal(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword value = CheckVariable(Sender, parameters->string0Parameter);
+	PlaySequenceCore(Sender, std::move(parameters), value);
+}
+
+void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		//it could still be an area animation, PST allows deactivating them via Activate
+		AmbientActivateCore(Sender, std::move(parameters), true);
+		return;
+	}
+	if (tar->Type == ST_ACTOR) {
+		tar->Unhide();
+		return;
+	}
+
+	//PST allows activating of containers
+	if (tar->Type == ST_CONTAINER) {
+		static_cast<Container*>(tar)->Flags &= ~CONT_DISABLED;
+		return;
+	}
+
+	//and regions
+	if (tar->Type == ST_PROXIMITY || tar->Type == ST_TRAVEL || tar->Type == ST_TRIGGER) {
+		static_cast<InfoPoint*>(tar)->Flags &= ~TRAP_DEACTIVATED;
+		return;
+	}
+}
+
+void GameScript::Deactivate(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		//it could still be an area animation, PST allows deactivating them via Deactivate
+		AmbientActivateCore(Sender, std::move(parameters), false);
+		return;
+	}
+	if (tar->Type == ST_ACTOR) {
+		tar->Hide();
+		return;
+	}
+	//PST allows deactivating of containers
+	//but IWD doesn't, ar9705 chests rely on it (if this is changed, make sure they are all still selectable!)
+	//FIXME: add a new game flag / differentiate more container flags
+	if (tar->Type == ST_CONTAINER && !core->HasFeature(GFFlags::SPECIFIC_DMG_BONUS)) {
+		static_cast<Container*>(tar)->Flags |= CONT_DISABLED;
+		return;
+	}
+
+	//and regions
+	if (tar->Type == ST_PROXIMITY || tar->Type == ST_TRAVEL || tar->Type == ST_TRIGGER) {
+		static_cast<InfoPoint*>(tar)->Flags |= TRAP_DEACTIVATED;
+		return;
+	}
+}
+
 }

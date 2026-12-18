@@ -3,6 +3,7 @@
 #include "Interface.h"
 #include "script/ScriptEngine.h"
 #include "IEResources.h"
+#include "AudioMixer.h"
 #include "IEArea.h"
 
 #include <algorithm>
@@ -60,6 +61,8 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	ie::core->config.GamePath = cfg.gamePath;
 	if (ie::core->config.SavePath.empty()) ie::core->config.SavePath = cfg.gamePath;
 	ie::core->config.GameType = cfg.gameType;
+	// GemRB's sound driver plugin: the mixer Godot's audio thread reads (GodotSound)
+	if (!std::dynamic_pointer_cast<ie::AudioMixer>(ie::core->AudioDriver)) ie::core->AudioDriver = std::make_shared<ie::AudioMixer>();
 	ie::core->Init(*gd); // GemRB Interface::Init: the features and tables the game objects read
 	// Not in GemRB: the BG2 demo's string table marks no string as tagged, so under bg2's
 	// AllStringsTagged = 0 every <TOKEN> would show raw. Treat such a table as bg1's and iwd's.

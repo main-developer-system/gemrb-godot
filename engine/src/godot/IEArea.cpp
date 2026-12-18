@@ -15,6 +15,7 @@
 #include "GameData.h"
 #include "CHUImporter.h"
 #include "EventMgr.h"
+#include "GodotSound.h"
 #include "GodotVideo.h"
 #include "Window.h"
 #include "WindowManager.h"
@@ -122,6 +123,7 @@ void StartScreen(Node* node)
 	const ie::Size screen = ScreenSize(node);
 	ie::core->config.Width = screen.w;
 	ie::core->config.Height = screen.h;
+	ie::core->audioSettings.SetScreenSize(screen);
 	if (!ie::core->winmgr) {
 		video = std::make_shared<GodotVideo>();
 		video->SetScreenSize(screen);
@@ -133,6 +135,7 @@ void StartScreen(Node* node)
 		auto* screenNode = memnew(Node2D);
 		layer->add_child(screenNode);
 		node->add_child(layer);
+		StartSound(node);
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
 		// GemRB loads the game after the video driver, so the world map pictures (WMPImporter's
@@ -739,6 +742,7 @@ void IEArea::Tick()
 void IEArea::_process(double)
 {
 	HandleQuitFlags();
+	ie::core->UpdateAudio();
 	FollowGameArea();
 	if (!map || cells.empty()) {
 		GUIFrame();

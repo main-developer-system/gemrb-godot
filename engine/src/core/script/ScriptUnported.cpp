@@ -53,40 +53,11 @@ int GameScript::INI(Scriptable* /*Sender*/, const Trigger* parameters)
 	return 0;
 }
 
-int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IsActive");
-	return 0;
-}
-
-void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Activate");
-}
-
-void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("AmbientActivate");
-}
-
 void GameScript::CreateCreatureObject(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("CreateCreatureObject");
-}
-
-void GameScript::Deactivate(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("Deactivate");
 }
 
 void GameScript::ExportParty(Scriptable* Sender, Holder<Action> parameters)
@@ -121,20 +92,6 @@ void GameScript::MoveToCampaign(Scriptable* /*Sender*/, Holder<Action> parameter
 {
 	(void) parameters;
 	ReportUnported("MoveToCampaign");
-}
-
-void GameScript::PlaySequence(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PlaySequence");
-}
-
-void GameScript::PlaySequenceGlobal(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("PlaySequenceGlobal");
 }
 
 void GameScript::SetPCStatsTokens(Scriptable* Sender, Holder<Action> parameters)
@@ -178,25 +135,11 @@ void GameScript::SetWorldmap(Scriptable* /*Sender*/, Holder<Action> parameters)
 	ReportUnported("SetWorldmap");
 }
 
-void GameScript::SoundActivate(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SoundActivate");
-}
-
 void GameScript::StartCutSceneEx(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("StartCutSceneEx");
-}
-
-void GameScript::StartSong(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("StartSong");
 }
 
 } // namespace ie

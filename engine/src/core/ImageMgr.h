@@ -7,6 +7,7 @@
 #define IMAGEMGR_H
 
 #include "Images.h"
+#include "SoundMgr.h"
 #include "Sprite2D.h"
 
 #include <memory>
@@ -24,10 +25,6 @@ private:
 	Image image;
 	bool decoded = false;
 };
-
-// GemRB ResourceHolder (Resource.h)
-template<typename T>
-using ResourceHolder = std::shared_ptr<T>;
 
 } // namespace ie
 

@@ -126,3 +126,13 @@
 - Smoke trails draw nearly white in GemRB too: Projectile::AddTrail sets the seven smoke gradients 32 palette entries apart (PALSIZE 32, PST's size) while ScriptedAnimation::SetPalette fills 12, so entries 16 to 27, the ones SPSMPUFF uses, keep the BAM's light grey. A step of 12 gives the dark grey the projectile asks for (gradient 65). The user chose the fix (2026-12-18), so AddTrail steps by 12: a deliberate difference from GemRB.
 - Blurred creatures are 37% opaque (GemRB's fixed transparency 160), which looks faint; kept.
 - area_walk: outdoor=1 turns weather on in any area, to test action=1:Weather(1) (rain) and Weather(2) (snow); effect= accepts opcode names with a colon.
+- 2026-12-18, sound. GemRB's Audio folder, ACMReader, WAVReader and MUSImporter are ported whole. Its OpenAL driver is replaced by AudioMixer (engine/src/core), a software mixer that Godot's audio thread reads through one custom AudioStream (GodotSound). Why: Godot's own 2D players have other distance, cone and filter rules, and GemRB's code drives sources directly; a mixer of ours keeps OpenAL's rules (linear distance, listener 200 above the map, cones, high shelf at 5 kHz, limiter) and can be tested without a speaker.
+- The echo is an approximation of OpenAL's reverb with the same parameters (early reflections and four delay lines), not the same algorithm, so it will not sound identical.
+- The ambient manager and the music loop run from the main loop, once a frame. GemRB gives each a thread that reads the game's state without a lock. Music keeps three seconds queued (GemRB one), so a stall while loading leaves no hole.
+- A source that has finished and gets a new sound plays only the new one. GemRB's OpenAL driver leaves the old ones queued; its SDL driver does what we do.
+- A sound that is stopped fades over 4 ms instead of clicking.
+- Sound checks: sound_tests (third argument: a folder for WAVs); GEMRB_SOUND_DEBUG=1 logs every sound, ambient and echo with place and volume; area_walk record=PATH,SECONDS saves what is heard. --headless makes no noise; a windowed run does, unless given --audio-driver Dummy.
+- Decoded music matches ffmpeg's decoder byte for byte in 97 of 113 files; the other 16 differ only in the last 4 KB (under 0.05 s).
+- Cost: 64 sounds at once take 4% of one M2 core, on the audio thread. Not measured on a weak machine.
+- The demo lacks some sounds it asks for (ogree10, cha_sm06, aft_m03 and others, and the BC1 battle song); cader09 is an empty file. These stay silent, as in GemRB.
+- An actor that left the party while playing (died, or dismissed) belongs to the game; its viewer node no longer deletes it, which crashed the exit.

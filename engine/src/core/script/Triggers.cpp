@@ -4818,4 +4818,39 @@ int GameScript::PCInStore(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
 	return 0;
 }
 
+//returns true if the trap or infopoint is active
+//returns true if the actor is active
+//returns true if the sound source is active
+//returns true if container is active
+int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		const AmbientMgr& ambientmgr = core->GetAmbientManager();
+		if (ambientmgr.IsActive(parameters->objectParameter->objectName)) {
+			return 1;
+		}
+		return 0;
+	}
+
+	switch (scr->Type) {
+		case ST_ACTOR:
+			if (static_cast<const Actor*>(scr)->Schedule(core->GetGame()->GameTime, true)) return 1;
+			return 0;
+		case ST_CONTAINER:
+			if (static_cast<const Container*>(scr)->Flags & CONT_DISABLED) return 0;
+			return 1;
+
+		case ST_PROXIMITY:
+		case ST_TRIGGER:
+		case ST_TRAVEL:
+			if (static_cast<const InfoPoint*>(scr)->Flags & (TRAP_DEACTIVATED | INFO_DOOR)) {
+				return 0;
+			}
+			return 1;
+		default:
+			return 0;
+	}
+}
+
 }

@@ -2628,4 +2628,28 @@ int OverrideStatsIDS(int stat)
 	}
 }
 
+void AmbientActivateCore(const Scriptable* Sender, Holder<Action> parameters, bool flag)
+{
+	AreaAnimation* anim = Sender->GetCurrentArea()->GetAnimation(parameters->variable0Parameter);
+	if (!anim) {
+		anim = Sender->GetCurrentArea()->GetAnimation(parameters->objects[1]->objectNameVar);
+	}
+	if (!anim) {
+		// iwd2 expects this behaviour in ar6001 by (de)activating sound_portal
+		AmbientMgr& ambientmgr = core->GetAmbientManager();
+		if (flag) {
+			ambientmgr.Activate(parameters->objects[1]->objectName);
+		} else {
+			ambientmgr.Deactivate(parameters->objects[1]->objectName);
+		}
+		return;
+	}
+
+	BitOp op = flag ? BitOp::OR : BitOp::NAND;
+	SetBits(anim->flags, AreaAnimation::Flags::Active, op);
+	for (size_t i = 0; i < anim->animation.size(); ++i) {
+		SetBits(anim->animation[i].flags, uint8_t(Animation::Flags::Active), op);
+	}
+}
+
 }

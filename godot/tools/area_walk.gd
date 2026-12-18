@@ -77,6 +77,8 @@ func _ready() -> void:
 			index = areas.find(want)
 			if index < 0: areas.insert(0, want); index = 0
 		if a.begins_with("shot="): shot = a.substr(5)
+		if a.begins_with("record="): # PATH,SECONDS: save what is heard from the start, then quit
+			_record(a.substr(7).get_slice(",", 0), float(a.substr(7).get_slice(",", 1)))
 		if a.begins_with("shotticks="): # T1,T2...: also save shot_T.png at these ticks
 			for t in a.substr(10).split(","): shot_ticks.append(int(t))
 		if a == "demo=1": demo = true
@@ -478,3 +480,18 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_PAGEDOWN: index = (index + 1) % areas.size(); _load()
 			KEY_PAGEUP: index = (index - 1 + areas.size()) % areas.size(); _load()
 		_update_label()
+
+func _record(path: String, seconds: float) -> void:
+	var effect := AudioEffectRecord.new()
+	effect.format = AudioStreamWAV.FORMAT_16_BITS
+	AudioServer.add_bus_effect(0, effect)
+	effect.set_recording_active(true)
+	await get_tree().create_timer(seconds).timeout
+	var heard := effect.get_recording()
+	effect.set_recording_active(false)
+	if heard == null:
+		print("nothing recorded")
+	else:
+		heard.save_to_wav(path)
+		print("recorded ", path, " ", heard.get_length(), " s")
+	get_tree().quit()

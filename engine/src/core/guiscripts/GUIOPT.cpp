@@ -68,14 +68,14 @@ void SetFullScreen(int fullscreen)
 	VideoDriver->SetFullscreenMode(fullscreen);
 }
 
-// GemRB_UpdateVolume: the music loop and ambient manager are not ported yet
+// GemRB_UpdateVolume
 void UpdateVolume(int type)
 {
 	if (type & 1) {
-		RunPending("MusicLoop", "UpdateVolume");
+		core->GetMusicLoop().UpdateVolume();
 	}
 	if (type & 2) {
-		RunPending("AmbientManager", "UpdateVolume");
+		core->GetAmbientManager().UpdateVolume();
 	}
 }
 
