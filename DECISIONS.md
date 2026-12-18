@@ -123,6 +123,6 @@
 - Differences from GemRB: with the viewer's fog switched off (F, fog=0) hidden creatures are drawn too; IniSpawn's check in DrawMap waits for IniSpawn (PST).
 - Cost on the M2, AR0605, 1280x800: about 1 ms a frame for all of IEArea::_process, 12 to 51 draw calls. Not measured on a weak machine.
 - Test actions (action=) go to the front of the creature's queue, so give them last first. shotticks=T1,T2 saves pictures at those ticks.
-- Smoke trails draw nearly white in GemRB too: Projectile::AddTrail sets the seven smoke gradients 32 palette entries apart (PALSIZE 32, PST's size) while ScriptedAnimation::SetPalette fills 12, so entries 16 to 27, the ones SPSMPUFF uses, keep the BAM's light grey. A step of 12 gives the dark grey the projectile asks for (gradient 65). GemRB's value is kept until the user chooses.
+- Smoke trails draw nearly white in GemRB too: Projectile::AddTrail sets the seven smoke gradients 32 palette entries apart (PALSIZE 32, PST's size) while ScriptedAnimation::SetPalette fills 12, so entries 16 to 27, the ones SPSMPUFF uses, keep the BAM's light grey. A step of 12 gives the dark grey the projectile asks for (gradient 65). The user chose the fix (2026-12-18), so AddTrail steps by 12: a deliberate difference from GemRB.
 - Blurred creatures are 37% opaque (GemRB's fixed transparency 160), which looks faint; kept.
 - area_walk: outdoor=1 turns weather on in any area, to test action=1:Weather(1) (rain) and Weather(2) (snow); effect= accepts opcode names with a colon.

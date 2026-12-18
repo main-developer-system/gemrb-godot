@@ -29,7 +29,7 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
    - [x] IWD and PST opcode sets (ported whole, registered for every game as GemRB does); melee and ranged combat checked in play (combat log, death animation on screen)
    - [x] Casting glow, wild surges, combat feedback text; projectiles, explosions, spell animations, item piles, selection circles, target reticles and text over heads drawn by GemRB's own Map::DrawMap (2026-12-18; BG2 demo)
    - [x] Mirror images, blur, invisibility fade, time stop's grey world, rain and snow seen on screen (2026-12-18; weather forced on, the demo has no outdoor area)
-   - [ ] Open choice: smoke trail colors (GemRB's palette slot bug, see DECISIONS.md)
+   - [x] Smoke trail colors fixed (GemRB's palette slot bug, see DECISIONS.md)
    - [x] Items and spells through the screens: learn, memorize, rest, cast, quick spells, equipment, ammunition and weapon abilities (BG2 demo)
 10. [ ] GUI toolkit + CHU layouts, fonts, text system
 11. [ ] Port GUI scripts (menus, chargen, inventory, level-up...) to C++

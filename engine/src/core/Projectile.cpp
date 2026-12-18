@@ -663,7 +663,9 @@ int Projectile::AddTrail(const ResRef& BAM, const ieByte* pal) const
 			sca->Transparency |= BlitFlags::COLOR_MOD;
 		} else {
 			for (int i = 0; i < 7; i++) {
-				sca->SetPalette(pal[i], 4 + i * PALSIZE);
+				// GemRB steps by PALSIZE (32) here, but SetPalette fills 12 entries, so the smoke
+				// kept its BAM's light grey; fixed by the user's choice (DECISIONS.md)
+				sca->SetPalette(pal[i], 4 + i * 12);
 			}
 		}
 	}
