@@ -52,6 +52,10 @@ public:
 		return 0;
 	}
 	std::shared_ptr<PlaybackHandle> PlayDirectional(std::string_view resource, SFXChannel channel, const Point& point, orient_t orientation);
+	std::shared_ptr<PlaybackHandle> PlayDirectional(const ResRef& resource, SFXChannel channel, const Point& point, orient_t orientation)
+	{
+		return PlayDirectional(std::string_view(resource.c_str()), channel, point, orientation);
+	}
 	std::shared_ptr<PlaybackHandle> PlayDefaultSound(size_t index, const AudioPlaybackConfig& config)
 	{
 		if (index >= defaultSounds.size()) {

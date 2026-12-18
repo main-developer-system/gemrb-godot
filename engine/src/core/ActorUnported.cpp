@@ -46,22 +46,6 @@ bool Actor::VerbalConstant(Verbal start, int count, int flags) const
 	return {};
 }
 
-void Actor::DisplayCombatFeedback(unsigned int damage, int resisted, int damagetype, const Scriptable* hitter)
-{
-	ReportUnported("Actor::DisplayCombatFeedback");
-}
-
-void Actor::IncrementDeathVariable(Game::kaputz_t& vars, const char* format, StringView name) const
-{
-	ReportUnported("Actor::IncrementDeathVariable");
-}
-
-bool Actor::GetSoundFromINI(ResRef& sound, Verbal index) const
-{
-	ReportUnported("Actor::GetSoundFromINI");
-	return {};
-}
-
 void Actor::SetSoundFolder(const String& soundset) const
 {
 	ReportUnported("Actor::SetSoundFolder");

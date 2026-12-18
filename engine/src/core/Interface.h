@@ -7,6 +7,7 @@
 
 #include "SaveGameIterator.h"
 #include "SaveGameAREExtractor.h"
+#include "DataFileMgr.h"
 #include "IniFile.h"
 
 #include "Plugin.h"
@@ -482,6 +483,9 @@ public:
 	// GemRB Interface::INIbeasts (pst's beast.ini); only its presence is asked
 	const IniFile* GetBeastsINI() const { return INIbeasts.get(); }
 	std::unique_ptr<IniFile> INIbeasts;
+	// GemRB Interface::GetResDataINI: resdata.ini (PST) or sounds.ini (IWD), monster sounds
+	DataFileMgr* GetResDataINI() const { return INIresdata.get(); }
+	PluginHolder<DataFileMgr> INIresdata;
 	/** GemRB Interface::SavedExtension: 2 for a file saved first, 1 for one saved last, 0 for others */
 	int SavedExtension(const path_t& filename) const;
 	std::unique_ptr<SaveGameIterator> sgIterator = std::make_unique<SaveGameIterator>();
@@ -629,6 +633,12 @@ template<size_t N>
 String StringFromTLK(const FixedString<N>& tlkview)
 {
 	return StringFromTLK(tlkview.view());
+}
+template<typename T>
+	requires std::same_as<T, ResRef>
+String StringFromTLK(const T& tlkview)
+{
+	return StringFromTLK(std::string_view(tlkview.c_str()));
 }
 
 } // namespace ie

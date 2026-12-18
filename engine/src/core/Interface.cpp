@@ -73,6 +73,17 @@ void Interface::Init(GameData& gd)
 			Log(LogLevel::Warning, "Core", "Failed to load beast definitions.");
 		}
 	}
+	{
+		const bool resdata = HasFeature(GFFlags::RESDATA_INI);
+		if (resdata || HasFeature(GFFlags::SOUNDS_INI)) {
+			Log(LogLevel::Message, "Core", "Loading resource data File...");
+			INIresdata = MakePluginHolder<DataFileMgr>(IE_INI_CLASS_ID);
+			DataStream* ds = gd.GetResourceStream(ResRef(resdata ? "resdata" : "sounds"), IE_INI_CLASS_ID);
+			if (!ds || !INIresdata->Open(std::unique_ptr<DataStream> { ds })) {
+				Log(LogLevel::Warning, "Core", "Failed to load resource data.");
+			}
+		}
+	}
 	// Interface::LoadGemRBINI
 	MaximumAbility = gd.GemRBIni().GetInt("resources", "MaximumAbility", 25);
 	features.startActive = gd.HasFeature("StartActive");

@@ -262,6 +262,16 @@ struct RuntimeFormat {
 	const char* f;
 };
 
+// GemRB Strings/String.h SubStr: a view into part of a string (or a fixed string)
+template<typename STR>
+std::string_view SubStr(const STR& str, size_t pos, size_t len = std::string_view::npos)
+{
+	std::string_view v(str.c_str());
+	if (len == std::string_view::npos) len = v.length() - pos;
+	assert(pos + len <= v.length());
+	return v.substr(pos, len);
+}
+
 // GemRB Strings/String.h
 #define WHITESPACE_STRING_W u"\n\t\r "
 #define WHITESPACE_STRING "\n\t\r "

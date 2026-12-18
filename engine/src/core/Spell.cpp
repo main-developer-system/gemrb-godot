@@ -74,6 +74,64 @@ int Spell::GetHeaderIndexFromLevel(int level) const
 	return int(ext_headers.size()) - 1;
 }
 
+void Spell::AddCastingGlow(EffectQueue* fxqueue, ieDword duration, int gender) const
+{
+	char g, t;
+	ResRef Resource;
+
+	int cgsound = CastingSound;
+	if (cgsound >= 0 && duration > 1) {
+		//bg2 style
+		if (cgsound & 0x100) {
+			//if duration is less than 3, use only the background sound
+			g = 's';
+			if (duration > 3) {
+				switch (gender) {
+					//selection of these sounds is almost purely on whim
+					//though the sounds of devas/demons are probably better this way
+					//all other cases (mostly elementals/animals) don't have sound
+					//externalise if you don't mind another 2da
+					case SEX_MALE:
+					case SEX_SUMMON_DEMON:
+						g = 'm';
+						break;
+					case SEX_FEMALE:
+					case SEX_BOTH:
+						g = 'f';
+						break;
+				}
+			}
+		} else {
+			//how style, no pure background sound
+			if (gender == SEX_FEMALE) {
+				g = 'f';
+			} else {
+				g = 'm';
+			}
+		}
+		if (SpellType == IE_SPL_PRIEST) {
+			t = 'p';
+		} else {
+			t = 'm';
+		}
+		//check if bg1
+		if (!core->HasFeature(GFFlags::CASTING_SOUNDS) && !core->HasFeature(GFFlags::CASTING_SOUNDS2)) {
+			Resource.Format("CAS_P{}{:01d}{}", t, std::min(cgsound, 9), g);
+		} else {
+			Resource.Format("CHA_{}{}{:02d}", g, t, std::min(cgsound & 0xff, 99));
+		}
+		// only actors have fxqueue's and also the parent function checks for that
+		Actor* caster = (Actor*) fxqueue->GetOwner();
+		caster->castingSound = core->GetAudioPlayback().PlayDirectional(Resource, SFXChannel::Casting, caster->Pos, caster->GetOrientation());
+	}
+
+	static EffectRef fx_casting_glow_ref = { "CastingGlow", -1 };
+	auto fx = EffectQueue::CreateEffect(fx_casting_glow_ref, 0, CastingGraphics, FX_DURATION_ABSOLUTE);
+	fx->Duration = core->GetGame()->GameTime + duration;
+	fx->InventorySlot = 0xffff;
+	fx->Projectile = 0;
+	fxqueue->AddEffect(std::move(fx));
+}
 
 // pst did some nasty hardcoding ...
 static void AdjustPSTDurations(const Spell* spl, Effect& fx, size_t ignoreFx)
