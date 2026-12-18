@@ -194,24 +194,10 @@ void IEActor::Advance()
 	currentShadow = actor->CurrentStanceShadow();
 }
 
-ie::Region IEActor::DrawingRegion() const
+bool IEActor::is_behind_wall() const
 {
-	if (!actor) return ie::Region();
-	const ie::Point& pos = actor->Pos;
-	ie::Region box(pos, ie::Size());
-	auto expand = [&](const auto& list) {
-		for (const auto& part : list) {
-			auto frame = part.first->CurrentFrame();
-			if (!frame) continue;
-			ie::Region r = frame->Frame;
-			r.x = pos.x - r.x;
-			r.y = pos.y - r.y;
-			box.ExpandToRegion(r);
-		}
-	};
-	expand(current);
-	expand(currentShadow);
-	return box;
+	const ie::Map* map = actor ? actor->GetCurrentArea() : nullptr;
+	return map && map->BehindWall(actor->Pos, actor->DrawingRegion());
 }
 
 // GemRB Actor::Draw -> DrawActorSprite (shadow first, then the actor)
@@ -222,7 +208,7 @@ void IEActor::Redraw()
 	bool translucent = gd && gd->GetVar("Translucent Shadows", 0) != 0;
 	// DrawActorSprite: without lockPalette, COLOR_MOD (and ALPHA_MOD) apply the tint
 	const ie::CharAnimations* anims = actor ? actor->GetAnims() : nullptr;
-	Color mod = (anims && anims->lockPalette) ? Color(1, 1, 1, 1) : drawTint * tint;
+	Color mod = (anims && anims->lockPalette) ? Color(1, 1, 1, 1) : tint;
 	if (mod.a <= 0.0f) return;
 	auto drawList = [&](auto& list) {
 		for (auto& [anim, palette] : list) {
@@ -230,7 +216,6 @@ void IEActor::Redraw()
 			if (!frame) continue;
 			GameSprite& p = Part(slot++);
 			if (palette) palette->TranslucentShadowColor(translucent);
-			p.SetStencil(&wallStencil);
 			p.Draw(*frame, palette, Vector2(), mod);
 		}
 	};

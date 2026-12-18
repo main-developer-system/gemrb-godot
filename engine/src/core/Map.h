@@ -387,14 +387,11 @@ public:
 	/* transfers all ever visible piles (loose items) to the specified position */
 	void MoveVisibleGroundPiles(const Point& Pos);
 
-	void DrawMap(const Region& viewport, FogRenderer& fogRenderer, uint32_t debugFlags);
+	void DrawMap(const Region& viewport, uint32_t debugFlags); // the fog is the Godot side's
 	void PlayAreaSong(AreaSong SongType, bool restart = true, bool hard = false) const;
 	void AddAnimation(const AreaAnimation& anim);
 	aniIterator GetFirstAnimation() { return animations.begin(); }
-	// the port's: Map::DrawMap's walk over the animations to draw (schedule and fog), for the
-	// Godot side, which draws them
-	AreaAnimation* NextAreaAnimationToDraw(aniIterator& iter, ieDword gametime) const { return GetNextAreaAnimation(iter, gametime); }
-	// and its wall query (SetDrawingStencilForObject's input), for the Godot side's stencils
+	// the port's: the wall query, for the Godot side's wall outlines (debugging)
 	WallPolygonSet WallsInFrontOf(const Region& r, bool includeDisabled, const Point* loc) const { return WallsIntersectingRegion(r, includeDisabled, loc); }
 	std::list<AreaAnimation>::const_iterator GetFirstAnimation() const { return animations.begin(); }
 	AreaAnimation* GetNextAnimation(aniIterator& iter) const

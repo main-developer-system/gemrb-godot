@@ -13,6 +13,8 @@
 #include "Item.h"
 #include "Sprite2D.h"
 #include "TileMap.h"
+#include "Animation.h"
+#include "Video.h"
 
 #include "script/GameScript.h"
 #include "Log.h"
@@ -141,6 +143,51 @@ bool Container::TryUnlock(Actor* actor) const
 bool Container::CanDetectTrap() const
 {
 	return Trapped && (core->HasFeature(GFFlags::RULES_3ED) || TrapDetectionDiff != 0);
+}
+
+void Container::Draw(bool highlight, const Region& vp, Color tint, BlitFlags flags) const
+{
+	for (const auto& icon : groundicons) {
+		if (!icon) continue;
+
+		if (highlight) {
+			VideoDriver->BlitGameSprite(icon, Pos - vp.origin, flags, tint);
+		} else {
+			const Color trans;
+			Holder<Palette> p = icon->GetPalette();
+			Color tmpc = p->GetColorAt(1);
+			p->SetColor(1, trans);
+			VideoDriver->BlitGameSprite(icon, Pos - vp.origin, flags, tint);
+			p->SetColor(1, tmpc);
+		}
+	}
+}
+
+void Container::RefreshGroundIcons()
+{
+	int i = std::min(inventory.GetSlotCount(), MAX_GROUND_ICON_DRAWN);
+	int count = MAX_GROUND_ICON_DRAWN;
+	while (count > i) {
+		groundicons[--count] = nullptr;
+	}
+	while (i--) {
+		const CREItem* slot = inventory.GetSlotItem(i); //borrowed reference
+		const Item* itm = core->gamedata->GetItem(slot->ItemResRef); //cached reference
+		if (!itm) continue;
+		//well, this is required in PST, needs more work if some other
+		//game is broken by not using -1,0
+		Holder<Sprite2D> icon = core->gamedata->GetBAMSprite(itm->GroundIcon, 0, 0);
+		if (icon) {
+			// the port's BAM frames share a constant palette; Draw changes this one's outline color
+			icon = icon->copy();
+			if (!icon->GetPalette()) {
+				const auto* bam = dynamic_cast<const Sprite*>(icon.get());
+				icon->SetPalette(bam && bam->GetPalette() ? std::make_shared<Palette>(*bam->GetPalette()) : nullptr);
+			}
+		}
+		groundicons[i] = icon && icon->GetPalette() ? icon : nullptr;
+		core->gamedata->FreeItem(itm, slot->ItemResRef); //decref
+	}
 }
 
 }

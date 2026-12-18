@@ -33,6 +33,10 @@ public:
 	// where the screen is composited: a canvas item drawn above the map, in screen space;
 	// the buffers render before mainViewport, which shows them
 	void AttachScreen(godot::RID parentItem, godot::RID mainViewport);
+	// where the map's layers go: canvas items in area pixels under areaItem, the first below
+	// the fog (z index 1), the second above it
+	void AttachMap(godot::RID areaItem);
+	void ClearMap(); // the area goes: nothing of it stays on screen or is kept
 
 	int Init() override;
 	void SetWindowTitle(const char*) override {}
@@ -57,6 +61,9 @@ public:
 	void SetGamma(int brightness, int contrast) override;
 	void DrawRawGeometry(const std::vector<float>&, const std::vector<ie::Color>&, ie::BlitFlags) override;
 
+	void SetMapLayer(MapLayer layer, const ie::Region& viewport) override;
+	ie::VideoBufferPtr CreateStencilBuffer(const ie::Region& r) override;
+
 	using ie::Video::BlitSprite;
 
 	godot::RID mainViewport;
@@ -66,6 +73,9 @@ public:
 private:
 	bool textInput = false;
 	godot::RID screenItem;
+	std::shared_ptr<ie::VideoBuffer> mapLayers[2]; // below and above the fog
+	MapLayer mapLayer = MapLayer::None;
+	ie::Region clipBeforeMap;
 
 	void Wait(uint32_t) override {} // Godot paces the frames
 	ie::VideoBuffer* NewVideoBuffer(const ie::Region&, BufferFormat) override;

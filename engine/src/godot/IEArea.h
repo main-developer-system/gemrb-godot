@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Shows one of GemRB's areas: the drawing half of Map::DrawMap, TileOverlay::Draw and
-// FogRenderer, over the ie::Map that GemRB's Game::GetMap loaded (the ARE importer made
+// Shows one of GemRB's areas: its background tiles (TileOverlay::Draw) and its fog
+// (FogRenderer); what stands between them Map::DrawMap draws itself, on the map layers of
+// GodotVideo. All of it over the ie::Map that GemRB's Game::GetMap loaded (the ARE importer made
 // its doors, containers, regions, animations and creatures; the WED importer its tiles
 // and walls). The game runs GemRB's own tick (GlobalTimer::Update) on it.
 //
@@ -13,9 +14,7 @@
 #pragma once
 
 #include "Interface.h"
-#include "AreaWalls.h"
 #include "FogMesh.h"
-#include "GameSprite.h"
 #include "IEResources.h"
 #include "Map.h"
 
@@ -156,13 +155,6 @@ private:
 		uint8_t tileIndex = 0;        // 0 primary, 1 secondary (doors)
 		int clock = -1;
 	};
-	// the drawing state of one of the Map's AreaAnimations
-	struct AnimView {
-		RID group;
-		std::vector<std::unique_ptr<GameSprite>> sprites;
-		StencilTexture stencil;
-	};
-
 	bool BuildTiles(bool layered);
 	int AtlasIndex(const ie::Sprite& tile);
 	void Tick();
@@ -176,8 +168,7 @@ private:
 	void DropGameViews();
 	// the GUI's frame without an area (between quitting a game and entering the next)
 	void GUIFrame();
-	void DrawAnimations();
-	void DrawActors();
+	void FollowActors();
 	void DrawWallDebug();
 	void DrawObjectDebug();
 	void UpdateFogMesh();
@@ -208,8 +199,8 @@ private:
 	bool showWalls = false, showObjects = false, showFog = true, dirty = false;
 	Color tileTint = Color(1, 1, 1);
 	int tileGrey = 0;
+	Vector2 tileGamma = Vector2(1, 1);
 
-	std::map<const ie::AreaAnimation*, std::unique_ptr<AnimView>> animViews;
 	std::map<const ie::Actor*, ObjectID> actorViews; // the IEActor showing each creature
 	std::vector<ObjectID> ownViews;                  // views this area made (and frees)
 

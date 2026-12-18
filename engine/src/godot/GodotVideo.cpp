@@ -17,6 +17,8 @@
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/rect2.hpp>
+#include <godot_cpp/variant/transform2d.hpp>
+#include <godot_cpp/variant/vector4.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -25,6 +27,7 @@
 #include <new>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using godot::RenderingServer;
@@ -75,65 +78,90 @@ void ReportOnce(const char* what)
 
 // SDL20VideoDriver::SetTextureBlendMode, and UpdateRenderTarget for the shapes. SDL's
 // blend modes are Godot's canvas blend modes: BLEND = mix, ADD = add, MOD and MUL = mul,
-// NONE = disabled. SRC, DST and ONE_MINUS_DST are custom blenders in SDL that read the
-// target; the GUI draws none of them (the map's ONE_MINUS_DST animations are IEArea's).
-enum class Blend { Mix, Add, Mul, None, Clear };
+// NONE = disabled. SDL's custom blenders: SRC is src * src + dst, so additive with the color
+// squared; DST (src * dst + dst) and ONE_MINUS_DST (src * (1 - dst) + dst, spell glows) have
+// no Godot blend mode and read the target in the shader. None of the three looks at alpha.
+enum class Blend { Mix, Add, Mul, None, Clear, Src, Dst, OneMinusDst };
+bool ReadsTarget(Blend b) { return b == Blend::Dst || b == Blend::OneMinusDst; }
 
 Blend BlendFor(ie::BlitFlags flags)
 {
 	using ie::BlitFlags;
 	if (flags & BlitFlags::ADD) return Blend::Add;
 	if (flags & (BlitFlags::MOD | BlitFlags::MUL)) return Blend::Mul;
-	if (flags & (BlitFlags::SRC | BlitFlags::ONE_MINUS_DST | BlitFlags::DST)) {
-		ReportOnce("BlitFlags SRC/DST/ONE_MINUS_DST outside the map");
-		return Blend::Mix;
-	}
+	if (flags & BlitFlags::SRC) return Blend::Src;
+	if (flags & BlitFlags::ONE_MINUS_DST) return Blend::OneMinusDst;
+	if (flags & BlitFlags::DST) return Blend::Dst;
 	if (flags & (BlitFlags::BLENDED | BlitFlags::HALFTRANS)) return Blend::Mix;
 	return Blend::None;
 }
 
 // BlitRGBA.glsl: the tint (v_color), brightness and contrast, then greyMode 1 (GREY) or 2
 // (SEPIA). Shapes draw with Godot's white default texture, so the same code serves them.
+// With a stencil, BlitRGBA's stencilFactor = 1 - stencil[channel] fades the sprite, or with
+// dithering any coverage keeps every other screen pixel.
+RID ShaderFor(Blend blend, int greyMode, bool stencil)
+{
+	static std::map<std::tuple<Blend, int, bool>, RID> cache;
+	RID& shader = cache[{ blend, greyMode, stencil }];
+	if (shader.is_valid()) return shader;
+	const char* mode = "blend_mix";
+	switch (blend) {
+		case Blend::Add:
+		case Blend::Src: mode = "blend_add"; break;
+		case Blend::Mul: mode = "blend_mul"; break;
+		case Blend::None:
+		case Blend::Clear: mode = "blend_disabled"; break;
+		default: break;
+	}
+	std::string code = std::string("shader_type canvas_item;\nrender_mode unshaded, ") + mode + ";\n"
+		"uniform float brightness = 1.0;\nuniform float contrast = 1.0;\n";
+	if (ReadsTarget(blend)) code += "uniform sampler2D target : hint_screen_texture, filter_nearest;\n";
+	if (stencil) {
+		code += "uniform sampler2D stencil : filter_nearest;\nuniform vec4 stencil_rect;\nuniform int stencil_channel = 0;\nuniform bool stencil_dither = false;\n"
+			"varying vec2 world;\nvoid vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy; }\n";
+	}
+	// Godot 4 hands fragment() a COLOR that already holds texture * tint
+	code += "void fragment() {\n\tvec4 color = COLOR;\n";
+	if (blend != Blend::Clear) {
+		code += "\tcolor.rgb += (brightness - 1.0);\n\tcolor.rgb *= contrast;\n\tcolor.rgb = clamp(color.rgb, 0.0, 1.0);\n";
+	}
+	if (greyMode == 1) {
+		code += "\tfloat grey = (color.r + color.g + color.b) * 0.333333;\n\tcolor.rgb = vec3(grey);\n";
+	} else if (greyMode == 2) {
+		code += "\tfloat grey = (color.r + color.g + color.b) * 0.333333;\n"
+			"\tcolor.rgb = vec3(grey + (21.0 / 256.0), grey, max(0.0, grey - (32.0 / 256.0)));\n";
+	}
+	if (stencil) {
+		code += "\tivec2 sp = ivec2(floor(world - stencil_rect.xy));\n\tfloat s = 0.0;\n"
+			"\tif (sp.x >= 0 && sp.y >= 0 && float(sp.x) < stencil_rect.z && float(sp.y) < stencil_rect.w) s = texelFetch(stencil, sp, 0)[stencil_channel];\n"
+			"\tfloat f = 1.0 - s;\n"
+			"\tif (stencil_dither && f < 1.0) color.a = mod(floor(FRAGCOORD.x) + floor(FRAGCOORD.y), 2.0) * step(0.01, color.a) * color.a;\n"
+			"\telse color.a *= f;\n";
+	}
+	switch (blend) {
+		case Blend::Src: code += "\tcolor = vec4(color.rgb * color.rgb, 1.0);\n"; break;
+		case Blend::Dst: code += "\tvec3 dst = texture(target, SCREEN_UV).rgb;\n\tcolor = vec4(color.rgb * dst + dst, 1.0);\n"; break;
+		case Blend::OneMinusDst: code += "\tvec3 dst = texture(target, SCREEN_UV).rgb;\n\tcolor = vec4(color.rgb * (1.0 - dst) + dst, 1.0);\n"; break;
+		default: break;
+	}
+	code += "\tCOLOR = color;\n}\n";
+	shader = RS()->shader_create();
+	RS()->shader_set_code(shader, godot::String(code.c_str()));
+	return shader;
+}
+
 RID Material(Blend blend, int greyMode, float brightness, float contrast)
 {
-	struct Key {
-		Blend b;
-		int g;
-		bool operator<(const Key& o) const { return b != o.b ? b < o.b : g < o.g; }
-	};
-	static std::map<Key, std::pair<RID, RID>> cache; // shader, material
-	auto& slot = cache[Key { blend, greyMode }];
-	if (!slot.second.is_valid()) {
-		const char* mode = "blend_mix";
-		switch (blend) {
-			case Blend::Add: mode = "blend_add"; break;
-			case Blend::Mul: mode = "blend_mul"; break;
-			case Blend::None:
-			case Blend::Clear: mode = "blend_disabled"; break;
-			default: break;
-		}
-		std::string code = std::string("shader_type canvas_item;\nrender_mode unshaded, ") + mode + ";\n"
-			"uniform float brightness = 1.0;\nuniform float contrast = 1.0;\n"
-			// Godot 4 hands fragment() a COLOR that already holds texture * tint
-			"void fragment() {\n\tvec4 color = COLOR;\n";
-		if (blend != Blend::Clear) {
-			code += "\tcolor.rgb += (brightness - 1.0);\n\tcolor.rgb *= contrast;\n\tcolor.rgb = clamp(color.rgb, 0.0, 1.0);\n";
-		}
-		if (greyMode == 1) {
-			code += "\tfloat grey = (color.r + color.g + color.b) * 0.333333;\n\tcolor.rgb = vec3(grey);\n";
-		} else if (greyMode == 2) {
-			code += "\tfloat grey = (color.r + color.g + color.b) * 0.333333;\n"
-				"\tcolor.rgb = vec3(grey + (21.0 / 256.0), grey, max(0.0, grey - (32.0 / 256.0)));\n";
-		}
-		code += "\tCOLOR = color;\n}\n";
-		slot.first = RS()->shader_create();
-		RS()->shader_set_code(slot.first, godot::String(code.c_str()));
-		slot.second = RS()->material_create();
-		RS()->material_set_shader(slot.second, slot.first);
+	static std::map<std::pair<Blend, int>, RID> cache;
+	RID& material = cache[{ blend, greyMode }];
+	if (!material.is_valid()) {
+		material = RS()->material_create();
+		RS()->material_set_shader(material, ShaderFor(blend, greyMode, false));
 	}
-	RS()->material_set_param(slot.second, "brightness", brightness);
-	RS()->material_set_param(slot.second, "contrast", contrast);
-	return slot.second;
+	RS()->material_set_param(material, "brightness", brightness);
+	RS()->material_set_param(material, "contrast", contrast);
+	return material;
 }
 
 // ---------------------------------------------------------------- sprites
@@ -255,7 +283,23 @@ std::vector<uint8_t> BamFrameRGBA(const ie::Sprite& spr)
 struct BamTexture {
 	ExitSafe<godot::Ref<godot::ImageTexture>> texture;
 	ie::MurmurHash version;
+	uint32_t used = 0; // the frame that drew it last
 };
+// one texture per BAM frame and palette; never destroyed: textures outlive no rendering server
+using BamCache = std::map<std::pair<const ie::AnimationFactory*, uint32_t>, std::map<const ie::Palette*, BamTexture>>;
+BamCache& gBamTextures = *new BamCache;
+uint32_t gFrame = 0;
+
+// every creature's frames come with its own colors, so what was not drawn for a while goes
+void DropOldTextures()
+{
+	constexpr uint32_t sweepEvery = 300, keepFor = 1800; // frames: about 5 and 30 seconds
+	if (++gFrame % sweepEvery) return;
+	for (auto it = gBamTextures.begin(); it != gBamTextures.end();) {
+		std::erase_if(it->second, [](const auto& e) { return gFrame - e.second.used > keepFor; });
+		it = it->second.empty() ? gBamTextures.erase(it) : std::next(it);
+	}
+}
 
 RID SpriteTexture(const ie::Holder<ie::Sprite2D>& spr, std::vector<godot::Ref<godot::ImageTexture>>& keep)
 {
@@ -282,12 +326,10 @@ RID SpriteTexture(const ie::Holder<ie::Sprite2D>& spr, std::vector<godot::Ref<go
 			ReportOnce("a tile sprite in the GUI");
 			return RID();
 		}
-		// one texture per BAM frame and palette
-		using Cache = std::map<std::pair<const ie::AnimationFactory*, uint32_t>, std::map<const ie::Palette*, BamTexture>>;
-		static Cache& cache = *new Cache; // never destroyed: textures outlive no rendering server
 		const ie::Palette* pal = bs->Format().palette ? bs->Format().palette.get() : bs->GetPalette().get();
 		const ie::MurmurHash version = pal ? pal->GetVersion() : ie::MurmurHash();
-		BamTexture& t = cache[{ bs->factory, bs->frame }][pal];
+		BamTexture& t = gBamTextures[{ bs->factory, bs->frame }][pal];
+		t.used = gFrame;
 		if (t.texture.get().is_null() || t.version != version) {
 			const ie::Image& img = bs->factory->FrameImage(bs->frame);
 			t.texture.get() = MakeTexture(img.width, img.height, BamFrameRGBA(*bs));
@@ -311,13 +353,226 @@ struct DrawCmd {
 	godot::Rect2 src;
 	godot::Vector2 from, to; // Line
 	godot::Color color { 1, 1, 1, 1 };
+	bool readsTarget = false; // its material reads what is drawn below it
+};
+
+// what draw calls are recorded on
+class DrawTarget : public ie::VideoBuffer {
+public:
+	using VideoBuffer::VideoBuffer;
+	~DrawTarget() noexcept override
+	{
+		if (!gAlive) {
+			new std::vector<godot::Ref<godot::ImageTexture>>(std::move(keep)); // left to the exit
+			new std::vector<godot::Ref<godot::ImageTexture>>(std::move(rendering));
+			return;
+		}
+		for (const RID& it : items) RS()->free_rid(it);
+	}
+
+	void CopyPixels(const ie::Region&, const void*, const int*, ...) override
+	{
+		ReportOnce("VideoBuffer::CopyPixels (movies)");
+	}
+
+	std::vector<DrawCmd> cmds;
+	std::vector<godot::Ref<godot::ImageTexture>> keep, rendering;
+
+protected:
+	std::vector<RID> items;
+
+	// this frame's draws as canvas items under parent, one for each run of a material; a draw
+	// that reads the target has an item of its own, with what is below it copied first
+	void Record(RID parent)
+	{
+		size_t used = 0;
+		RID current;
+		RID currentMaterial;
+		for (const DrawCmd& c : cmds) {
+			if (!current.is_valid() || c.material != currentMaterial || c.readsTarget) {
+				if (used == items.size()) {
+					RID it = RS()->canvas_item_create();
+					RS()->canvas_item_set_parent(it, parent);
+					RS()->canvas_item_set_default_texture_filter(it, RenderingServer::CANVAS_ITEM_TEXTURE_FILTER_NEAREST);
+					items.push_back(it);
+				}
+				current = items[used];
+				RS()->canvas_item_clear(current);
+				RS()->canvas_item_set_draw_index(current, int(used));
+				RS()->canvas_item_set_material(current, c.material);
+				RS()->canvas_item_set_visible(current, true);
+				RS()->canvas_item_set_copy_to_backbuffer(current, c.readsTarget, c.dst.abs());
+				currentMaterial = c.material;
+				++used;
+			}
+			switch (c.kind) {
+				case DrawCmd::Texture:
+					RS()->canvas_item_add_texture_rect_region(current, c.dst, c.texture, c.src, c.color, false, true);
+					break;
+				case DrawCmd::Rect:
+					RS()->canvas_item_add_rect(current, c.dst, c.color);
+					break;
+				case DrawCmd::Line:
+					RS()->canvas_item_add_line(current, c.from, c.to, c.color, -1.0, false);
+					break;
+			}
+		}
+		for (size_t i = used; i < items.size(); ++i) {
+			RS()->canvas_item_clear(items[i]);
+			RS()->canvas_item_set_visible(items[i], false);
+		}
+		// the textures drawn now stay alive until the next recording, after this render
+		rendering.swap(keep);
+		keep.clear();
+		cmds.clear();
+	}
+};
+
+// Map::DrawStencil's buffers: only filled wall polygons are drawn on them, so they are
+// rastered here and uploaded once, instead of a render target for every object at a wall
+class StencilBuffer final : public ie::VideoBuffer {
+public:
+	explicit StencilBuffer(const ie::Region& r)
+		: VideoBuffer(r), rgba(size_t(std::max(0, r.w)) * size_t(std::max(0, r.h)) * 4, 0) {}
+
+	void Clear(const ie::Region&) override
+	{
+		std::fill(rgba.begin(), rgba.end(), 0);
+		changed = true;
+	}
+	void CopyPixels(const ie::Region&, const void*, const int*, ...) override {}
+	bool RenderOnDisplay(void*) const override { return false; }
+
+	// SDL20VideoDriver::DrawPolygonImp, filled: each raster segment as an inclusive line,
+	// opaque, so the last wall drawn wins where they overlap
+	void Fill(const ie::Gem_Polygon& poly, const ie::Point& origin, const ie::Color& col)
+	{
+		const uint8_t px[4] = { col.r, col.g, col.b, col.a };
+		for (const auto& line : poly.rasterData) {
+			for (const auto& seg : line) {
+				const int y = seg.first.y + origin.y;
+				if (y < 0 || y >= rect.h) continue;
+				const int x0 = std::max(0, seg.first.x + origin.x);
+				const int x1 = std::min(rect.w - 1, seg.second.x + origin.x);
+				uint8_t* row = rgba.data() + size_t(y) * size_t(rect.w) * 4;
+				for (int x = x0; x <= x1; ++x) std::memcpy(row + size_t(x) * 4, px, 4);
+			}
+		}
+		changed = true;
+	}
+
+	const godot::Ref<godot::ImageTexture>& Texture()
+	{
+		if (!changed || rgba.empty()) return texture.get();
+		godot::PackedByteArray bytes;
+		bytes.resize(int64_t(rgba.size()));
+		std::memcpy(bytes.ptrw(), rgba.data(), rgba.size());
+		auto img = godot::Image::create_from_data(rect.w, rect.h, false, godot::Image::FORMAT_RGBA8, bytes);
+		if (texture.get().is_valid()) texture.get()->update(img);
+		else texture.get() = godot::ImageTexture::create_from_image(img);
+		changed = false;
+		return texture.get();
+	}
+
+private:
+	std::vector<uint8_t> rgba;
+	ExitSafe<godot::Ref<godot::ImageTexture>> texture;
+	bool changed = true;
+};
+
+// a layer of the map: canvas items in the main viewport, in area pixels
+class MapCanvas final : public DrawTarget {
+public:
+	explicit MapCanvas(int zIndex)
+		: DrawTarget(ie::Region())
+	{
+		group = RS()->canvas_item_create();
+		RS()->canvas_item_set_z_index(group, zIndex);
+	}
+	~MapCanvas() noexcept override
+	{
+		if (!gAlive) return;
+		RS()->free_rid(group);
+		for (Stencilled& s : stencilled) RS()->free_rid(s.material);
+	}
+
+	void Begin(const ie::Region& viewport)
+	{
+		rect = ie::Region(ie::Point(), viewport.size);
+		origin = viewport.origin;
+		cmds.clear();
+		keep.clear();
+		usedStencilled = 0;
+		drawn = true;
+	}
+	void Clear(const ie::Region&) override
+	{
+		cmds.clear();
+		keep.clear();
+		drawn = true;
+	}
+	bool RenderOnDisplay(void*) const override { return false; }
+	void Flush()
+	{
+		if (!drawn) return; // the game view was not drawn this frame: it stays as it was
+		RS()->canvas_item_set_transform(group, godot::Transform2D(0, godot::Vector2(origin.x, origin.y)));
+		Record(group);
+		drawn = false;
+	}
+
+	// a material with this stencil: each needs its own, so they are pooled over the frames
+	RID StencilMaterial(Blend blend, int grey, float brightness, float contrast, StencilBuffer& st, int channel, bool dither)
+	{
+		const godot::Ref<godot::ImageTexture> tex = st.Texture();
+		const ie::Region r = st.Rect();
+		const RID shader = ShaderFor(blend, grey, true);
+		const godot::Vector4 area(r.x + origin.x, r.y + origin.y, r.w, r.h);
+		if (usedStencilled) { // the parts of one creature share it
+			const Stencilled& last = stencilled[usedStencilled - 1];
+			if (last.shader == shader && last.tex == tex && last.area == area && last.channel == channel && last.dither == dither) return last.material;
+		}
+		if (usedStencilled == stencilled.size()) {
+			stencilled.emplace_back();
+			stencilled.back().material = RS()->material_create();
+		}
+		Stencilled& s = stencilled[usedStencilled++];
+		s.shader = shader;
+		s.tex = tex;
+		s.area = area;
+		s.channel = channel;
+		s.dither = dither;
+		RS()->material_set_shader(s.material, shader);
+		if (tex.is_valid()) RS()->material_set_param(s.material, "stencil", tex->get_rid());
+		RS()->material_set_param(s.material, "stencil_rect", area);
+		RS()->material_set_param(s.material, "stencil_channel", channel);
+		RS()->material_set_param(s.material, "stencil_dither", dither);
+		RS()->material_set_param(s.material, "brightness", brightness);
+		RS()->material_set_param(s.material, "contrast", contrast);
+		keep.push_back(tex);
+		return s.material;
+	}
+
+	RID group;
+
+private:
+	struct Stencilled {
+		RID material, shader;
+		godot::Ref<godot::ImageTexture> tex;
+		godot::Vector4 area;
+		int channel = 0;
+		bool dither = false;
+	};
+	std::vector<Stencilled> stencilled;
+	size_t usedStencilled = 0;
+	ie::Point origin;
+	bool drawn = false;
 };
 
 // GemRB SDLTextureVideoBuffer: a target texture that keeps its pixels until cleared
-class GodotVideoBuffer final : public ie::VideoBuffer {
+class GodotVideoBuffer final : public DrawTarget {
 public:
 	GodotVideoBuffer(const ie::Region& r, RID parentViewport)
-		: VideoBuffer(r)
+		: DrawTarget(r)
 	{
 		viewport = RS()->viewport_create();
 		RS()->viewport_set_size(viewport, std::max(1, r.w), std::max(1, r.h));
@@ -333,12 +588,7 @@ public:
 	}
 	~GodotVideoBuffer() noexcept override
 	{
-		if (!gAlive) {
-			new std::vector<godot::Ref<godot::ImageTexture>>(std::move(keep)); // left to the exit
-			new std::vector<godot::Ref<godot::ImageTexture>>(std::move(rendering));
-			return;
-		}
-		for (const RID& it : items) RS()->free_rid(it);
+		if (!gAlive) return;
 		RS()->free_rid(canvas);
 		RS()->free_rid(viewport);
 	}
@@ -359,11 +609,6 @@ public:
 		cmds.push_back(c);
 	}
 
-	void CopyPixels(const ie::Region&, const void*, const int*, ...) override
-	{
-		ReportOnce("VideoBuffer::CopyPixels (movies)");
-	}
-
 	bool RenderOnDisplay(void* display) const override
 	{
 		auto* screen = static_cast<RID*>(display);
@@ -381,55 +626,15 @@ public:
 			RS()->viewport_set_size(viewport, std::max(1, size.x), std::max(1, size.y));
 			lastSize = size;
 		}
-		size_t used = 0;
-		RID current;
-		RID currentMaterial;
-		for (const DrawCmd& c : cmds) {
-			if (!current.is_valid() || c.material != currentMaterial) {
-				if (used == items.size()) {
-					RID it = RS()->canvas_item_create();
-					RS()->canvas_item_set_parent(it, canvas);
-					items.push_back(it);
-				}
-				current = items[used];
-				RS()->canvas_item_clear(current);
-				RS()->canvas_item_set_draw_index(current, int(used));
-				RS()->canvas_item_set_material(current, c.material);
-				RS()->canvas_item_set_visible(current, true);
-				currentMaterial = c.material;
-				++used;
-			}
-			switch (c.kind) {
-				case DrawCmd::Texture:
-					RS()->canvas_item_add_texture_rect_region(current, c.dst, c.texture, c.src, c.color, false, true);
-					break;
-				case DrawCmd::Rect:
-					RS()->canvas_item_add_rect(current, c.dst, c.color);
-					break;
-				case DrawCmd::Line:
-					RS()->canvas_item_add_line(current, c.from, c.to, c.color, -1.0, false);
-					break;
-			}
-		}
-		for (size_t i = used; i < items.size(); ++i) {
-			RS()->canvas_item_clear(items[i]);
-			RS()->canvas_item_set_visible(items[i], false);
-		}
+		Record(canvas);
 		RS()->viewport_set_clear_mode(viewport, clearAll ? RenderingServer::VIEWPORT_CLEAR_ONLY_NEXT_FRAME : RenderingServer::VIEWPORT_CLEAR_NEVER);
 		RS()->viewport_set_update_mode(viewport, RenderingServer::VIEWPORT_UPDATE_ONCE);
-		// the textures drawn now stay alive until the next flush, after this render
-		rendering.swap(keep);
-		keep.clear();
-		cmds.clear();
 		clearAll = false;
 	}
 
 	RID viewport;
 	RID canvas;
 	RID texture;
-	std::vector<RID> items;
-	std::vector<DrawCmd> cmds;
-	std::vector<godot::Ref<godot::ImageTexture>> keep, rendering;
 	godot::Vector2i lastSize { -1, -1 };
 	bool clearAll = true; // a new target starts transparent
 };
@@ -483,6 +688,7 @@ GodotVideo::GodotVideo()
 
 GodotVideo::~GodotVideo() noexcept
 {
+	for (auto& layer : mapLayers) layer.reset();
 	DestroyBuffers();
 	if (gAlive && screenItem.is_valid() && RS()) RS()->free_rid(screenItem);
 }
@@ -550,6 +756,10 @@ void GodotVideo::SwapBuffers(VideoBuffers& drawn)
 	for (ie::VideoBuffer* b : buffers) {
 		static_cast<GodotVideoBuffer*>(b)->Flush();
 	}
+	for (auto& layer : mapLayers) {
+		if (layer) static_cast<MapCanvas&>(*layer).Flush();
+	}
+	DropOldTextures();
 	if (!screenItem.is_valid()) return;
 	RS()->canvas_item_clear(screenItem);
 	for (ie::VideoBuffer* b : drawn) {
@@ -577,6 +787,47 @@ static ie::PixelFormat WithShifts(ie::PixelFormat fmt)
 	fill(fmt.Bmask, fmt.Bshift, fmt.Bloss);
 	fill(fmt.Amask, fmt.Ashift, fmt.Aloss);
 	return fmt;
+}
+
+void GodotVideo::AttachMap(RID areaItem)
+{
+	for (int i = 0; i < 2; ++i) {
+		if (!mapLayers[i]) mapLayers[i] = std::make_shared<MapCanvas>(i * 2); // the fog is at 1
+		RS()->canvas_item_set_parent(static_cast<MapCanvas&>(*mapLayers[i]).group, areaItem);
+	}
+}
+
+void GodotVideo::ClearMap()
+{
+	stencilBuffer = nullptr;
+	for (auto& layer : mapLayers) {
+		if (!layer) continue;
+		auto& canvas = static_cast<MapCanvas&>(*layer);
+		canvas.Begin(ie::Region());
+		canvas.Flush();
+	}
+}
+
+void GodotVideo::SetMapLayer(MapLayer layer, const ie::Region& viewport)
+{
+	if (layer == mapLayer || !mapLayers[0]) return;
+	if (mapLayer == MapLayer::None) clipBeforeMap = screenClip;
+	else PopDrawingBuffer();
+	mapLayer = layer;
+	if (layer == MapLayer::None) {
+		SetScreenClip(&clipBeforeMap, false);
+		return;
+	}
+	const auto& target = mapLayers[layer == MapLayer::AboveFog ? 1 : 0];
+	static_cast<MapCanvas&>(*target).Begin(viewport);
+	PushDrawingBuffer(target);
+	const ie::Region all(ie::Point(), viewport.size);
+	SetScreenClip(&all, false);
+}
+
+ie::VideoBufferPtr GodotVideo::CreateStencilBuffer(const ie::Region& r)
+{
+	return std::make_shared<StencilBuffer>(r);
 }
 
 ie::Holder<ie::Sprite2D> GodotVideo::CreateSprite(const ie::Region& r, void* pixels, const ie::PixelFormat& fmt)
@@ -626,16 +877,28 @@ void GodotVideo::BlitTexture(RID tex, const ie::Region& srcIn, const ie::Region&
 		mod.g = tint->g;
 		mod.b = tint->b;
 	}
-	if (flags & BlitFlags::STENCIL_MASK) ReportOnce("stencilled blits outside the map");
-
 	DrawCmd c;
 	c.kind = DrawCmd::Texture;
-	c.material = Material(BlendFor(flags), GreyMode(flags), brightness, contrast);
+	const Blend blend = BlendFor(flags);
+	auto* canvas = dynamic_cast<MapCanvas*>(drawingBuffer);
+	auto* stencil = (flags & BlitFlags::STENCIL_MASK) ? dynamic_cast<StencilBuffer*>(stencilBuffer.get()) : nullptr;
+	if (canvas && stencil) {
+		// SDL20VideoDriver::RenderCopyShaded: alpha is the default channel
+		int channel = 3;
+		if (flags & BlitFlags::STENCIL_RED) channel = 0;
+		else if (flags & BlitFlags::STENCIL_GREEN) channel = 1;
+		else if (flags & BlitFlags::STENCIL_BLUE) channel = 2;
+		c.material = canvas->StencilMaterial(blend, GreyMode(flags), brightness, contrast, *stencil, channel, bool(flags & BlitFlags::STENCIL_DITHER));
+	} else {
+		if (flags & BlitFlags::STENCIL_MASK) ReportOnce("stencilled blits outside the map");
+		c.material = Material(blend, GreyMode(flags), brightness, contrast);
+	}
+	c.readsTarget = ReadsTarget(blend);
 	c.texture = tex;
 	c.dst = out;
 	c.src = src;
 	c.color = ToGodot(mod);
-	static_cast<GodotVideoBuffer*>(drawingBuffer)->cmds.push_back(c);
+	static_cast<DrawTarget*>(drawingBuffer)->cmds.push_back(c);
 }
 
 void GodotVideo::BlitSprite(const ie::Holder<ie::Sprite2D>& spr, const ie::Region& src, ie::Region dst, ie::BlitFlags flags, ie::Color tint)
@@ -644,7 +907,7 @@ void GodotVideo::BlitSprite(const ie::Holder<ie::Sprite2D>& spr, const ie::Regio
 	// SDLVideoDriver::BlitSprite
 	dst.x -= spr->Frame.x;
 	dst.y -= spr->Frame.y;
-	RID tex = SpriteTexture(spr, static_cast<GodotVideoBuffer*>(drawingBuffer)->keep);
+	RID tex = SpriteTexture(spr, static_cast<DrawTarget*>(drawingBuffer)->keep);
 	BlitTexture(tex, src, dst, flags, &tint);
 }
 
@@ -654,7 +917,7 @@ void GodotVideo::BlitGameSprite(const ie::Holder<ie::Sprite2D>& spr, const ie::P
 	// SDLVideoDriver::BlitGameSprite
 	ie::Region srect(ie::Point(0, 0), spr->Frame.size);
 	ie::Region drect(p - spr->Frame.origin, spr->Frame.size);
-	RID tex = SpriteTexture(spr, static_cast<GodotVideoBuffer*>(drawingBuffer)->keep);
+	RID tex = SpriteTexture(spr, static_cast<DrawTarget*>(drawingBuffer)->keep);
 	BlitTexture(tex, srect, drect, flags, &tint);
 }
 
@@ -745,7 +1008,7 @@ static RID ShapeMaterial(ie::BlitFlags flags, float b, float c)
 void GodotVideo::DrawRectImp(const ie::Region& rgn, const ie::Color& color, bool fill, ie::BlitFlags flags)
 {
 	if (!drawingBuffer) return;
-	auto& cmds = static_cast<GodotVideoBuffer*>(drawingBuffer)->cmds;
+	auto& cmds = static_cast<DrawTarget*>(drawingBuffer)->cmds;
 	const ie::Region clip = CurrentRenderClip();
 	DrawCmd c;
 	c.kind = DrawCmd::Rect;
@@ -813,7 +1076,7 @@ void GodotVideo::DrawLineImp(const ie::BasePoint& p1, const ie::BasePoint& p2, c
 	}
 	c.material = ShapeMaterial(flags, brightness, contrast);
 	c.color = ToGodot(color);
-	static_cast<GodotVideoBuffer*>(drawingBuffer)->cmds.push_back(c);
+	static_cast<DrawTarget*>(drawingBuffer)->cmds.push_back(c);
 }
 
 void GodotVideo::DrawLinesImp(const std::vector<ie::Point>& points, const ie::Color& color, ie::BlitFlags flags)
@@ -827,6 +1090,10 @@ void GodotVideo::DrawPolygonImp(const ie::Gem_Polygon* poly, const ie::Point& or
 {
 	if (!poly) return;
 	// SDL20VideoDriver::DrawPolygonImp
+	if (auto* stencil = dynamic_cast<StencilBuffer*>(drawingBuffer)) {
+		if (fill) stencil->Fill(*poly, origin, color);
+		return;
+	}
 	if (fill) {
 		for (const auto& lineSegments : poly->rasterData) {
 			for (const auto& segment : lineSegments) {

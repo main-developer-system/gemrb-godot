@@ -113,3 +113,13 @@
 - Spellbook.py's action bar routines live in SpellbookBar.cpp with the engine calls only they make. Python's None for the QSpell variable is an unset variable (UnsetVar); a 0 there would rebind quick spell slot 1 on every cast.
 - Difference from GemRB: GUIMG and GUIPR fall back to FLASH when FLASHBR is missing (the BG2 demo has none); without it the book did not refresh after memorizing.
 - The viewer fills an incomplete party with the first creatures that load, and one of them (a Tanar'ri) turned hostile and summoned monsters, so resting was rightly refused. party=CRE,CRE sets the exact test party.
+
+## Map drawing (2026-12-18)
+- GemRB's Map::DrawMap and GameControl::DrawSelf now run, in place of the viewer's own drawing of creatures and area animations (this replaces the 2026-12-12 entries on per-part canvas items, the y-sorted node tree and per-object stencils for areas; the creature gallery still draws its own). Why: everything the viewer's loop left out (spell animations, projectiles, sparks, piles, circles, reticles, mirror images, blur, text over heads) was already ported and only the loop was missing.
+- The map has two layers in GodotVideo (Video::SetMapLayer), below and above the fog. The background tiles and the fog stay IEArea's shaders, so DrawMap leaves out DrawOverlays and DrawFog. The layers are canvas items in the main viewport, not a render target, because spell glows blend with the tiles under them.
+- ONE_MINUS_DST (glows) and DST have no Godot blend mode: the shader reads the target, and each such draw has an item of its own with a backbuffer copy of just its rectangle.
+- Wall stencils (Video::CreateStencilBuffer) are drawn on the CPU and uploaded, instead of one render target per object at a wall. The screen stencil is remade when the viewport changes size.
+- BAM frame textures are kept per palette and dropped after 1800 frames unused.
+- Differences from GemRB: with the viewer's fog switched off (F, fog=0) hidden creatures are drawn too; IniSpawn's check in DrawMap waits for IniSpawn (PST).
+- Cost on the M2, AR0605, 1280x800: about 1 ms a frame for all of IEArea::_process, 12 to 51 draw calls. Not measured on a weak machine.
+- Test actions (action=) go to the front of the creature's queue, so give them last first. shotticks=T1,T2 saves pictures at those ticks.

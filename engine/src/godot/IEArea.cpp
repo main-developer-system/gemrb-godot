@@ -68,6 +68,8 @@ uniform vec4 tint : source_color = vec4(1.0);  // debug tint (set_tint)
 uniform vec4 global_tint : source_color = vec4(1.0); // Game::GetGlobalTint, COLOR_MOD
 uniform int grey_mode = 0;                  // BlitRGBA u_greyMode: 1 grey (time stop), 2 sepia (dream)
 uniform vec2 area_px;
+uniform float brightness = 1.0;             // BlitRGBA u_brightness, u_contrast (GodotVideo::SetGamma)
+uniform float contrast = 1.0;
 
 vec4 tile_px(int idx, ivec2 local) {
 	ivec2 a = ivec2((idx % 64) * 64, (idx / 64) * 64) + local;
@@ -93,6 +95,7 @@ void fragment() {
 		}
 	}
 	col *= global_tint.rgb * tint.rgb;
+	col = clamp((col + (brightness - 1.0)) * contrast, 0.0, 1.0);
 	if (grey_mode != 0) {
 		float grey = (col.r + col.g + col.b) * 0.333333;
 		col = grey_mode == 1 ? vec3(grey) : vec3(grey + 21.0 / 256.0, grey, max(0.0, grey - 32.0 / 256.0));
@@ -499,7 +502,8 @@ bool IEArea::ShowMap(ie::Map* m)
 	// the game starts paused (GameControl's DF_FREEZE_SCRIPTS); the area plays
 	ie::core->SetPause(ie::PauseState::Off, PF_QUIET);
 	lastGameUpdate = Time::get_singleton()->get_ticks_msec();
-	set_y_sort_enabled(true);
+	video->AttachMap(get_canvas_item());
+	ie::GameControl::DebugFlags = showFog ? ie::GameControl::DebugFlags & ~ie::DEBUG_SHOW_FOG_ALL : ie::GameControl::DebugFlags | ie::DEBUG_SHOW_FOG_ALL;
 	SyncActors();
 	DrawWallDebug();
 	DrawObjectDebug();
@@ -520,11 +524,7 @@ bool IEArea::load_area(const Ref<IEResources>& res, const String& wed_resref, bo
 void IEArea::Clear()
 {
 	RenderingServer* rs = RenderingServer::get_singleton();
-	for (auto& [a, v] : animViews) {
-		v->sprites.clear();
-		if (v->group.is_valid() && rs) rs->free_rid(v->group);
-	}
-	animViews.clear();
+	if (video) video->ClearMap();
 	for (ObjectID id : ownViews) {
 		if (auto* a = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) a->queue_free();
 	}
@@ -783,8 +783,7 @@ void IEArea::_process(double)
 	SyncActors();
 	SyncTileStates();
 	UpdateTileTint();
-	DrawAnimations();
-	DrawActors();
+	FollowActors();
 	UpdateFogMesh();
 	DrawObjectDebug();
 
@@ -929,114 +928,14 @@ Array IEArea::get_area_actors() const
 	return out;
 }
 
-// GemRB Map::DrawMap, the actor half: UpdateDrawingState, the wall stencil
-// (SetDrawingStencilForScriptable), the light and global tint, then Draw.
-void IEArea::DrawActors()
+// The creatures are drawn by GemRB's Map::DrawMap (GodotVideo's map layers); their views
+// only follow them, for tools that ask where a creature is
+void IEArea::FollowActors()
 {
-	ie::Game* game = ie::core->GetGame();
-	const ie::ieDword gametime = game->GameTime;
-	for (ie::Actor* actor : map->GetAllActors()) {
+	for (const ie::Actor* actor : map->GetAllActors()) {
 		auto found = actorViews.find(actor);
 		if (found == actorViews.end()) continue;
-		auto* view = Object::cast_to<IEActor>(ObjectDB::get_instance(found->second));
-		if (!view) continue;
-		view->SyncPosition();
-		// SetPriority: creatures out of their schedule are neither drawn nor run
-		if (!actor->Schedule(gametime, true)) {
-			view->set_visible(false);
-			continue;
-		}
-		// always update the animations even if we arent visible
-		view->Advance();
-		bool visible = true;
-		if (showFog) {
-			visible = false;
-			if (map->IsExplored(actor->Pos)) {
-				// apparently birds and the dead are always visible?
-				visible = map->IsVisible(actor->Pos) || (actor->Modified[IE_DONOTJUMP] & DNJ_BIRD) || (actor->GetInternalFlag() & IF_REALLYDIED);
-			}
-		}
-		view->set_visible(visible);
-		if (!visible) continue;
-		StencilTexture& st = view->WallStencil();
-		st.channel = ie::StencilChannel::None;
-		if (!view->IsBird()) { // birds are never occluded
-			const ie::Region rgn = view->DrawingRegion();
-			if (ie::UpdateStencilFor(st.stencil, rgn, map->WallsInFrontOf(rgn, false, &actor->Pos))) {
-				// STENCIL_DITHER with the red channel (GemRB's default; selected or
-				// hovered creatures use alpha, which dithers the same pixels)
-				st.channel = ie::StencilChannel::Red;
-				st.dither = true;
-				st.Upload();
-			}
-		}
-		ie::Color tint = map->GetLighting(actor->Pos);
-		ie::BlitFlags flags = ie::BlitFlags::NONE; // the actor's flags have no COLOR_MOD yet
-		game->ApplyGlobalTint(tint, flags);
-		tint.a = 255; // TODO(stage 9): 255 - IE_TRANSLUCENT, invisibility, blur
-		view->SetDrawTint(ToGodot(tint));
-		view->Redraw();
-	}
-}
-
-// ---- area animations ----
-
-// GemRB Map::DrawMap, the area animation half (GetNextAreaAnimation, DrawAreaAnimation,
-// AreaAnimation::Draw and Update)
-void IEArea::DrawAnimations()
-{
-	ie::Game* game = ie::core->GetGame();
-	RenderingServer* rs = RenderingServer::get_singleton();
-	for (auto& [a, v] : animViews) rs->canvas_item_set_visible(v->group, false);
-
-	ie::aniIterator it = map->GetFirstAnimation();
-	const ie::AreaAnimation* master = nullptr; // the first Sync animation, for syncing purposes
-	const ie::ieDword gametime = game->GameTime;
-	while (ie::AreaAnimation* a = (showFog ? map->NextAreaAnimationToDraw(it, gametime) : map->GetNextAnimation(it))) {
-		if (!(a->flags & ie::AreaAnimation::Flags::Active) || a->animation.empty()) continue;
-		auto& vp = animViews[a];
-		if (!vp) {
-			vp = std::make_unique<AnimView>();
-			vp->group = rs->canvas_item_create();
-			rs->canvas_item_set_parent(vp->group, get_canvas_item());
-			for (size_t i = 0; i < a->animation.size(); ++i) {
-				vp->sprites.push_back(std::make_unique<GameSprite>());
-				vp->sprites.back()->Create(vp->group, bool(a->flags & ie::AreaAnimation::Flags::BlendBlack));
-			}
-		}
-		AnimView& v = *vp;
-		rs->canvas_item_set_visible(v.group, true);
-		// sorts with the creatures by Pos.y + height (GemRB SelectObject)
-		rs->canvas_item_set_transform(v.group, Transform2D(0, Vector2(a->Pos.x, a->Pos.y + a->GetHeight())));
-
-		// SetDrawingStencilForAreaAnimation: the walls in front of Pos + height
-		ie::Point p = a->Pos;
-		p.y += a->height;
-		const ie::Region rgn = a->DrawingRegion();
-		const bool behind = ie::UpdateStencilFor(v.stencil.stencil, rgn, map->WallsInFrontOf(rgn, false, &p));
-		v.stencil.channel = (behind && !(a->flags & ie::AreaAnimation::Flags::NoWall)) ? ie::StencilChannel::Green : ie::StencilChannel::None;
-		v.stencil.dither = false;
-		if (v.stencil.channel != ie::StencilChannel::None) v.stencil.Upload();
-
-		// COLOR_MOD | BLENDED; lighting only with the (misnamed) NoShadow flag
-		ie::Color tint(255, 255, 255, 255);
-		if (bool(a->flags & ie::AreaAnimation::Flags::NoShadow)) tint = map->GetLighting(a->Pos);
-		ie::BlitFlags flags = ie::BlitFlags::COLOR_MOD | ie::BlitFlags::BLENDED;
-		game->ApplyGlobalTint(tint, flags);
-		// AreaAnimation::Draw: transparency becomes ALPHA_MOD
-		tint.a = a->transparency ? uint8_t(255 - a->transparency) : 255;
-		const Color mod = ToGodot(tint);
-		const Vector2 offset(0, -a->GetHeight());
-		for (size_t i = a->animation.size(); i-- > 0;) { // drawn last cycle first
-			GameSprite& s = *v.sprites[a->animation.size() - 1 - i];
-			s.Clear();
-			auto frame = a->animation[i].CurrentFrame();
-			if (!frame) continue;
-			s.SetStencil(&v.stencil);
-			s.Draw(*frame, a->palette, offset, mod);
-		}
-		a->Update(master);
-		if (!master && bool(a->flags & ie::AreaAnimation::Flags::Sync)) master = a;
+		if (auto* view = Object::cast_to<IEActor>(ObjectDB::get_instance(found->second))) view->SyncPosition();
 	}
 }
 
@@ -1254,6 +1153,8 @@ void IEArea::UpdateFogMesh()
 void IEArea::set_show_fog(bool show)
 {
 	showFog = show;
+	// Map::DrawMap then also draws the creatures the fog would hide
+	ie::GameControl::DebugFlags = show ? ie::GameControl::DebugFlags & ~ie::DEBUG_SHOW_FOG_ALL : ie::GameControl::DebugFlags | ie::DEBUG_SHOW_FOG_ALL;
 	fogDirty = true;
 	UpdateFogMesh();
 }
@@ -1376,6 +1277,11 @@ void IEArea::UpdateTileTint()
 	} else if (map->AreaFlags & AF_DREAM) {
 		grey = 2;
 	}
+	if (video && Vector2(video->brightness, video->contrast) != tileGamma) {
+		tileGamma = Vector2(video->brightness, video->contrast);
+		material->set_shader_parameter("brightness", video->brightness);
+		material->set_shader_parameter("contrast", video->contrast);
+	}
 	if (want == tileTint && grey == tileGrey) return;
 	tileTint = want;
 	tileGrey = grey;
@@ -1402,6 +1308,7 @@ void IEArea::set_game_time(int ticks)
 
 int IEArea::get_game_time() const
 {
+	if (!ie::core->GetGame()) return 0; // between quitting a game and entering the next
 	return int(ie::core->GetGame()->GameTime);
 }
 
@@ -1413,11 +1320,13 @@ void IEArea::set_hour(int hour)
 
 int IEArea::get_hour() const
 {
+	if (!ie::core->GetGame()) return 0; // between quitting a game and entering the next
 	return int(ie::core->Time.GetHour(ie::core->GetGame()->GameTime));
 }
 
 int IEArea::get_game_ticks() const
 {
+	if (!ie::core->GetGame()) return 0; // between quitting a game and entering the next
 	return map ? int(ie::core->GetGame()->Ticks) : 0;
 }
 

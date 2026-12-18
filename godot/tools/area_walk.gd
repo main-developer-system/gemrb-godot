@@ -29,6 +29,7 @@ var index := 0
 var running := false
 var show_paths := true
 var shot := ""
+var shot_ticks: Array[int] = []
 var windows: Array[String] = [] # pack:id:position, GemRB.LoadWindow
 var demo := false
 var demo_ticks := 60
@@ -76,6 +77,8 @@ func _ready() -> void:
 			index = areas.find(want)
 			if index < 0: areas.insert(0, want); index = 0
 		if a.begins_with("shot="): shot = a.substr(5)
+		if a.begins_with("shotticks="): # T1,T2...: also save shot_T.png at these ticks
+			for t in a.substr(10).split(","): shot_ticks.append(int(t))
 		if a == "demo=1": demo = true
 		if a.begins_with("ticks="): demo_ticks = int(a.substr(6))
 		if a.begins_with("tps="): area.ticks_per_second = int(a.substr(4))
@@ -314,7 +317,27 @@ func _report_party_later(at: Vector2) -> void:
 	for r in area.get_regions():
 		if r["text_showing"]: print("  region '", r["script_name"], "' shows: ", r["text"])
 
+func _tick_shot() -> void:
+	if shot_ticks.is_empty() or area.get_game_ticks() < shot_ticks[0]: return
+	var t: int = shot_ticks.pop_front()
+	RenderingServer.force_draw() # draws even when the window is covered
+	get_viewport().get_texture().get_image().save_png("%s_%d.png" % [shot.get_basename(), t])
+	print("tick shot ", t, " at tick ", area.get_game_ticks())
+
+# what a frame costs, averaged over the run after its first 60 frames
+var cost_frames := 0
+var cost_ms := 0.0
+var cost_worst := 0.0
+func _count_cost() -> void:
+	if Engine.get_process_frames() < 60: return
+	var ms := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	cost_frames += 1
+	cost_ms += ms
+	cost_worst = maxf(cost_worst, ms)
+
 func _process(delta: float) -> void:
+	_count_cost()
+	_tick_shot()
 	_scripted_actions()
 	if watch_until >= 0:
 		var t := area.get_game_ticks()
@@ -355,18 +378,19 @@ func _process(delta: float) -> void:
 				if i < 2: get_tree().create_timer(0.5).timeout.connect(func(): RenderingServer.force_draw())
 			get_viewport().get_texture().get_image().save_png(shot)
 			print("saved ", shot, " fog build ms ", area.get_fog_build_ms())
+			for ct in area.get_containers():
+				if ct["pile"]: print("pile at ", ct["pos"], " items ", ct["items"])
+			print("frame: process ms avg %.2f worst %.2f over %d, fps %d, draw calls %d, video memory %.1f MB" % [cost_ms / maxi(1, cost_frames), cost_worst, cost_frames,
+				Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 			for a in area.get_area_actors():
 				if a.is_behind_wall(): print("behind a wall: ", a.get_creature_name(), " at ", a.get_map_position())
 			for a in party: print(a.get_creature_name(), " at ", a.get_map_position(), " node ", a.position, " zoom ", cam.zoom, " cam ", cam.position, " ticks ", area.get_game_ticks(), " moving ", a.is_moving(), " stance ", a.stance)
 			get_tree().quit()
 
-# GemRB Selectable::DrawCircle: an ellipse 16x12 px per circle size unit, green when selected
+# the paths (P); GemRB draws the selection circles itself (Selectable::DrawCircle)
 func _draw_overlay() -> void:
 	for a in party:
-		var r := float(max(1, a.get_circle_size() - 1) * 4 if a.get_circle_size() > 1 else 3)
 		var c := Vector2(a.get_map_position())
-		var col := Color(0, 1, 0, 0.9) if selected.has(a) else Color(1, 1, 1, 0.25)
-		_ellipse(c, r * 4.0, r * 3.0, col)
 		if show_paths and a.is_moving():
 			var pts := a.get_path_points()
 			var prev := c
@@ -374,13 +398,6 @@ func _draw_overlay() -> void:
 				overlay.draw_line(prev, p, Color(1, 1, 0, 0.7), 1.5)
 				overlay.draw_circle(p, 2.5, Color(1, 1, 0, 0.9))
 				prev = p
-
-func _ellipse(c: Vector2, rx: float, ry: float, col: Color) -> void:
-	var pts := PackedVector2Array()
-	for i in 33:
-		var t := TAU * i / 32.0
-		pts.append(c + Vector2(cos(t) * rx, sin(t) * ry))
-	overlay.draw_polyline(pts, col, 1.5)
 
 # the selection is GemRB's (GameControl selects through Game::SelectActor)
 func _sync_selection() -> void:

@@ -27,7 +27,8 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 9. [ ] Rules: effects (~500 opcodes), items, spells, projectiles, combat
    - [x] Core effect opcodes (GemRB FXOpcodes, whole), the effect queue, projectiles (PRO reader, server, class), spell-casting script actions; checked in the viewer (stat effects, damage, healing, a cast spell's effects landing)
    - [x] IWD and PST opcode sets (ported whole, registered for every game as GemRB does); melee and ranged combat checked in play (combat log, death animation on screen)
-   - [ ] Casting glow, wild surges, combat feedback text (ported; combat text seen in the viewer, glow and surges still to be seen)
+   - [x] Casting glow, wild surges, combat feedback text; projectiles, explosions, spell animations, item piles, selection circles, target reticles and text over heads drawn by GemRB's own Map::DrawMap (2026-12-18; BG2 demo)
+   - [ ] Ported in that loop but not yet seen: mirror images, blur, translucent creatures, rain and snow, time stop grey
    - [x] Items and spells through the screens: learn, memorize, rest, cast, quick spells, equipment, ammunition and weapon abilities (BG2 demo)
 10. [ ] GUI toolkit + CHU layouts, fonts, text system
 11. [ ] Port GUI scripts (menus, chargen, inventory, level-up...) to C++

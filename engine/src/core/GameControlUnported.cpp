@@ -36,11 +36,6 @@
 
 namespace ie {
 
-void GameControl::DrawSelf(const Region& screen, const Region& )
-{
-	ReportUnported("GameControl::DrawSelf");
-}
-
 bool GameControl::OnKeyPress(const KeyboardEvent& Key, unsigned short mod)
 {
 	ReportUnported("GameControl::OnKeyPress");

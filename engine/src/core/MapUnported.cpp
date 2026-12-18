@@ -43,11 +43,6 @@ Map::~Map(void)
 	ReportUnported("Map::~Map");
 }
 
-void Map::DrawMap(const Region& viewport, FogRenderer& fogRenderer, uint32_t dFlags)
-{
-	ReportUnported("Map::DrawMap");
-}
-
 void Map::PlayAreaSong(AreaSong SongType, bool restart, bool hard) const
 {
 	ReportUnported("Map::PlayAreaSong");

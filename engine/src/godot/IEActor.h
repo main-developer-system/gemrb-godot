@@ -78,16 +78,16 @@ public:
 	static void release_shared();
 	void _process(double delta) override;
 
-	// Drawing driven by the area (GemRB Map::DrawMap): Advance is UpdateDrawingState,
-	// then the area sets the wall stencil and light before Redraw.
-	void SetAreaDriven(bool on) { set_process(!on); }
+	// on an area, GemRB's Map::DrawMap draws the creature (GodotVideo's map layers) and this
+	// node only follows it
+	void SetAreaDriven(bool on)
+	{
+		set_process(!on);
+		if (on) FreeParts();
+	}
 	void Advance();
 	void Redraw();
-	ie::Region DrawingRegion() const; // GemRB Actor::UpdateDrawingRegion (map pixels)
-	StencilTexture& WallStencil() { return wallStencil; }
-	void SetDrawTint(const Color& c) { drawTint = c; }
-	bool is_behind_wall() const { return wallStencil.channel != ie::StencilChannel::None; }
-	bool IsBird() const { return actor && (actor->Modified[IE_DONOTJUMP] & DNJ_BIRD); }
+	bool is_behind_wall() const;
 	void _notification(int what);
 
 protected:
@@ -106,8 +106,6 @@ private:
 	// GemRB Actor::currentStance: the parts to draw this frame, in z order
 	std::vector<std::pair<std::shared_ptr<ie::Animation>, std::shared_ptr<ie::Palette>>> current, currentShadow;
 	std::vector<std::unique_ptr<GameSprite>> parts;
-	StencilTexture wallStencil;
-	Color drawTint = Color(1, 1, 1, 1); // GemRB: lighting and global tint, set by the area
 };
 
 } // namespace godot

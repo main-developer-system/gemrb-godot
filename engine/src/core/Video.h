@@ -203,6 +203,19 @@ public:
 
 	virtual void SetGamma(int brightness, int contrast) = 0;
 
+	// The port's: GemRB draws the game view into one window buffer, background first. Here
+	// Godot draws the background tiles and the fog with its own shaders, so the rest of the
+	// game view goes to canvases below and above the fog. The drawing between two calls goes
+	// to the layer named first; coordinates stay GemRB's (relative to the viewport).
+	enum class MapLayer {
+		None, // back to the window's buffer
+		BelowFog,
+		AboveFog
+	};
+	virtual void SetMapLayer(MapLayer, const Region& /*viewport*/) {}
+	// a buffer that only ever holds filled wall polygons (Map::DrawStencil)
+	virtual VideoBufferPtr CreateStencilBuffer(const Region& r) { return CreateBuffer(r, BufferFormat::DISPLAY_ALPHA); }
+
 	/** Scales down a sprite by a ratio */
 	Holder<Sprite2D> SpriteScaleDown(const Holder<Sprite2D>& sprite, unsigned int ratio);
 
