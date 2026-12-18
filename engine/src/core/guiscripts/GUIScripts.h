@@ -473,6 +473,11 @@ void SetActionLevel(int level);
 void EmptyControls();
 // runs the handler of that name, as the module globals() would; false if there is none
 bool RunHandler(const std::string& name);
+// the spell bar's buttons (Spellbook.SetupSpellIcons)
+void SetActionIconWorkaround(Button* btn, int action, int function);
+void SpellPressed();
+void SpellRightPressed();
+void SpellShiftPressed();
 }
 
 namespace PortraitWindow {
@@ -545,6 +550,27 @@ struct MemoSpell {
 	int KnownCount = 0, MemoCount = 0, SpellIndex = 0;
 };
 std::vector<MemoSpell> GetMemorizedSpells(int actor, int BookType, int level);
+// the action bar's spell lists (SpellbookBar.cpp): GetSpell's dict plus the sorting keys
+struct BarSpell {
+	GemRB::SpellInfo info;
+	int BookType = 0, SpellIndex = 0, MemoCount = 0;
+};
+std::vector<BarSpell> GetUsableMemorizedSpells(int actor, int BookType);
+std::vector<BarSpell> GetKnownSpells(int actor, int BookType);
+std::vector<BarSpell> GetSpellinfoSpells(int actor, int BookType);
+bool HasSpellinfoSpell(int pc, const ResRef& resRef);
+void SetupSpellIcons(Window* window, int BookType, int Start = 0, int Offset = 0);
+void SetupModalFeats(Window* window, int Offset = 0);
+}
+
+namespace GemRB {
+std::vector<ResRef> GetSpelldata(int globalID, int type = 2047);
+int GetSpelldataIndex(int globalID, const ResRef& spell, int type);
+int CheckSpecialSpell(int globalID, const ResRef& spell);
+// the spell's target type, or none for an actor without quick slots
+std::optional<int> SetupQuickSpell(int globalID, int slot, int which, int type);
+int PrepareSpontaneousCast(int globalID, const ResRef& spell, int type, int level, const ResRef& replacementSpell);
+void SetupQuickSlot(int globalID, int qslotID, int actionIdx);
 }
 
 namespace GemRB {
@@ -579,6 +605,7 @@ void AdjustWindowVisibility(Window* window, int pc, bool additionalCheck);
 }
 
 namespace GUIMG {
+void OpenMageSpellInfoWindow(const GemRB::SpellInfo& spell, const std::string& kind, int currentIndex = -1);
 Window* ToggleSpellWindow(Control* btn);
 Window* ToggleMageWindow(Control* btn);
 Window* OpenMageWindow(Control* btn);

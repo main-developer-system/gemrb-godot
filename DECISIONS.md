@@ -108,3 +108,8 @@
 - Difference from GemRB: none of the 61,393 strings in the BG2 demo's dialog.tlk carries the "has tokens" mark, so bg2's AllStringsTagged = 0 leaves every <TOKEN> raw. A table without a single mark now turns on GemRB's own ALL_STRINGS_TAGGED. A table that marks any string is unaffected.
 - The window shader multiplied the texture in twice (Godot 4's fragment COLOR already holds it), which squared the colors of every GemRB window and drew modal ones at the 4th power. Found by comparing screenshots with the MOS art; tests/mos_cmp.gd measures it without a window.
 - Test runs that open the game window wait until the user says the Mac is free.
+
+## Spell, equipment and item bars (2026-12-18)
+- Spellbook.py's action bar routines live in SpellbookBar.cpp with the engine calls only they make. Python's None for the QSpell variable is an unset variable (UnsetVar); a 0 there would rebind quick spell slot 1 on every cast.
+- Difference from GemRB: GUIMG and GUIPR fall back to FLASH when FLASHBR is missing (the BG2 demo has none); without it the book did not refresh after memorizing.
+- The viewer fills an incomplete party with the first creatures that load, and one of them (a Tanar'ri) turned hostile and summoned monsters, so resting was rightly refused. party=CRE,CRE sets the exact test party.

@@ -3,17 +3,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // GemRB GUIScripts/ActionsWindow.py - functions to set up the main action bar (see UpdateActionsWindow)
 //
-// Ported: the standard, group, empty and summon bars, every button they set up (weapons,
-// quick spells, quick items, modal actions) and the handlers those buttons run. The second
-// level bars that list spells, equipment or item abilities come with Spellbook.py and the
-// item calls (GemRB.GetItem, GetSlots): until then they report themselves as not ported and
-// the bar returns to the standard one.
+// Ported: the standard, group, empty and summon bars, the spell, equipment and item ability
+// bars, every button they set up and the handlers those buttons run. IWD2's own bars (skills,
+// weapon sets, bar configuration) report themselves as not ported and the bar returns to the
+// standard one.
 #include "GUIScripts.h"
 
+#include "Animation.h"
+#include "GameData.h"
 #include "Interface.h"
+#include "Item.h"
 #include "Spellbook.h"
 #include "ie_stats.h"
 
+#include <algorithm>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -30,6 +33,11 @@ static int TopIndex = 0;
 
 static void SetupControls(Window* win, int pc, int actionOffset);
 static std::function<void(Control*)> Handler(const std::string& name);
+static void SetItemText(Button* btn, int charges, int oneIsNone);
+static void SetupSpellBar(int spelltype);
+static void SetupEquipmentIcons(Window* win, int pc, int Start, int Offset);
+static void SetupItemAbilities(int pc, int slot, int only);
+static void SetupBookSelection();
 
 static Button* Btn(int i)
 {
@@ -169,8 +177,12 @@ static void StartBarConfiguration()
 // iwd2's action bar customization (SetupButtonChoices and the bars it leads to)
 static void SaveActionButton(int actionIdx)
 {
-	(void) actionIdx;
-	RunPending("ActionsWindow", "SaveActionButton");
+	const int pc = GemRB::GameGetFirstSelectedActor();
+	const int qslot = int(GemRB::GetVar("QuickSlotButton"));
+	GemRB::SetupQuickSlot(pc, qslot, actionIdx);
+
+	SetActionLevel(UAW_STANDARD);
+	UpdateActionsWindow();
 }
 
 void UpdateActionsWindow()
@@ -268,30 +280,56 @@ void UpdateActionsWindow()
 			SetDisabled(button, true);
 			break;
 		}
-		case UAW_EQUIPMENT: // CurrentWindow.SetupEquipmentIcons(globals(), pc, TopIndex, ActionBarControlOffset)
-			RunPending("ActionsWindow", "SetupEquipmentIcons");
-			SetActionLevel(UAW_STANDARD);
-			SetupControls(CurrentWindow, pc, ActionBarControlOffset);
+		case UAW_EQUIPMENT:
+			SetupEquipmentIcons(CurrentWindow, pc, TopIndex, ActionBarControlOffset);
 			break;
-		case UAW_QWEAPONS:
-		case UAW_QITEMS: // SetupItemAbilities(pc, GemRB.GetVar("Slot"), level)
-			RunPending("ActionsWindow", "SetupItemAbilities");
-			SetActionLevel(UAW_STANDARD);
-			SetupControls(CurrentWindow, pc, ActionBarControlOffset);
+		case UAW_QWEAPONS: // quick weapon or quick item ability selection
+		case UAW_QITEMS:
+			SetupItemAbilities(pc, int(GemRB::GetVar("Slot")), level);
 			break;
 		case UAW_SPELLS:
 		case UAW_SPELLS_DIRECT:
+			if (GameCheck::IsIWD2()) {
+				if (level == UAW_SPELLS) {
+					// set up book selection if appropriate
+					SetupBookSelection();
+					break;
+				}
+				// otherwise just throw everything in a single list
+				// everything but innates, songs and shapes
+				SetupSpellBar((1 << IE_IWD2_SPELL_INNATE) - 1);
+			} else {
+				SetupSpellBar((1 << IE_SPELL_TYPE_PRIEST) + (1 << IE_SPELL_TYPE_WIZARD));
+			}
+			break;
 		case UAW_INNATES:
-		case UAW_ALLMAGE:
-		case UAW_QSPELLS:
-		case UAW_QSHAPES:
-		case UAW_QSONGS:
-		case UAW_BOOK:
-		case UAW_2DASPELLS:
-		case UAW_MODALFEATS: // Spellbook.SetupSpellIcons / SetupModalFeats
-			RunPending("Spellbook", "SetupSpellIcons");
-			SetActionLevel(UAW_STANDARD);
-			SetupControls(CurrentWindow, pc, ActionBarControlOffset);
+			SetupSpellBar(GameCheck::IsIWD2() ? (1 << IE_IWD2_SPELL_INNATE) + (1 << IE_IWD2_SPELL_SHAPE) : 1 << IE_SPELL_TYPE_INNATE);
+			break;
+		case UAW_ALLMAGE: // all known mage spells
+			SetupSpellBar(-1);
+			break;
+		case UAW_QSPELLS: // quickspells, but with innates too
+			if (GameCheck::IsIWD2()) {
+				SetupSpellBar((1 << IE_IWD2_SPELL_INNATE) - 1 + (1 << IE_IWD2_SPELL_INNATE) + (1 << IE_IWD2_SPELL_SHAPE));
+			} else {
+				SetupSpellBar((1 << IE_SPELL_TYPE_PRIEST) + (1 << IE_SPELL_TYPE_WIZARD) + (1 << IE_SPELL_TYPE_INNATE));
+			}
+			break;
+		case UAW_QSHAPES: // shapes selection
+			SetupSpellBar(1 << IE_IWD2_SPELL_SHAPE);
+			break;
+		case UAW_QSONGS: // songs selection
+			SetupSpellBar(GameCheck::IsIWD1() ? 1 << IE_SPELL_TYPE_SONG : 1 << IE_IWD2_SPELL_SONG);
+			break;
+		case UAW_BOOK: // spellbook selection
+			Spellbook::SetupSpellIcons(CurrentWindow, int(GemRB::GetVar("Type")), TopIndex, ActionBarControlOffset);
+			break;
+		case UAW_2DASPELLS: // spells from a 2da (fx_select_spell)
+			// everything but innates, songs and shapes
+			SetupSpellBar(GameCheck::IsIWD2() ? (1 << IE_IWD2_SPELL_INNATE) - 1 : (1 << IE_SPELL_TYPE_PRIEST) + (1 << IE_SPELL_TYPE_WIZARD));
+			break;
+		case UAW_MODALFEATS: // configurable feats like power attack
+			Spellbook::SetupModalFeats(CurrentWindow, ActionBarControlOffset);
 			break;
 		case UAW_SKILLS:
 		case UAW_WEAPONSETS:
@@ -306,6 +344,446 @@ void UpdateActionsWindow()
 			UpdateActionsWindow();
 			break;
 	}
+}
+
+// ---- the second level bars ----
+
+static void SetupSpellBar(int spelltype)
+{
+	GemRB::SetVar("Type", ieDword(spelltype));
+	Spellbook::SetupSpellIcons(CurrentWindow, spelltype, TopIndex, ActionBarControlOffset);
+}
+
+static void EquipmentPressed(Control*)
+{
+	const int pc = GemRB::GameGetFirstSelectedActor();
+
+	GemRB::GameControlSetTargetMode(TARGET_MODE_CAST);
+	const int item = int(GemRB::GetVar("Equipment"));
+	// equipment index
+	GemRB::UseItem(pc, -1, item, -1);
+	SetActionLevel(UAW_STANDARD);
+	UpdateActionsWindow();
+}
+
+// GemRB_Window_SetupEquipmentIcons
+static void SetupEquipmentIcons(Window* win, int pc, int Start, int Offset)
+{
+	const Actor* actor = GemRB::GetActor(pc);
+
+	// -1 because of the left/right scroll icons
+	std::vector<ItemExtHeader> ItemArray(GUIBT_COUNT);
+	const bool more = actor->inventory.GetEquipmentInfo(ItemArray, Start, GUIBT_COUNT - (Start ? 1 : 0));
+	if (Start || more) {
+		SetIcon(GetControl<Button>(win, ScriptingId(Offset)), ACT_LEFT, 0);
+	}
+
+	bool foundAny = false;
+	int i = 0;
+	for (; i < GUIBT_COUNT - (more ? 1 : 0); i++) {
+		Button* btn = GetControl<Button>(win, ScriptingId(i + Offset + (Start ? 1 : 0)));
+		if (!btn) {
+			Log(LogLevel::Error, "GUIScript", "Button {} not found!", i + Offset + (Start ? 1 : 0));
+			continue;
+		}
+		OnPress(btn, EquipmentPressed);
+		SetVarAssoc(btn, "Equipment", Control::value_t(Start + i));
+
+		const ItemExtHeader& item = ItemArray[i];
+		Holder<Sprite2D> picture;
+		if (!item.UseIcon.IsEmpty()) {
+			picture = core->gamedata->GetBAMSprite(item.UseIcon, 1, 0, true);
+			// try cycle 0 if cycle 1 doesn't exist
+			// (needed for e.g. sppr707b which is used by Daystar's Sunray)
+			if (!picture) picture = core->gamedata->GetBAMSprite(item.UseIcon, 0, 0, true);
+		}
+
+		if (!picture) {
+			SetState(btn, IE_GUI_BUTTON_DISABLED);
+			SetFlags(btn, IE_GUI_BUTTON_NO_IMAGE, BitOp::SET);
+			SetTooltip(btn, String());
+			continue;
+		}
+
+		foundAny = true;
+		auto bam = core->gamedata->GetFactoryResourceAs<const AnimationFactory>("GUIBTBUT", IE_BAM_CLASS_ID);
+		if (!bam) throw std::runtime_error("guibtbut BAM not found");
+		btn->SetImage(ButtonImage::Unpressed, bam->GetFrame(0, 0));
+		btn->SetImage(ButtonImage::Pressed, bam->GetFrame(1, 0));
+		btn->SetImage(ButtonImage::Selected, bam->GetFrame(2, 0));
+		btn->SetImage(ButtonImage::Disabled, bam->GetFrame(3, 0));
+		btn->SetPicture(std::move(picture));
+		SetState(btn, IE_GUI_BUTTON_UNPRESSED);
+		SetFlags(btn, IE_GUI_BUTTON_PICTURE | IE_GUI_BUTTON_ALIGN_BOTTOM | IE_GUI_BUTTON_ALIGN_RIGHT, BitOp::SET);
+		SetTooltip(btn, item.Tooltip);
+
+		if (item.Charges && item.Charges != 0xffff) {
+			SetItemText(btn, item.Charges, false);
+		} else if (!item.Charges && item.ChargeDepletion == CHG_NONE) {
+			SetState(btn, IE_GUI_BUTTON_DISABLED);
+		}
+	}
+
+	if (more) {
+		SetIcon(GetControl<Button>(win, ScriptingId(i + Offset + 1)), ACT_RIGHT, i + 1);
+	}
+
+	if (!foundAny) core->ResetActionBar();
+}
+
+// not used in pst - not sure any items have abilities, but it is worth making a note to find out
+static void SelectItemAbility(Control*)
+{
+	const int pc = GemRB::GameGetFirstSelectedActor();
+	const int slot = int(GemRB::GetVar("Slot"));
+	const int ability = int(GemRB::GetVar("Ability"));
+	GemRB::SetupQuickItemSlot(pc, 0, slot, ability, !GameCheck::IsIWD2());
+	SetActionLevel(UAW_STANDARD);
+}
+
+// in pst only nordom has bolts and they show on the same floatmenu as quickweapons, so needs work here
+static void SelectQuiverSlot(Control*)
+{
+	const int pc = GemRB::GameGetFirstSelectedActor();
+	const int slot = int(GemRB::GetVar("Slot"));
+	const auto slotItem = GemRB::GetSlotItem(pc, slot);
+	// HACK: implement SetEquippedAmmunition instead?
+	if (slotItem && !GemRB::IsDraggingItem()) {
+		const auto item = GemRB::GetItem(slotItem->ItemResRef);
+		if (!item) throw std::runtime_error("SelectQuiverSlot: no item");
+		GemRB::DragItem(pc, slot, item->ItemIcon);
+		GemRB::DropDraggedItem(pc, slot);
+	}
+	SetActionLevel(UAW_STANDARD);
+}
+
+// this doubles up as an ammo selector (not yet used in pst)
+static void SetupItemAbilities(int pc, int slot, int only)
+{
+	const auto slotItem = GemRB::GetSlotItem(pc, slot, GameCheck::IsIWD2());
+	if (!slotItem) {
+		SetActionLevel(UAW_STANDARD);
+		UpdateActionsWindow();
+		return;
+	}
+
+	const auto item = GemRB::GetItem(slotItem->ItemResRef);
+	if (!item) throw std::runtime_error("SetupItemAbilities: no item");
+	std::vector<ieStrRef> Tips = item->Tooltips;
+	const std::vector<int>& Locations = item->Locations;
+
+	// clear buttons here
+	EmptyControls();
+
+	// check A: whether ranged weapon and B: whether to bother at all
+	const auto typeRow = [](const char* name) { return int(CommonTables::ItemType->GetRowIndex(name)); };
+	int ammotype = 0;
+	if (item->Type == typeRow("BOW")) {
+		ammotype = typeRow("ARROW");
+	} else if (item->Type == typeRow("XBOW")) {
+		ammotype = typeRow("BOLT");
+	} else if (item->Type == typeRow("SLING")) {
+		ammotype = typeRow("BULLET");
+	}
+
+	int ammoSlotCount = 0;
+	if (ammotype) {
+		const std::vector<int> ammoslots = GemRB::GetSlots(pc, SLOT_QUIVER, 1);
+		const int currentammo = GemRB::GetEquippedAmmunition(pc);
+		Button* currentbutton = nullptr;
+		for (int i = 0; i < GUIBT_COUNT && i < int(ammoslots.size()); i++) {
+			Button* button = Btn(i);
+			const auto ammoslot = GemRB::GetSlotItem(pc, ammoslots[i]);
+			const auto st = GemRB::GetSlotType(ammoslots[i]);
+			const auto ammoitem = ammoslot ? GemRB::GetItem(ammoslot->ItemResRef) : std::nullopt; // needed to show the ammo count
+			if (!ammoitem) throw std::runtime_error("SetupItemAbilities: no ammunition item");
+			Tips = ammoitem->Tooltips;
+			// if this item is valid ammo and was really found in a quiver slot
+			if (ammoitem->Type != ammotype || st.Type != SLOT_QUIVER) continue;
+			ammoSlotCount++;
+			SetFlags(button, IE_GUI_BUTTON_RADIOBUTTON | IE_GUI_BUTTON_ALIGN_BOTTOM | IE_GUI_BUTTON_ALIGN_RIGHT, BitOp::SET);
+			GUICommon::SetButtonAnchor(button);
+			SetSprites(button, "GUIBTBUT", 0, 0, 1, 3, 5);
+			SetItemIcon(button, ammoslot->ItemResRef);
+			SetText(button, StringFromUtf8(std::to_string(ammoslot->Usages[0])));
+			OnPress(button, SelectQuiverSlot);
+			OnRightPress(button, SelectQuiverSlot);
+			SetVarAssoc(button, "Slot", Control::value_t(ammoslots[i]));
+			if (!Tips.empty() && Tips[0] != ieStrRef::INVALID) SetTooltip(button, Tips[0]);
+			if (currentammo == ammoslots[i]) currentbutton = button;
+		}
+		if (currentbutton) SetState(currentbutton, IE_GUI_BUTTON_SELECTED);
+	}
+
+	// skip when there is only one choice
+	if (ammoSlotCount == 1) ammoSlotCount = 0;
+
+	// reset back to the main action bar if there are no extra headers or quivers
+	bool reset = !ammoSlotCount;
+
+	// check for item abilities and skip irrelevant headers
+	// for quick weapons only show weapon headers
+	// for quick items only show the opposite
+	// for scrolls only show the first (second header is for learning)
+	// So depending on the context Staff of Magi will have none or 2
+	if (item->Type == typeRow("SCROLL")) Tips.clear();
+
+	// skip launchers - handled above
+	// gesen bow (bg2:bow19) has just a projectile header (not bow) for its special attack
+	// TODO: we should append it to the list of ammo as a usability improvement
+	if (only == UAW_QWEAPONS && ammoSlotCount > 1) Tips.clear();
+
+	if (!Tips.empty()) {
+		reset = false;
+		int rmax = std::min(int(Tips.size()), GUIBT_COUNT - ammoSlotCount);
+
+		// for mixed items, only show headers if there is more than one appropriate one
+		const auto weaps = std::count(Locations.begin(), Locations.end(), ITEM_LOC_WEAPON);
+		if (only == UAW_QWEAPONS && weaps == 1 && ammoSlotCount <= 1) {
+			rmax = 0;
+			reset = true;
+		}
+		const auto abils = std::count(Locations.begin(), Locations.end(), ITEM_LOC_EQUIPMENT);
+		if (only == UAW_QITEMS && abils == 1) {
+			rmax = 0;
+			reset = true;
+		}
+
+		for (int i = 0; i < rmax; i++) {
+			if (only == UAW_QITEMS && Locations.at(i) != ITEM_LOC_EQUIPMENT) continue;
+			if (only == UAW_QWEAPONS && Locations.at(i) != ITEM_LOC_WEAPON) continue;
+			Button* button = Btn(i + ammoSlotCount);
+			SetFlags(button, IE_GUI_BUTTON_RADIOBUTTON | IE_GUI_BUTTON_NORMAL, BitOp::SET);
+			SetSprites(button, "GUIBTBUT", 0, 0, 1, 2, 5);
+			SetItemIcon(button, slotItem->ItemResRef, i + 6);
+			SetText(button, String());
+			OnPress(button, SelectItemAbility);
+			OnRightPress(button, SelectItemAbility);
+			SetVarAssoc(button, "Ability", Control::value_t(i));
+			SetState(button, IE_GUI_BUTTON_ENABLED);
+			if (Tips[i] != ieStrRef::INVALID) {
+				SetTooltip(button, StringFromUtf8(std::format("F{} - ", i)) + GemRB::GetString(Tips[i]));
+			}
+		}
+	}
+
+	if (reset) {
+		SetActionLevel(UAW_STANDARD);
+		UpdateActionsWindow();
+	}
+}
+
+// iwd2 spell book/class selection
+static void SetupBookSelection()
+{
+	const int pc = GemRB::GameGetFirstSelectedActor();
+
+	// get all the books that still have non-depleted memorisations
+	// we need this list, so we can avoid holes in the action bar
+	std::vector<int> usableBooks;
+	for (int i = 0; i < IE_IWD2_SPELL_SONG; i++) {
+		// shape stat comes later (8 vs 10)
+		const int bookClass = i == IE_IWD2_SPELL_INNATE ? int(IE_IWD2_SPELL_SHAPE) : i;
+		if (!Spellbook::GetUsableMemorizedSpells(pc, bookClass).empty()) usableBooks.push_back(i);
+	}
+
+	// if we have only one or only cleric+domain, skip to the spells
+	const size_t bookCount = usableBooks.size();
+	const bool hasCleric = std::find(usableBooks.begin(), usableBooks.end(), int(IE_IWD2_SPELL_CLERIC)) != usableBooks.end();
+	if (bookCount == 1 || (bookCount == 2 && hasCleric)) {
+		SetActionLevel(UAW_SPELLS_DIRECT);
+		UpdateActionsWindow();
+		return;
+	}
+
+	for (int i = 0; i < GUIBT_COUNT; i++) {
+		SetIcon(Btn(i), i >= int(bookCount) ? -1 : ACT_BARD + usableBooks[i]);
+	}
+}
+
+void SetActionIconWorkaround(Button* btn, int action, int function)
+{
+	SetIcon(btn, action, function);
+}
+
+static void SelectBardSong(int which)
+{
+	const int songType = GameCheck::IsIWD1() ? int(IE_SPELL_TYPE_SONG) : int(IE_IWD2_SPELL_SONG);
+
+	// "which" is a mashup of the spell index with it's type
+	const int idx = which % ((1 << songType) * 100);
+	const int pc = GemRB::GameGetFirstSelectedActor();
+	if (GemRB::GetVar("SettingButtons")) {
+		SaveActionButton(ACT_IWDQSONG + idx);
+		// also update PCStats->QuickSpells
+		GemRB::SetupQuickSpell(pc, idx, idx, 1 << songType);
+		return;
+	}
+
+	const auto songs = Spellbook::GetKnownSpells(pc, songType);
+	// the effect needs to be set each tick, so we use FX_DURATION_INSTANT_PERMANENT==1 timing mode
+	// GemRB.SetModalState can also set the spell, but it wouldn't persist
+	GemRB::ApplyEffect(pc, "ChangeBardSong", 0, idx, songs.at(size_t(idx)).info.SpellResRef, ResRef(), ResRef(), ResRef(), 1);
+}
+
+void SpellShiftPressed()
+{
+	const int packed = int(GemRB::GetVar("Spell")); // spellindex from spellbook jumbled with booktype
+	const int Type = packed / 1000;
+	int SpellIndex = packed % 1000;
+
+	// try spontaneous casting
+	const int pc = GemRB::GameGetFirstSelectedActor();
+	const std::string ClassRowName = GUICommon::GetClassRowName(pc);
+	const std::string SponCastTableName = CommonTables::ClassSkills->QueryField(ClassRowName, std::string("SPONCAST"));
+	if (SponCastTableName == "*") {
+		// proceed as if nothing happened
+		SpellPressed();
+		return;
+	}
+
+	const AutoTable SponCastTable = core->gamedata->LoadTable(ResRef(SponCastTableName), true);
+	if (!SponCastTable) {
+		Log(LogLevel::Warning, "GUIScript", "SpellShiftPressed: skipping, non-existent spontaneous casting table used! ResRef: {}", SponCastTableName);
+		SpellPressed();
+		return;
+	}
+
+	// determine the column number (spell variety) depending on alignment
+	const int CureOrHarm = GemRB::GetPlayerStat(pc, IE_ALIGNMENT) % 16 == 3 ? 1 : 0; // evil
+
+	// get the unshifted booktype
+	const int BaseType = UnshiftBookType(Type);
+
+	// figure out the spell's details
+	// TODO: find a simpler way
+	const auto MemorisedSpells = Spellbook::GetSpellinfoSpells(pc, BaseType);
+	const auto spell = std::find_if(MemorisedSpells.begin(), MemorisedSpells.end(), [&](const Spellbook::BarSpell& s) {
+		return s.SpellIndex % 255000 == SpellIndex; // 255 is the engine value of Type
+	});
+	if (spell == MemorisedSpells.end()) throw std::runtime_error("SpellShiftPressed: spell not found");
+
+	// rownames==level; col1: good+neutral; col2: evil resref
+	const int Level = spell->info.SpellLevel;
+	const ResRef ReplacementSpell(SponCastTable->QueryField(Table2DA::index_t(Level - 1), Table2DA::index_t(CureOrHarm)));
+	if (ReplacementSpell != spell->info.SpellResRef) {
+		SpellIndex = GemRB::PrepareSpontaneousCast(pc, spell->info.SpellResRef, spell->BookType, Level, ReplacementSpell);
+		GemRB::SetVar("Spell", ieDword(SpellIndex + 1000 * Type));
+		if (GameCheck::IsIWD2()) {
+			GemRB::DisplayString(ieStrRef(39742), ColorWhite, pc); // Spontaneous Casting
+		}
+	}
+
+	SpellPressed();
+}
+
+// This is the endpoint for spellcasting, finally calling SpellCast. This always happens at least
+// twice though, the second time to reset the action bar (more if wild magic or subspell selection is involved).
+// Spell and Type (spellbook type) are set during the spell bar construction/use, which is in turn
+// affected by ActionLevel (see UpdateActionsWindow of this module).
+// Keep in mind, that the core resets Type and/or ActionLevel in the case of subspells (fx_select_spell).
+void SpellPressed()
+{
+	// Prepares a spell to be cast.
+	const int pc = GemRB::GameGetFirstSelectedActor();
+
+	int Spell = int(GemRB::GetVar("Spell"));
+	int Type = int(GemRB::GetVar("Type"));
+
+	if (Type == 1 << IE_IWD2_SPELL_SONG || (Type == 1 << IE_SPELL_TYPE_SONG && !GameCheck::IsIWD2())) {
+		SelectBardSong(Spell);
+		RunHandler("ActionBardSongPressed");
+		return;
+	}
+
+	std::optional<int> Target;
+	if (Type != -1) Type = Spell / 1000;
+	Spell = Spell % 1000;
+	std::optional<int> slot;
+	if (const auto qspell = GemRB::GetVarOpt("QSpell")) slot = int(*qspell);
+	if (GemRB::GetVar("SettingButtons")) {
+		slot = int(GemRB::GetVar("QuickSlotButton")) - 3; // 12 buttons, 9 quickspells, first 3 buttons hardcoded
+	}
+	if (slot) {
+		// setup quickspell slot
+		// if spell has no target, return
+		// otherwise continue with casting
+		Target = GemRB::SetupQuickSpell(pc, *slot, Spell, Type);
+	}
+
+	if (GemRB::GetVar("SettingButtons")) {
+		SaveActionButton(ACT_IWDQSPELL + *slot);
+		return;
+	}
+
+	GemRB::GameControlSetTargetMode(TARGET_MODE_CAST);
+	// sabotage the immediate casting of self targeting spells
+	if (Target == 5 || Target == 7) {
+		Type = -1;
+		GemRB::GameControlSetTargetMode(TARGET_MODE_NONE);
+	}
+
+	if (Type == -1) {
+		SetActionLevel(UAW_STANDARD);
+		GemRB::SetVar("Type", 0);
+	}
+	GemRB::SpellCast(pc, Type, unsigned(Spell));
+	if (int(GemRB::GetVar("Type")) != -1) {
+		SetActionLevel(UAW_STANDARD);
+		// init spell list
+		GemRB::SpellCast(pc, -1, 0);
+	}
+	GemRB::SetVar("TopIndex", 0);
+	UpdateActionsWindow();
+}
+
+void SpellRightPressed()
+{
+	const int spell = int(GemRB::GetVar("Spell"));
+	if (int(GemRB::GetVar("Type")) == -1) return;
+	const int bookType = UnshiftBookType(spell / 1000);
+
+	const int pc = GemRB::GameGetFirstSelectedActor();
+	for (const auto& mem : Spellbook::GetUsableMemorizedSpells(pc, bookType)) {
+		if (mem.SpellIndex != spell) continue;
+		if (GameCheck::IsIWD2()) {
+			RunPending("GUISPL", "OpenSpellBookSpellInfoWindow");
+		} else {
+			GUIMG::OpenMageSpellInfoWindow(mem.info, "Memorized");
+		}
+		return;
+	}
+}
+
+static void ActionRightPressed()
+{
+	// Scrolls the action window right.
+	// Used primarily for spell selection.
+	const int pc = GemRB::GameGetFirstSelectedActor();
+	int top = int(GemRB::GetVar("TopIndex"));
+	const int Type = int(GemRB::GetVar("Type"));
+	// Type is a bitfield if there is no level given
+	// This is to make sure cleric/mages get all spells listed
+	int Max;
+	if (int(GemRB::GetVar("ActionLevel")) == UAW_ALLMAGE) {
+		if (Type == 3) {
+			Max = int(Spellbook::GetKnownSpells(pc, IE_SPELL_TYPE_PRIEST).size() + Spellbook::GetKnownSpells(pc, IE_SPELL_TYPE_WIZARD).size());
+		} else {
+			Max = GemRB::GetKnownSpellsCount(pc, Type, -1); // this can handle only one type at a time
+		}
+	} else {
+		Max = GemRB::GetMemorizedSpellsCount(pc, Type, -1, true);
+	}
+	top += 10;
+	if (top > Max - 10) {
+		if (Max > 10) {
+			if (top > Max) top = Max - 10;
+		} else {
+			top = 0;
+		}
+	}
+	GemRB::SetVar("TopIndex", ieDword(top));
+	UpdateActionsWindow();
 }
 
 // ---- the button handlers (guibtact.2da Action<row>Pressed / RightPressed) ----
@@ -402,7 +880,7 @@ static void OpenSecondLevel(int action, int lvl)
 		SaveActionButton(action);
 		return;
 	}
-	GemRB::SetVar("QSpell", 0); // GemRB.SetVar("QSpell", None)
+	GemRB::UnsetVar("QSpell");
 	GemRB::SetVar("TopIndex", 0);
 	SetActionLevel(lvl);
 	UpdateActionsWindow();
@@ -529,7 +1007,7 @@ static const std::map<std::string, std::function<void()>>& Handlers()
 				StartBarConfiguration();
 				return;
 			}
-			GemRB::SetVar("QSpell", 0);
+			GemRB::UnsetVar("QSpell");
 			GemRB::SetVar("TopIndex", 0);
 			SetActionLevel(UAW_INNATES);
 			UpdateActionsWindow();
@@ -545,7 +1023,7 @@ static const std::map<std::string, std::function<void()>>& Handlers()
 			GemRB::SetVar("TopIndex", ieDword(top));
 			UpdateActionsWindow();
 		};
-		h["ActionRightPressed"] = [] { RunPending("ActionsWindow", "ActionRightPressed"); }; // counts the spell lists
+		h["ActionRightPressed"] = ActionRightPressed;
 		return h;
 	}();
 	return handlers;
@@ -700,10 +1178,39 @@ static int SetupActionButton(int pc, int action, Button* btn, int i, const std::
 			return IE_GUI_BUTTON_LOCKED;
 		}
 		SetSpellIcon(btn, poi, 1, 1, i + 1);
-		// Spellbook.HasSpellinfoSpell and the memorization count come with Spellbook.py
-		RunPending("Spellbook", "HasSpellinfoSpell");
-		EnableBorder(btn, 1, false);
-		return IE_GUI_BUTTON_UNPRESSED;
+		const bool memorized = Spellbook::HasSpellinfoSpell(pc, poi);
+
+		// sigh, get unshifted value back
+		int bookType = pcStats->QuickSpellsBookType[tmp];
+		if (bookType > 0) bookType = UnshiftBookType(bookType);
+
+		// 1 << IE_IWD2_SPELL_SONG is too big for QuickSpellBookType :(
+		// unfortunately so is 1 << IE_IWD2_SPELL_INNATE, so we can't distinguish them
+		// we could check more properly if we loaded the spell sooner: sp["SpellType"] == 5: # IE_SPL_SONG
+		if (bookType == 0 && modalState == MS_BATTLESONG) {
+			for (const char* song : { "spin151", "spin144", "spin145", "spin146", "spin147", "spin148" }) {
+				if (poi == song) return IE_GUI_BUTTON_SELECTED;
+			}
+		}
+
+		EnableBorder(btn, 1, !memorized);
+		if (!memorized) {
+			SetItemText(btn, 0, -1);
+			return IE_GUI_BUTTON_LOCKED; // so right-click can still be invoked to change the binding
+		}
+
+		if (GameCheck::IsIWD2() && bookType == 0) bookType = IE_IWD2_SPELL_INNATE;
+		int memorizedCount = 0;
+		for (const auto& sp : Spellbook::GetUsableMemorizedSpells(pc, bookType)) {
+			if (sp.info.SpellResRef == poi) {
+				memorizedCount = sp.MemoCount;
+				break;
+			}
+		}
+		// always display memo count like in ees
+		// bg1 discarded depleted qspells instead, clearing the slot, which is not very user friendly
+		SetItemText(btn, memorizedCount, -1);
+		return memorizedCount ? IE_GUI_BUTTON_UNPRESSED : IE_GUI_BUTTON_LOCKED;
 	};
 
 	const auto SetQSlotBtn = [&](int tmp, int act) {

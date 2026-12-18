@@ -132,7 +132,7 @@ static void OpenContingenciesWindow();
 static void MagePrevLevelPress();
 static void MageNextLevelPress();
 static void RefreshMageLevel();
-static void OpenMageSpellInfoWindow(const GemRB::SpellInfo& spell, const std::string& kind, int currentIndex);
+void OpenMageSpellInfoWindow(const GemRB::SpellInfo& spell, const std::string& kind, int currentIndex);
 static void OnMageMemorizeSpell(Control* btn);
 static void OpenMageSpellUnmemorizeWindow(Control* btn);
 static void OnMageUnmemorizeSpell(Control* btn);
@@ -440,7 +440,7 @@ static void RefreshMageLevel()
 
 static void OpenMageSpellRemoveWindow(Window* parentWin, int spellIndex);
 
-static void OpenMageSpellInfoWindow(const GemRB::SpellInfo& spell, const std::string& kind, int currentIndex)
+void OpenMageSpellInfoWindow(const GemRB::SpellInfo& spell, const std::string& kind, int currentIndex)
 {
 	Window* window = GemRB::LoadWindow(3, "GUIMG");
 
