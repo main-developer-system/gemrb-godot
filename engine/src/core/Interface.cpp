@@ -161,6 +161,8 @@ void Interface::Init(GameData& gd)
 	// GemRB loads its plugins (the FXOpcodes initializer registers the effect opcodes)
 	// before any game
 	RegisterCoreOpcodes();
+	RegisterIWDOpcodes();
+	RegisterTormentOpcodes();
 	LoadGame(nullptr, GAMVersion::GemRB);
 }
 

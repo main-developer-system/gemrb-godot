@@ -26,7 +26,8 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
 8. [ ] Dialogs (DLG) and journal
 9. [ ] Rules: effects (~500 opcodes), items, spells, projectiles, combat
    - [x] Core effect opcodes (GemRB FXOpcodes, whole), the effect queue, projectiles (PRO reader, server, class), spell-casting script actions; checked in the viewer (stat effects, damage, healing, a cast spell's effects landing)
-   - [ ] IWD and PST opcode sets; combat (melee and ranged rounds) checked in play; casting glow, wild surges, combat feedback text
+   - [x] IWD and PST opcode sets (ported whole, registered for every game as GemRB does); melee and ranged combat checked in play (combat log, death animation on screen)
+   - [ ] Casting glow, wild surges, combat feedback text
 10. [ ] GUI toolkit + CHU layouts, fonts, text system
 11. [ ] Port GUI scripts (menus, chargen, inventory, level-up...) to C++
 12. [ ] Audio: ACM/WAV/OGG, ambients, MUS music, reverb
