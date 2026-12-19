@@ -86,6 +86,11 @@ void SetBackground(View* view, const ResRef& image);
 // GControl.OnRightPress, OnShiftPress, OnMouseEnter, OnMouseLeave
 void OnRightPress(Control* ctrl, std::function<void(Control*)> handler);
 void OnShiftPress(Control* ctrl, std::function<void(Control*)> handler);
+void OnMouseEnter(Control* ctrl, std::function<void(Control*)> handler);
+void OnMouseLeave(Control* ctrl, std::function<void(Control*)> handler);
+// GControl.OnChange; GTextArea.OnSelect
+void OnChange(Control* ctrl, std::function<void(Control*)> handler);
+void OnSelect(Control* ctrl, std::function<void(Control*)> handler);
 void OnDoublePress(Control* ctrl, std::function<void(Control*)> handler);
 // GemRB.Button_SetHotKey with a keymap.2da name: the key and the function it runs
 void SetHotKey(Control* ctrl, const char* keymapName, bool global = false);
@@ -651,7 +656,39 @@ void OpenSaveWindow();
 void QuickSavePressed();
 }
 
+namespace GUIOPTExtra {
+void AddGemRBOptionsButton(Window* window, const Region& frame, int xOff, int yOff, const ResRef& sprite, int cycle = 0);
+}
+
+namespace GemRB {
+// Start.cpp: the start screen's bindings
+inline constexpr const char16_t* Version = u"GemRB v0.9.5-git"; // GEMRB_STRING of the GemRB this ports
+void SetMasterScript(const ResRef& script, const ResRef& worldmap1, const ResRef& worldmap2 = ResRef());
+void LoadMusicPL(const char* playlist, bool hardEnd = false);
+// GemRB.Quit
+void Quit();
+}
+
+namespace Start { // bg2's Start.py
+void OnLoad();
+}
+namespace Start2 {
+void OnLoad();
+}
+namespace StartOpt {
+void OnLoad();
+}
+namespace LoadScreen {
+void StartLoadScreen();
+}
+namespace DemoEnd {
+void OnLoad();
+}
+
 namespace GUIOPT {
+void OpenVideoOptionsWindow();
+void OpenAudioOptionsWindow();
+void OpenGameplayOptionsWindow();
 Window* ToggleOptionsWindow(Control* btn);
 Window* OpenOptionsWindow(Control* btn);
 }

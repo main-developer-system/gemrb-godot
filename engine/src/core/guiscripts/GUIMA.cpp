@@ -221,6 +221,14 @@ static T* ReplaceSubview(Window* win, ScriptingId id, T* created)
 	return created;
 }
 
+// GWindow.ReplaceSubview(id, IE_GUI_TEXTAREA, font)
+TextArea* ReplaceWithTextArea(Window* win, ScriptingId id, const ResRef& font)
+{
+	const Control* old = GetControl(win, id);
+	if (!old) throw std::runtime_error("ReplaceSubview: no control");
+	return ReplaceSubview(win, id, new TextArea(old->Frame(), core->GetFont(font)));
+}
+
 // GemRB_CreateView with IE_GUI_MAP
 MapControl* ReplaceWithMapControl(Window* win, ScriptingId id, Control* label)
 {

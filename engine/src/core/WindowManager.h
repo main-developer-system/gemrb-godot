@@ -144,6 +144,7 @@ public:
 	Holder<Sprite2D> GetScreenshotPreview();
 	Window* GetGameWindow() const { return gameWin; }
 	Window* GetFocusWindow() const;
+	const WindowList& OpenWindows() const { return windows; } // front to back, for the tests
 
 	static void SetTooltipDelay(int);
 };

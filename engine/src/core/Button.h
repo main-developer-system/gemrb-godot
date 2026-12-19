@@ -108,6 +108,7 @@ public:
 	void SetImage(ButtonImage, Holder<Sprite2D> img);
 	/** Sets the Button State */
 	void SetState(State state);
+	State GetState() const { return ButtonState; } // for the tests
 	/** Sets the Text of the current control */
 	void SetText(String string) override;
 	/** Sets the Picture */

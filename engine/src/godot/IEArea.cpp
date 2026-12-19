@@ -13,7 +13,9 @@
 #include "script/GameScript.h"
 #include "GameControl.h"
 #include "GameData.h"
+#include "Button.h"
 #include "CHUImporter.h"
+#include "GUIScriptInterface.h"
 #include "EventMgr.h"
 #include "GodotSound.h"
 #include "GodotVideo.h"
@@ -136,8 +138,12 @@ void StartScreen(Node* node)
 		layer->add_child(screenNode);
 		node->add_child(layer);
 		StartSound(node);
+		// the loading window's bar moves while a game or an area loads, inside one Godot frame
+		ie::core->presentFrame = []() { RenderingServer::get_singleton()->force_draw(); };
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
+		// GemRB's Main.py: the scroll bar every scrolling view is made from
+		if (ie::core->GetGUIScriptEngine()) ie::core->GetGUIScriptEngine()->RunFunction("Main", "Init");
 		// GemRB loads the game after the video driver, so the world map pictures (WMPImporter's
 		// MOS sprites) are driver sprites; the viewer loads the game first, so make them now
 		if (ie::core->worldmap) {
@@ -181,7 +187,10 @@ void IEArea::HandleQuitFlags()
 {
 	int& QuitFlag = ie::core->QuitFlag;
 	if (QuitFlag & (QF_QUITGAME | QF_EXITGAME)) {
-		// closes and resets the GUI, the game is deleted with its areas and creatures
+		// closing windows must come before tearing anything else down (some close handlers
+		// expect the game); then the game is deleted with its areas and creatures
+		if (ie::core->winmgr) ie::core->winmgr->CloseAllWindows();
+		standIn = nullptr;
 		DropGameViews();
 		ie::core->QuitGame(QuitFlag & QF_EXITGAME);
 	}
@@ -1059,6 +1068,60 @@ int IEArea::open_window(const String& pack, int id, int position)
 
 // for tests: runs a GemRB script action (GiveItemCreate...) as party member slot (1-6),
 // like GemRB.ExecuteString; the action is queued and runs on the next script round
+static const ie::Window* WindowNamed(const String& pack, int id)
+{
+	return ie::GetWindow(ie::ScriptingId(id), ie::ScriptingGroup_t(Std(pack)));
+}
+
+// GemRB Interface::Init's first script: Start.OnLoad, the main menu. The default game the
+// viewer loaded at start goes first (GemRB has none until one is started or loaded).
+bool IEArea::start_menu(const Ref<IEResources>& res)
+{
+	if (res.is_null() || !res->game_data()) return false;
+	DropGameViews();
+	ie::core->QuitGame(0);
+	resources = res;
+	StartScreen(this);
+	ie::core->SetNextScript("Start");
+	return true;
+}
+
+// for tests: the middle of a window's control on the screen, or (-1, -1)
+Vector2 IEArea::get_control_position(const String& pack, int window, int control) const
+{
+	const ie::Window* win = WindowNamed(pack, window);
+	const ie::Control* ctrl = win ? ie::GetControl(ie::ScriptingId(control), win) : nullptr;
+	if (!ctrl || !ctrl->IsVisible()) return Vector2(-1, -1);
+	const ie::Region r = ctrl->ConvertRegionToScreen(ie::Region(ie::Point(), ctrl->Dimensions()));
+	return Vector2(r.x + r.w / 2, r.y + r.h / 2);
+}
+
+// for tests: the open windows, front to back, and what their controls show
+PackedStringArray IEArea::describe_windows() const
+{
+	static const char* states[] = { "", " pressed", " selected", " disabled", " locked", " fakedisabled", " fakepressed", " lockedpressed" };
+	PackedStringArray out;
+	if (!ie::core->winmgr) return out;
+	for (const ie::Window* win : ie::core->winmgr->OpenWindows()) {
+		if (!win->IsVisible()) continue;
+		const ie::ViewScriptingRef* ref = win->GetScriptingRef();
+		const ie::Region f = win->Frame();
+		out.push_back(vformat("window %s:%d at %d,%d %dx%d", ref ? String(ref->ScriptingGroup().c_str()) : String("?"), ref ? int64_t(ref->Id) : -1, f.x, f.y, f.w, f.h));
+		if (!ref || out.size() > 1) continue; // the front window in full, the others by name
+		for (int id = 0; id < 100; ++id) {
+			for (const ie::ScriptingId base : { ie::ScriptingId(0), ie::ScriptingId(0x10000000), ie::ScriptingId(0x0fff0000) }) {
+				const ie::Control* ctrl = ie::GetControl(base + id, win);
+				if (!ctrl || !ctrl->IsVisible()) continue;
+				const auto* button = dynamic_cast<const ie::Button*>(ctrl);
+				String text = String::utf8(ie::MBStringFromString(ctrl->QueryText()).c_str()).replace("\n", " / ");
+				if (text.length() > 900) text = text.substr(0, 900) + "...";
+				out.push_back(vformat("  %s%d%s '%s'", base ? "label " : "", id, button ? (button->IsDisabled() ? " disabled" : states[int(button->GetState())]) : "", text));
+			}
+		}
+	}
+	return out;
+}
+
 bool IEArea::run_action(const String& action, int slot)
 {
 	if (!ie::core || !ie::core->GetGame()) return false;
@@ -1406,6 +1469,9 @@ void IEArea::_bind_methods()
 	ADD_SIGNAL(MethodInfo("area_changed", PropertyInfo(Variant::STRING, "from"), PropertyInfo(Variant::STRING, "to")));
 	ClassDB::bind_method(D_METHOD("get_open_container"), &IEArea::get_open_container);
 	ClassDB::bind_method(D_METHOD("open_window", "pack", "id", "position"), &IEArea::open_window);
+	ClassDB::bind_method(D_METHOD("start_menu", "resources"), &IEArea::start_menu);
+	ClassDB::bind_method(D_METHOD("get_control_position", "pack", "window", "control"), &IEArea::get_control_position);
+	ClassDB::bind_method(D_METHOD("describe_windows"), &IEArea::describe_windows);
 	ClassDB::bind_method(D_METHOD("run_action", "action", "slot"), &IEArea::run_action);
 	ClassDB::bind_method(D_METHOD("get_dialog_state"), &IEArea::get_dialog_state);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);

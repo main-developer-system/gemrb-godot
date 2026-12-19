@@ -419,8 +419,7 @@ static void CloseSaveWindow()
 	}
 	if (GemRB::GetVar("QuitAfterSave")) {
 		core->QuitFlag = QF_QUITGAME; // GemRB.QuitGame
-		// GemRB.SetNextScript ("Start"): the start screen is not ported yet
-		RunPending("Start", "OnLoad");
+		core->SetNextScript("Start");
 	}
 }
 

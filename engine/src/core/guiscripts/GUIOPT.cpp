@@ -648,7 +648,7 @@ static void OpenGemRBOptionsWindow()
 	window->DisplayModal(Window::ModalShadow::Gray);
 }
 
-void AddGemRBOptionsButton(Window* window, const Region& frame, int xOff, int yOff, const ResRef& sprite, int cycle = 0)
+void AddGemRBOptionsButton(Window* window, const Region& frame, int xOff, int yOff, const ResRef& sprite, int cycle)
 {
 	Button* extraOpts = CreateButton(window, 50, Region(frame.x + xOff, frame.y + yOff, frame.w, frame.h));
 	if (GameCheck::IsBG2EE()) {
@@ -682,9 +682,9 @@ static Window* QuitMsgWindow = nullptr;
 static void OpenQuitMsgWindow();
 static void LoadGamePress();
 static void OpenSaveMsgWindow();
-static void OpenVideoOptionsWindow();
-static void OpenAudioOptionsWindow();
-static void OpenGameplayOptionsWindow();
+void OpenVideoOptionsWindow();
+void OpenAudioOptionsWindow();
+void OpenGameplayOptionsWindow();
 static void OpenHotkeyOptionsWindow();
 static void OpenMovieWindow();
 
@@ -724,7 +724,7 @@ static void InitOptionsWindow(Window* window)
 	OnPress(button, [](Control*) { OpenGameplayOptionsWindow(); });
 
 	Control* VersionLabel = GetControl(window, 0x1000000b);
-	SetText(VersionLabel, u"GemRB v0.9.5-git"); // GemRB.Version (GEMRB_STRING of the GemRB this ports)
+	SetText(VersionLabel, GemRB::Version);
 
 	Button* MoviesButton = nullptr;
 	if (GameCheck::IsIWD2()) {
@@ -809,7 +809,7 @@ static void DisplayHelpBPP()
 	SetText(static_cast<Control*>(GemRB::GetView("OPTHELP")), ieStrRef(17205));
 }
 
-static void OpenVideoOptionsWindow()
+void OpenVideoOptionsWindow()
 {
 	// Open video options window
 	Window* window = GemRB::LoadWindow(6, "GUIOPT");
@@ -901,7 +901,7 @@ static void OpenCharacterSoundsWindow()
 	window->DisplayModal(Window::ModalShadow::Gray);
 }
 
-static void OpenAudioOptionsWindow()
+void OpenAudioOptionsWindow()
 {
 	// Open audio options window
 	Window* window = GemRB::LoadWindow(7, "GUIOPT");
@@ -998,7 +998,7 @@ static void OpenAutopauseOptionsWindow()
 	window->DisplayModal(Window::ModalShadow::Gray);
 }
 
-static void OpenGameplayOptionsWindow()
+void OpenGameplayOptionsWindow()
 {
 	// Open gameplay options window
 	Window* window = GemRB::LoadWindow(8, "GUIOPT");
@@ -1085,8 +1085,7 @@ static void QuitGamePress()
 	CloseQuitMsgWindow();
 	GUICommonWindows::CloseTopWindow();
 	core->QuitFlag = QF_QUITGAME; // GemRB.QuitGame
-	// GemRB.SetNextScript ("Start"): the start screen is not ported yet
-	RunPending("Start", "OnLoad");
+	core->SetNextScript("Start");
 }
 
 static void OpenQuitMsgWindow()

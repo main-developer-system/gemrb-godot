@@ -26,6 +26,7 @@
 
 #include "Effect.h"
 #include "SrcMgr.h"
+#include "versions.h"
 
 namespace ie {
 
@@ -197,6 +198,8 @@ public:
 	// caller owns the stream; nullptr, with an error unless silent, if it is missing
 	DataStream* GetResourceStream(const ResRef& name, uint16_t type, bool silent = false) const;
 	Actor* GetCreature(const ResRef& creature, unsigned int PartySlot = 0);
+	/** GemRB GameData::LoadCreature: into the party or the NPCs; the slot it got, or -1 */
+	int LoadCreature(const ResRef& creature, unsigned int PartySlot, bool character = false, CREVersion versionOverride = CREVersion::GemRB);
 	// GemRB GameData::GetSpell / FreeSpell: an SPL through the SPL importer, cached
 	const Spell* GetSpell(const ResRef& resname, bool silent = false);
 	void FreeSpell(const Spell* spl, const ResRef& name, bool free = false) {}

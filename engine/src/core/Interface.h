@@ -25,6 +25,7 @@
 #include "ResRef.h"
 #include "StringMap.h"
 
+#include <functional>
 #include <map>
 #include <unordered_map>
 #include <array>
@@ -390,6 +391,10 @@ public:
 		std::string GamePath; // the game's install folder (set by the Godot side)
 		std::string CachePath = "Cache2"; // InterfaceConfig: relative to the working folder, as GemRB
 		std::string SavePath; // InterfaceConfig: defaults to GamePath
+		std::string GameCharactersPath = "characters"; // InterfaceConfig, as the three below
+		std::string GamePortraitsPath = "portraits";
+		std::string GameSoundsPath = "sounds";
+		std::string GameScriptsPath = "scripts";
 		bool KeepCache = false;
 		bool MultipleQuickSaves = false; // InterfaceConfig
 		std::string GameType = "auto";
@@ -593,10 +598,16 @@ public:
 	// Interface::IsAvailable: whether an importer for the resource class is linked in
 	// (GemRB asks its plugin manager; the port links its importers statically)
 	bool IsAvailable(int filetype) const;
-	// Interface::LoadProgress: GemRB redraws its loading window here. The percentage is
-	// kept for the Godot loading screen to read (the GUI comes in stage 10).
-	void LoadProgress(int percent) { if (!config.UseAsLibrary) loadProgress = percent; }
+	// Interface::LoadProgress: moves the loading window's bar and redraws it. Loading runs
+	// inside one Godot frame, so presentFrame (set by the Godot side) shows the drawing at once.
+	void LoadProgress(int percent);
 	int loadProgress = 0;
+	std::function<void()> presentFrame;
+
+	// InterfaceCharacters.cpp: the start screen and character creation's calls
+	void UpdateMasterScript();
+	/** saves an exported character (CHR and BIO) in the characters folder */
+	int WriteCharacter(StringView name, const Actor* actor) const;
 
 	bool HasFeature(GFFlags flag) const { return gameFlags[size_t(flag)]; }
 	void SetFeature(GFFlags flag, bool set = true) { gameFlags[size_t(flag)] = set; }

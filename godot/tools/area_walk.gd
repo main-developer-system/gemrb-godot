@@ -51,11 +51,17 @@ const SHIFT_LEFT := 100  # click=hX,Y: a shift+left click on a screen point
 var actions: Array[String] = []  # action=SLOT:ACTION (repeatable): GemRB script actions run as that party member at tick 30
 var action_tick := 30  # actiontick=N: run them at tick N instead (after the opening dialog, say)
 var scripted := false
+var menu := false  # menu=1: GemRB's start (the main menu) instead of an area
+const CONTROL := 102  # click=cPACK:WINDOW:CONTROL clicks the middle of a window's control
 var last_click_frame := 0
 var shooting := false
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
+	# without a display the window has no size; the tests' clicks are for this one
+	if DisplayServer.get_name() == "headless":
+		get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+		get_window().content_scale_size = Vector2i(1280, 800)
 	var root := ProjectSettings.globalize_path("res://").path_join("..")
 	res.open(root.path_join("external/bg2demo-game"), root.path_join("gemrb/gemrb"), "bg2")
 	add_child(area)
@@ -82,6 +88,7 @@ func _ready() -> void:
 		if a.begins_with("shotticks="): # T1,T2...: also save shot_T.png at these ticks
 			for t in a.substr(10).split(","): shot_ticks.append(int(t))
 		if a == "demo=1": demo = true
+		if a == "menu=1": menu = true
 		if a.begins_with("ticks="): demo_ticks = int(a.substr(6))
 		if a == "outdoor=1": outdoor = true
 		if a.begins_with("tps="): area.ticks_per_second = int(a.substr(4))
@@ -94,6 +101,11 @@ func _ready() -> void:
 			scripted = true
 			for xy in a.substr(6).split(";"):
 				var kind := 0
+				if xy.begins_with("c"):
+					typed[clicks.size()] = xy
+					clicks.append(Vector2.ZERO)
+					screen_clicks.append(CONTROL)
+					continue
 				if xy.begins_with("t") or xy.begins_with("k"): # typed text, or a GemRB key code
 					typed[clicks.size()] = xy
 					clicks.append(Vector2.ZERO)
@@ -139,6 +151,9 @@ func _ready() -> void:
 			if party_refs.size() >= 4: break
 			if not party_refs.has(c) and probe.load_creature(res, c) and probe.get_speed() > 0: party_refs.append(c)
 	probe.free()
+	if menu:
+		print("menu started ", area.start_menu(res))
+		return
 	_load()
 
 func _load() -> void:
@@ -253,19 +268,47 @@ func _print_watched(when: String) -> void:
 		var p := w.split(":")
 		print("stat ", w, " ", when, ": ", area.get_pc_stat(int(p[0]), int(p[1]), false), " (base ", area.get_pc_stat(int(p[0]), int(p[1]), true), ")")
 
+# the click script's clock: game ticks, or real time from the main menu (no game there)
+func _now() -> int:
+	return Time.get_ticks_msec() * area.ticks_per_second / 1000 if menu else area.get_game_ticks()
+
 func _scripted_clicks() -> void:
-	if clicks.is_empty() or area.get_game_ticks() < next_click_tick: return
+	if clicks.is_empty() or _now() < next_click_tick: return
 	var at: Vector2 = clicks.pop_front()
 	var on_screen: int = screen_clicks.pop_front()
-	next_click_tick = area.get_game_ticks() + 1000000 # until this click is done
+	next_click_tick = _now() + 1000000 # until this click is done
 	last_click_frame = Engine.get_process_frames() # nor may the shot fire while it runs
 	click_index += 1
+	if on_screen == CONTROL:
+		var f: PackedStringArray = typed[click_index - 1].substr(1).split(":")
+		at = area.get_control_position(f[0], int(f[1]), int(f[2]))
+		var give_up := Time.get_ticks_msec() + 10000 # the window may still be on its way
+		while at.x < 0 and Time.get_ticks_msec() < give_up:
+			await get_tree().process_frame
+			at = area.get_control_position(f[0], int(f[1]), int(f[2]))
+		print("click ", typed[click_index - 1], " at ", at)
+		if at.x < 0:
+			print("NO SUCH CONTROL; open windows:\n", "\n".join(area.describe_windows()))
+			clicks.clear() # the rest would go to the wrong window
+			return
+		# cPACK:WINDOW:CONTROL:N clicks N times (a thief's skill points)
+		for n in int(f[3]) - 1 if f.size() > 3 else 0:
+			for down in [true, false]:
+				var b := InputEventMouseButton.new()
+				b.button_index = MOUSE_BUTTON_LEFT
+				b.pressed = down
+				b.position = at
+				area.gemrb_mouse(b)
+			if n % 10 == 0: await get_tree().process_frame
+		await _screen_click(at, MOUSE_BUTTON_LEFT)
+		print("\n".join(area.describe_windows()))
+		return
 	if on_screen == TYPED:
 		var what: String = typed[click_index - 1]
 		if what.begins_with("t"): area.gemrb_text(what.substr(1))
 		else: area.gemrb_key(int(what.substr(1)))
 		print("typed ", what)
-		next_click_tick = area.get_game_ticks() + 30
+		next_click_tick = _now() + 30
 		return
 	if on_screen:
 		await _screen_click(at, on_screen)
@@ -285,8 +328,8 @@ func _scripted_clicks() -> void:
 	_sync_selection()
 	var names := []
 	for a in selected: names.append(a.get_creature_name())
-	print("click ", at, " tick ", area.get_game_ticks(), " cursor ", cursor, " door '", door, "' open ", door_was, " selected ", names)
-	next_click_tick = area.get_game_ticks() + 90
+	print("click ", at, " tick ", _now(), " cursor ", cursor, " door '", door, "' open ", door_was, " selected ", names)
+	next_click_tick = _now() + 90
 	last_click_frame = Engine.get_process_frames()
 	if door != "": _report_door_later(door, door_was)
 	else: _report_party_later(at)
@@ -433,11 +476,11 @@ func _screen_click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 		b.pressed = down
 		b.position = at
 		area.gemrb_mouse(b)
-	print("screen click ", at, " button ", button, " tick ", area.get_game_ticks(), " in dialog ", before["in_dialog"])
-	next_click_tick = area.get_game_ticks() + 90
+	print("screen click ", at, " button ", button, " tick ", _now(), " in dialog ", before["in_dialog"])
+	next_click_tick = _now() + 90
 	last_click_frame = Engine.get_process_frames()
-	var until := area.get_game_ticks() + 60
-	while area.get_game_ticks() < until: await get_tree().process_frame
+	var until := _now() + 60
+	while _now() < until: await get_tree().process_frame
 	var after: Dictionary = area.get_dialog_state()
 	print("  after screen click: in dialog ", after["in_dialog"], "; message window:\n", after["message"])
 
@@ -493,5 +536,6 @@ func _record(path: String, seconds: float) -> void:
 		print("nothing recorded")
 	else:
 		heard.save_to_wav(path)
+		if not watched.is_empty(): _print_watched("at the end")
 		print("recorded ", path, " ", heard.get_length(), " s")
 	get_tree().quit()

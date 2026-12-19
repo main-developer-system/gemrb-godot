@@ -192,8 +192,7 @@ static void LoadGamePress(Control::value_t value)
 		// GemRB.SetNextScript ("PartyFormation")
 		core->SetNextScript("PartyFormation");
 	} else {
-		// LoadScreen.StartLoadScreen (): the loading screen is not ported yet
-		RunPending("LoadScreen", "StartLoadScreen");
+		LoadScreen::StartLoadScreen();
 		GemRB::EnterGame();
 		GemRB::HardEndPL();
 	}
@@ -220,8 +219,7 @@ void QuickLoadPressed()
 	Holder<SaveGame> QuickLoadSlot = GetQuickLoadSlot();
 	if (QuickLoadSlot) {
 		GUIContainer::CloseContainerWindow();
-		// LoadScreen.StartLoadScreen (): the loading screen is not ported yet
-		RunPending("LoadScreen", "StartLoadScreen");
+		LoadScreen::StartLoadScreen();
 		GemRB::LoadGame(QuickLoadSlot, 0);
 		GemRB::EnterGame();
 	}

@@ -6,6 +6,7 @@
 // action bar into a spell list. With the GUIScript.cpp calls only they make (GetSpelldata,
 // GetSpelldataIndex, CheckSpecialSpell, SetupQuickSpell, PrepareSpontaneousCast, SetupQuickSlot).
 #include "GUIScripts.h"
+#include "CharGen.h"
 
 #include "GameData.h"
 #include "Interface.h"
@@ -371,7 +372,8 @@ void SetupSpellIcons(Window* window, int BookType, int Start, int Offset)
 
 	// bardsongs weren't saved in iwd1, so learn them now if needed
 	if (GameCheck::IsIWD1() && BookType == (1 << IE_SPELL_TYPE_SONG) && HasSpell(actor, IE_SPELL_TYPE_SONG, 0, "SPIN151") == -1) {
-		RunPending("GUICommon", "AddClassAbilities"); // (actor, "clabbard", level, level)
+		const int level = GemRB::GetPlayerStat(actor, IE_LEVEL);
+		GUICommon::AddClassAbilities(actor, "clabbard", level, level);
 	}
 
 	const std::string classRowName = GUICommon::GetClassRowName(actor);

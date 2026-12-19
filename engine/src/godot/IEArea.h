@@ -65,6 +65,10 @@ public:
 	Dictionary get_dialog_state() const; // in_dialog, message (the message window's text)
 	// GemRB's GemRB.LoadWindow (GUIScript): a window from a CHU pack, shown and focused
 	int open_window(const String& pack, int id, int position);
+	// GemRB's start: the main menu (Start.OnLoad), with no game loaded
+	bool start_menu(const Ref<IEResources>& res);
+	Vector2 get_control_position(const String& pack, int window, int control) const;
+	PackedStringArray describe_windows() const;
 	bool run_action(const String& action, int slot);
 	Array get_regions() const; // {script_name, type, pos, click, destination, trapped, flags}
 	// debug outlines of doors, containers and regions (GemRB DEBUG_SHOW_DOORS etc.)

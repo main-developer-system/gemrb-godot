@@ -136,3 +136,10 @@
 - Cost: 64 sounds at once take 4% of one M2 core, on the audio thread. Not measured on a weak machine.
 - The demo lacks some sounds it asks for (ogree10, cha_sm06, aft_m03 and others, and the BC1 battle song); cader09 is an empty file. These stay silent, as in GemRB.
 - An actor that left the party while playing (died, or dismissed) belongs to the game; its viewer node no longer deletes it, which crashed the exit.
+- 2026-12-19, character creation. GemRB's bg2 CharGen scripts are C++: Start.cpp (menu), CharGenSteps.cpp (each step and CharGenEnd), CharGenLooks.cpp (portrait, colours, voice), LevelUpChoices.cpp (proficiencies, skills, spells, saves, THAC0, lore, hit points), CharGenSupport.cpp (shared helpers). CharGenScripts() maps script names to them.
+- Kept as GemRB has it: pages open with their last choice highlighted while Done stays off; mages pick spells of all nine levels (its splwizkn.2da); the fighter/mage/thief spell level looks at the first class only.
+- Two deliberate differences: the number in "You have been given ... proficiencies" and the thief's points text is filled in (GemRB leaves it blank), and a class spell that is missing, or that has level 0 (the demo's thief snare SPCL412, which the core learns but reports as failed), no longer stops the last step. In GemRB the script's exception would leave the player stuck there.
+- Fixed: LUCommon.CanLevelUp read its argument with the wrong type and always looked for character 0, so the level-up notice never showed; the same table returned a number where the core reads a bool.
+- Fixed: avatar paper dolls look race and gender up by row number, as GetValue does, not by row name.
+- The demo's scripts have no EquipWeapon action, so the start logs "Invalid scripting action: equipweapon()".
+- Testing: area_walk menu=1 starts at the main menu; click=cPACK:WINDOW:CONTROL[:N] waits up to 10 s for that control and clicks it (N times); watch= also prints when a recording ends. Headless runs use a 1280x800 screen.

@@ -229,8 +229,7 @@ void Interface::QuitGame(int BackToMain)
 	worldmap.reset();
 
 	if (BackToMain) {
-		// SetNextScript("Start"): the start screen is not ported yet
-		GetGUIScriptEngine()->RunFunction("Start", "OnLoad");
+		SetNextScript("Start");
 	}
 	// GSUpdate(true): GemRB's script update forcing has no counterpart here
 }

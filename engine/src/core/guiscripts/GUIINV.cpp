@@ -4,6 +4,7 @@
 // GemRB GUIScripts/bg2/GUIINV.py, with the parts of InventoryCommon.py, PaperDoll.py,
 // Spellbook.py and GUICommon.py the inventory window uses.
 #include "GUIScripts.h"
+#include "CharGen.h"
 
 #include "Button.h"
 #include "Game.h"
@@ -295,13 +296,13 @@ static ResRef GetActorPaperDoll0(int pc)
 		AnimID = 0x6000;
 		AutoTable table = core->gamedata->LoadTable("avprefr", true);
 		const int Race = GemRB::GetPlayerStat(pc, IE_RACE);
-		AnimID += int(std::strtol(table->QueryField(std::to_string(Race), table->GetColumnName(0)).c_str(), nullptr, 0));
+		AnimID += int(std::strtol(table->QueryField(Race, 0).c_str(), nullptr, 0));
 		table = core->gamedata->LoadTable("avprefc", true);
 		const std::string ClassName = GUICommon::GetClassRowName(pc);
 		AnimID += TableValue(table, ClassName, "PREFIX");
 		table = core->gamedata->LoadTable("avprefg", true);
 		const int Gender = GemRB::GetPlayerStat(pc, IE_SEX);
-		AnimID += int(std::strtol(table->QueryField(std::to_string(Gender), table->GetColumnName(0)).c_str(), nullptr, 0));
+		AnimID += int(std::strtol(table->QueryField(Gender, 0).c_str(), nullptr, 0));
 	}
 
 	const int level = GemRB::GetPlayerStat(pc, IE_ARMOR_TYPE);
@@ -445,8 +446,7 @@ Window* OpenColorPicker(int row, int pc, int PickedColor, std::string pack)
 	}
 
 	if (pack == "GUICG" && GameCheck::IsBG2()) {
-		// CharGenCommon.PositionCharGenWin comes with character generation
-		RunPending("CharGenCommon", "PositionCharGenWin");
+		CharGenCommon::PositionCharGenWin(ColorPicker, -2);
 	}
 
 	if (GameCheck::IsIWD2()) {

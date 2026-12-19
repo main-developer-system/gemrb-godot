@@ -7,6 +7,7 @@
 // (Interface::WriteCharacter), so they report themselves until those are ported; so does
 // PaperDoll's colour window.
 #include "GUIScripts.h"
+#include "CharGen.h"
 #include "GUIDefines.h"
 
 #include "Button.h"
@@ -59,7 +60,10 @@ void OpenCustomizeWindow()
 	if (!GameCheck::IsIWD2()) {
 		Button* ColorButton = GetControl<Button>(CustomizeWindow, 2);
 		SetText(ColorButton, ieStrRef(10646));
-		OnPress(ColorButton, [](Control*) { RunPending("PaperDoll", "OpenPaperDollWindow"); });
+		OnPress(ColorButton, [](Control*) {
+			const int pc = GemRB::GameGetSelectedPCSingle();
+			PaperDoll::OpenPaperDollWindow(pc, "GUIREC", std::make_shared<PaperDoll::ColorStats>(PaperDoll::ColorStatsFromPC(pc)));
+		});
 		if (!Exportable) {
 			SetState(ColorButton, IE_GUI_BUTTON_DISABLED);
 		}
@@ -88,7 +92,7 @@ void OpenCustomizeWindow()
 	SetText(CancelButton, ieStrRef(13727));
 	MakeEscape(CancelButton);
 
-	OnPress(PortraitSelectButton, [](Control*) { RunPending("GUIPortraitCommon", "OnLoad"); });
+	OnPress(PortraitSelectButton, [](Control*) { GUIPortraitCommon::OnLoad(true); });
 	OnPress(SoundButton, [](Control*) { RunPending("GUIRECCommon", "OpenSoundWindow"); });
 	OnPress(ScriptButton, [](Control*) { RunPending("GUIRECCommon", "OpenScriptWindow"); });
 	OnPress(CustomizeDoneButton, [CustomizeWindow](Control*) { CustomizeWindow->Close(); });

@@ -5,6 +5,7 @@
 // GUI scripts are C++ (GUIScripts.h); the engine finds a module's function by the names the
 // core passes and runs it. A function not ported yet is reported once.
 #include "GUIScripts.h"
+#include "CharGen.h"
 
 #include "Interface.h"
 #include "Log.h"
@@ -43,6 +44,17 @@ const std::map<std::string, Function>& Functions()
 			 gs::Game::EnterGame();
 			 return Parameter();
 		 } },
+		// GUIScripts/bg2: the start screen
+		{ "Start.OnLoad", [](const auto&) {
+			 if (!gs::GameCheck::IsBG2OrEE()) return gs::RunPending("Start", "OnLoad");
+			 gs::Start::OnLoad();
+			 return Parameter();
+		 } },
+		{ "Main.Init", Call<gs::Main::Init> },
+		{ "Start2.OnLoad", Call<gs::Start2::OnLoad> },
+		{ "StartOpt.OnLoad", Call<gs::StartOpt::OnLoad> },
+		{ "DemoEnd.OnLoad", Call<gs::DemoEnd::OnLoad> },
+		{ "LoadScreen.StartLoadScreen", Call<gs::LoadScreen::StartLoadScreen> },
 		{ "MessageWindow.OnLoad", Call<gs::MessageWindow::OnLoad> },
 		{ "MessageWindow.UpdateControlStatus", [](const auto& params) {
 			 gs::MessageWindow::UpdateControlStatus(!params.empty() && params[0].template Value<bool>());
@@ -180,8 +192,21 @@ const std::map<std::string, Function>& Functions()
 			 return Parameter();
 		 } },
 		{ "MenuWindow.UpdateMenuWindowControls", Call<gs::MenuWindow::UpdateMenuWindowControls> },
+		{ "Game.GameExpansion", [](const auto&) { // GUIScripts/bg2/Game.py
+			 if (!gs::GameCheck::IsBG2OrEE()) return gs::RunPending("Game", "GameExpansion");
+			 if (core->GetGame()->Expansion < 3) gs::GemRB::GameSetReputation(100);
+			 if (!gs::GameCheck::HasTOB()) return Parameter();
+			 return gs::RunPending("Game", "GameExpansion (to Throne of Bhaal)");
+		 } },
+		{ "GUICommonWindows.UpdateAnimation", [](const auto&) { // only does something in pst
+			 return gs::GemRB::HasResource("ANIMS", IE_2DA_CLASS_ID, true) ? gs::RunPending("GUICommonWindows", "UpdateAnimation") : Parameter();
+		 } },
+		{ "LUCommon.ApplyFeats", [](const auto&) { // only does something in iwd2
+			 return gs::GameCheck::IsIWD2() ? gs::RunPending("LUCommon", "ApplyFeats") : Parameter();
+		 } },
 		{ "LUCommon.CanLevelUp", [](const auto& params) {
-			 return Parameter(int(gs::LUCommon::CanLevelUp(params.empty() ? 0 : params[0].template Value<int>())));
+			 // the core passes InParty as an unsigned number (kept as unsigned long) and reads the answer as bool
+			 return Parameter(gs::LUCommon::CanLevelUp(params.empty() ? 0 : int(params[0].template Value<unsigned long>())));
 		 } },
 	};
 	return table;
@@ -202,6 +227,17 @@ public:
 			if (gs::ActionsWindow::RunHandler(function ? function : "")) return Parameter();
 		}
 		if (it == table.end()) {
+			// GUIScripts/bg2: character creation
+			const auto& steps = gs::CharGenScripts();
+			const auto step = steps.find(module ? module : "");
+			if (step != steps.end() && std::string_view(function ? function : "") == "OnLoad" && gs::GameCheck::IsBG2OrEE()) {
+				try {
+					step->second();
+				} catch (const std::exception& e) {
+					if (report_error) Log(LogLevel::Error, "GUIScript", "{} failed: {}", name, e.what());
+				}
+				return Parameter();
+			}
 			return gs::RunPending(module ? module : "", function ? function : "");
 		}
 		try {

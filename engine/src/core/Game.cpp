@@ -688,13 +688,17 @@ Map* Game::GetMap(unsigned int index) const
 // ---- ours (tools/port_replace.py, deferred/Game.port-replace.cpp)
 
 // replaces: int Game::LoadMap(
-// GemRB Game::LoadMap without the load screen (GUI script LoadScreen), which belongs to the
-// Godot side. Everything else is GemRB's, in its order.
-int Game::LoadMap(const ResRef& resRef, bool /*loadscreen*/)
+// GemRB Game::LoadMap. The load screen needs a screen: the core's tests have none.
+int Game::LoadMap(const ResRef& resRef, bool loadscreen)
 {
 	int index = FindMap(resRef);
 	if (index >= 0) {
 		return index;
+	}
+
+	if (loadscreen && core->winmgr) {
+		core->GetGUIScriptEngine()->RunFunction("LoadScreen", "StartLoadScreen");
+		// LoadScreen.SetLoadScreen is empty in every GemRB game
 	}
 
 	if (core->saveGameAREExtractor.extractARE(resRef) != GEM_OK) {

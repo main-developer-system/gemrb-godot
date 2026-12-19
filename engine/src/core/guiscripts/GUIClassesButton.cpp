@@ -36,6 +36,27 @@ void OnRightPress(Control* ctrl, std::function<void(Control*)> handler)
 	SetAction(ctrl, std::move(handler), Control::Click, GEM_MB_MENU, 0, 1);
 }
 
+// GControl.OnMouseEnter and OnMouseLeave
+void OnMouseEnter(Control* ctrl, std::function<void(Control*)> handler)
+{
+	SetAction(ctrl, std::move(handler), Control::HoverBegin);
+}
+
+void OnMouseLeave(Control* ctrl, std::function<void(Control*)> handler)
+{
+	SetAction(ctrl, std::move(handler), Control::HoverEnd);
+}
+
+void OnChange(Control* ctrl, std::function<void(Control*)> handler)
+{
+	SetAction(ctrl, std::move(handler), Control::ValueChange);
+}
+
+void OnSelect(Control* ctrl, std::function<void(Control*)> handler)
+{
+	SetAction(ctrl, std::move(handler), TextArea::Action::Select);
+}
+
 // GControl.OnDoublePress: SetAction(handler, IE_ACT_MOUSE_PRESS, GEM_MB_ACTION, 0, 2)
 void OnDoublePress(Control* ctrl, std::function<void(Control*)> handler)
 {
