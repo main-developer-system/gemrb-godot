@@ -143,3 +143,5 @@
 - Fixed: avatar paper dolls look race and gender up by row number, as GetValue does, not by row name.
 - The demo's scripts have no EquipWeapon action, so the start logs "Invalid scripting action: equipweapon()".
 - Testing: area_walk menu=1 starts at the main menu; click=cPACK:WINDOW:CONTROL[:N] waits up to 10 s for that control and clicks it (N times); watch= also prints when a recording ends. Headless runs use a 1280x800 screen.
+- Creation screens checked by eye (2026-12-19). Two gaps come from the demo's data, not our code: 37 of its 48 portraits have no medium picture (and there is no NOPORTMD), so the overview's portrait stays black for them; and the greyed Accept button has no picture, so the menu's version text shows through. GemRB covers the second by treating the demo specially, but it recognises the demo by two fonts (BENEVENT, FEINE22) that our extracted copy lacks, so IsBG2Demo is false here, as it would be in GemRB with this copy. Left alone.
+- area_walk: pPATH among the click= steps saves a picture (needs a window); menu=1 hides the viewer's text and uses a black background.

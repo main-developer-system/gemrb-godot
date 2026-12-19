@@ -106,7 +106,7 @@ func _ready() -> void:
 					clicks.append(Vector2.ZERO)
 					screen_clicks.append(CONTROL)
 					continue
-				if xy.begins_with("t") or xy.begins_with("k"): # typed text, or a GemRB key code
+				if xy[0] in "tkp": # typed text, a GemRB key code, or a picture to save
 					typed[clicks.size()] = xy
 					clicks.append(Vector2.ZERO)
 					screen_clicks.append(TYPED)
@@ -151,7 +151,9 @@ func _ready() -> void:
 			if party_refs.size() >= 4: break
 			if not party_refs.has(c) and probe.load_creature(res, c) and probe.get_speed() > 0: party_refs.append(c)
 	probe.free()
-	if menu:
+	if menu: # nothing of the viewer shows around GemRB's windows
+		label.visible = false
+		RenderingServer.set_default_clear_color(Color.BLACK)
 		print("menu started ", area.start_menu(res))
 		return
 	_load()
@@ -305,7 +307,14 @@ func _scripted_clicks() -> void:
 		return
 	if on_screen == TYPED:
 		var what: String = typed[click_index - 1]
-		if what.begins_with("t"): area.gemrb_text(what.substr(1))
+		if what.begins_with("p"): # pPATH saves a picture (needs a window that draws)
+			var drawn := [false]
+			RenderingServer.frame_post_draw.connect(func(): drawn[0] = true, CONNECT_ONE_SHOT)
+			var late := Time.get_ticks_msec() + 5000
+			while not drawn[0] and Time.get_ticks_msec() < late: await get_tree().process_frame
+			if drawn[0]: get_viewport().get_texture().get_image().save_png(what.substr(1))
+			else: print("no frame drawn, picture skipped")
+		elif what.begins_with("t"): area.gemrb_text(what.substr(1))
 		else: area.gemrb_key(int(what.substr(1)))
 		print("typed ", what)
 		next_click_tick = _now() + 30
