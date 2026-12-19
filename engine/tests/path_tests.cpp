@@ -16,6 +16,7 @@
 #include "../src/core/ResourceManager.h"
 #include "../src/core/SClassID.h"
 #include "../src/core/TileMapMgr.h"
+#include "../src/core/TlkFile.h"
 
 #include <chrono>
 #include <chrono>
@@ -37,6 +38,10 @@ int main(int argc, char** argv)
 	ResourceManager rm;
 	if (!rm.Init(cfg)) return 1;
 	GameData gd(rm, cfg.gemrbDataPath, cfg.gameType);
+	// the walker speaks now and then when it is selected, which needs the game's strings
+	TlkFile tlk;
+	if (!tlk.Open(DataStream::OpenFile(ResolveCasePath(cfg.gamePath, "dialog.tlk")))) return 1;
+	core->strings = &tlk;
 	core->Init(gd); // the features and the path scheduler
 	// the game view, as the game screen makes it: its viewport drives which actors run scripts
 	GameControl gameView(Region(0, 0, core->config.Width, core->config.Height));

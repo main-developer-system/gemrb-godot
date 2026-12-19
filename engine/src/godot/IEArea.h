@@ -125,6 +125,7 @@ public:
 	Vector2i get_protagonist_position() const;
 	// for tests: a party member's stat (GemRB Actor::GetStat, or GetBase)
 	int get_pc_stat(int slot, int stat, bool base) const;
+	void set_pc_stat(int slot, int stat, int value); // for test runs
 	// for tests: the opcodes and source spells of a party member's effects, "op/spell" each
 	PackedStringArray get_pc_effects(int slot) const;
 	// for tests: a party member's filled inventory slots, "slot:item:count" each

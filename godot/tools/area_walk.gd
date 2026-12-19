@@ -133,6 +133,9 @@ func _ready() -> void:
 		if a.begins_with("effect="):
 			effects.append(a.substr(7))
 			if actions.is_empty(): actions.append("1:NoAction()")
+		if a.begins_with("stat="):
+			stats.append(a.substr(5))
+			if actions.is_empty(): actions.append("1:NoAction()")
 		if a.begins_with("actiontick="): action_tick = int(a.substr(11))
 		if a.begins_with("window="): windows.append(a.substr(7))
 		if a.begins_with("at="):
@@ -249,6 +252,10 @@ func _scripted_actions() -> void:
 		var f := e.split(":") # opcode names can hold a colon (State:Blur)
 		var n := f.size()
 		print("effect ", e, " -> ", area.apply_pc_effect(int(f[0]), ":".join(f.slice(1, n - 4)), int(f[n - 4]), int(f[n - 3]), int(f[n - 2]), int(f[n - 1])))
+	# stat=SLOT:STAT:VALUE (repeatable): sets a party member's base stat
+	for t in stats:
+		var f := t.split(":")
+		area.set_pc_stat(int(f[0]), int(f[1]), int(f[2]))
 	if outdoor: area.make_outdoor()
 	_print_watched("at the action")
 	watch_until = area.get_game_ticks() + 240
@@ -256,6 +263,7 @@ func _scripted_actions() -> void:
 # watch=SLOT:STAT (repeatable): a party member's stat, printed at the action and after it
 var watched: Array[String] = []
 var effects: Array[String] = []
+var stats: PackedStringArray = []
 var outdoor := false # outdoor=1: the area has weather
 var tlks: Array[String] = []
 var watch_until := -1 # until then the stats print every 30 ticks (and the screenshot waits)

@@ -102,6 +102,9 @@ void SetPlayerName(int globalID, const String& name, unsigned char which = 0);
 void FillPlayerInfo(int globalID, const ResRef& largePortrait, const ResRef& smallPortrait);
 ResRef GetPlayerPortraitRef(int partyID, int which);
 void SetPlayerSound(int globalID, const String& sound);
+String GetPlayerSound(int globalID, bool full = false);
+void SetPlayerScript(int globalID, const ResRef& script);
+void LeaveParty(int globalID, int initDialog = 0);
 void SetPlayerString(int globalID, int slot, ieStrRef ref);
 ieStrRef CreateString(ieStrRef ref, const String& text);
 int SaveCharacter(int globalID, const std::string& name);
@@ -205,6 +208,16 @@ Window* OpenPaperDollWindow(int pc, const std::string& pack, std::shared_ptr<Col
 namespace GUIREC {
 String GetStatOverview(int pc, std::array<int, 3> levelDiff = { 0, 0, 0 });
 void UpdateActorDescription(Window* window);
+}
+
+namespace PortraitWindow {
+constexpr int FRAME_PC_SELECTED = 0;
+constexpr int FRAME_PC_TARGET = 1;
+std::vector<Button*> GetPortraitButtons(Window* window, int extraSlots = 0);
+}
+
+namespace PartyReform {
+void OpenReformPartyWindow();
 }
 
 namespace LevelUp {

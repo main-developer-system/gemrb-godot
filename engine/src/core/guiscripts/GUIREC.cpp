@@ -5,8 +5,8 @@
 // information and kit windows) and the parts of GUIRECCommon.py it uses (TypeSetStats,
 // skills, ability and bonus spell lines, the biography window), with GUICommon's
 // CanDualClass, IsWarrior and SetCurrentDateTokens. The customize windows are in
-// GUIRECCommon.cpp, level up in LevelUp.cpp and dual class in DualClass.cpp; party reform
-// reports itself until it is ported.
+// GUIRECCommon.cpp, level up in LevelUp.cpp and dual class in DualClass.cpp, party
+// reform in PartyReform.cpp.
 #include "CharGen.h"
 #include "GUIScripts.h"
 #include "GUIDefines.h"
@@ -839,7 +839,7 @@ Window* OpenRecordsWindow(Control* btn)
 static void OpenRecReformPartyWindow()
 {
 	ToggleRecordsWindow(nullptr);
-	RunPending("PartyReform", "OpenReformPartyWindow");
+	PartyReform::OpenReformPartyWindow();
 }
 
 static long GS(int pc, unsigned int stat)

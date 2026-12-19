@@ -288,6 +288,13 @@ int IEArea::get_pc_stat(int slot, int stat, bool base) const
 	return int(base ? pc->GetBase(unsigned(stat)) : pc->GetStat(unsigned(stat)));
 }
 
+void IEArea::set_pc_stat(int slot, int stat, int value)
+{
+	ie::Game* game = ie::core->GetGame();
+	ie::Actor* pc = game ? game->FindPC(slot) : nullptr;
+	if (pc) pc->SetBase(unsigned(stat), uint32_t(value));
+}
+
 int IEArea::apply_pc_effect(int slot, const String& effect, int param1, int param2, int timing, int duration)
 {
 	ie::Game* game = ie::core->GetGame();
@@ -1462,6 +1469,7 @@ void IEArea::_bind_methods()
 	ADD_SIGNAL(MethodInfo("game_reset"));
 	ClassDB::bind_method(D_METHOD("get_protagonist_position"), &IEArea::get_protagonist_position);
 	ClassDB::bind_method(D_METHOD("get_pc_stat", "slot", "stat", "base"), &IEArea::get_pc_stat);
+	ClassDB::bind_method(D_METHOD("set_pc_stat", "slot", "stat", "value"), &IEArea::set_pc_stat);
 	ClassDB::bind_method(D_METHOD("get_pc_effects", "slot"), &IEArea::get_pc_effects);
 	ClassDB::bind_method(D_METHOD("get_pc_items", "slot"), &IEArea::get_pc_items);
 	ClassDB::bind_method(D_METHOD("get_tlk_string", "strref", "flags"), &IEArea::get_tlk_string);

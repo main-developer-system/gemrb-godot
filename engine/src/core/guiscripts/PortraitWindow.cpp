@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // GemRB GUIScripts/PortraitWindow.py and the portrait and selection parts of
 // GUICommonWindows.py.
-#include "GUIScripts.h"
+#include "CharGen.h"
 
 #include "Game.h"
 #include "Interface.h"
@@ -335,8 +335,6 @@ bool HasSelectionChangeHandler()
 
 namespace PortraitWindow {
 
-static constexpr int FRAME_PC_SELECTED = 0;
-static constexpr int FRAME_PC_TARGET = 1;
 
 static const char* StatesFont()
 {
@@ -416,7 +414,7 @@ static void SetupPortraitButton(Button* button, int pcID, int needControls);
 // returns buttons and a numerical index
 // does nothing new in iwd2 due to layout
 // in the rest, it will enable extra button generation for higher resolutions
-static std::vector<Button*> GetPortraitButtons(Window* window, int extraSlots = 0)
+std::vector<Button*> GetPortraitButtons(Window* window, int extraSlots)
 {
 	std::vector<Button*> portraitList;
 	const int oldSlotCount = 6 + extraSlots;

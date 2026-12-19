@@ -367,6 +367,30 @@ void SetMemorizableSpellsCount(int globalID, int value, int type, int level)
 	GetActor(globalID)->spellbook.SetMemorizableSpellsCount(value, ieSpellType(type), level, false);
 }
 
+String GetPlayerSound(int globalID, bool full)
+{
+	return GetActor(globalID)->GetSoundFolder(full, ResRef());
+}
+
+void SetPlayerScript(int globalID, const ResRef& script)
+{
+	// the class script is the custom slot for player scripts
+	GetActor(globalID)->SetScript(script, SCR_CLASS, true);
+}
+
+void LeaveParty(int globalID, int initDialog)
+{
+	Actor* actor = GetActor(globalID);
+	if (initDialog) {
+		if (initDialog == 2) GameScript::SetLeavePartyDialogFile(actor, nullptr);
+		if (actor->GetBase(IE_HITPOINTS) > 0) {
+			actor->Stop();
+			actor->AddAction("Dialogue([PC])");
+		}
+	}
+	core->GetGame()->LeaveParty(actor, false);
+}
+
 void RemoveEffects(int globalID, const ResRef& spell)
 {
 	GetActor(globalID)->fxqueue.RemoveAllEffects(spell);
