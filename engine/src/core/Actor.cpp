@@ -653,6 +653,21 @@ static TableMgr::index_t GetIWD2KitIndex(ieDword kit, ieDword baseclass = 0, boo
 	return TableMgr::npos;
 }
 
+// BG2 also stores a kit as KIT_BASECLASS or-ed with its kitlist row (Yoshimo is 0x400B). GemRB
+// tests that form as usability bits, so 0x400B passes for a berserker (bit 1). Deliberate
+// difference: read the row. Returns 0 if the kit isn't in this form or the row is unknown.
+static TableMgr::index_t KitIndexFromRow(ieDword kit)
+{
+	if ((kit & BG2_KITMASK) != KIT_BASECLASS) return 0;
+	const TableMgr::index_t row = kit & 0xfff;
+	if (!row) return 0;
+	for (const auto& clsKitPair : class2kits) {
+		const auto& rows = clsKitPair.second.indices;
+		if (std::find(rows.begin(), rows.end(), row) != rows.end()) return row;
+	}
+	return 0;
+}
+
 TableMgr::index_t Actor::GetKitIndex(ieDword kit, ieDword baseclass) const
 {
 	TableMgr::index_t kitindex = 0;
@@ -666,6 +681,7 @@ TableMgr::index_t Actor::GetKitIndex(ieDword kit, ieDword baseclass) const
 	}
 
 	if (kitindex == 0) {
+		if (const TableMgr::index_t row = KitIndexFromRow(kit)) return row;
 		if (!baseclass) baseclass = GetActiveClass();
 		kitindex = GetIWD2KitIndex(kit, baseclass);
 		if (kitindex == TableMgr::npos) {
@@ -11611,6 +11627,10 @@ bool Actor::IsKitInactive() const
 
 	ieDword baseclass = GetActiveClass();
 	ieDword kit = GetStat(IE_KIT);
+	if (const TableMgr::index_t row = KitIndexFromRow(kit)) {
+		const auto& rows = class2kits[baseclass].indices;
+		return std::find(rows.begin(), rows.end(), row) == rows.end();
+	}
 	for (const auto& aKit : class2kits[baseclass].ids) {
 		if (kit & aKit) return false;
 	}
