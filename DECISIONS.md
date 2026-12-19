@@ -157,3 +157,4 @@
 - Not tested: a party that is too large (reform opened by the game), and parties of more than six.
 - path_tests now loads dialog.tlk. The walker sometimes speaks when selected, and without strings that crashed the test in three of eight runs; the game itself always loads them first.
 - Testing: area_walk stat=SLOT:STAT:VALUE sets a base stat; stat=1:215:2048 makes a character exportable, as a created one is.
+- Record, level-up, dual-class and party windows checked by eye (2026-12-19, 1280x800). What looks odd comes from the demo's data, not our code: the party windows' backgrounds are narrower than their 1024-pixel layout, and Done, Remove and Cancel there have no frame because the layout asks for cycle 10 of GUISTMSC, which has 4; the dual-class proficiency page has no title label and the spell page an unused blank button; the record's line ": 12" lacks its name because string 61932 is past the end of the demo's dialog.tlk.
