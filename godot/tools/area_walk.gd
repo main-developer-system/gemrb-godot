@@ -106,7 +106,7 @@ func _ready() -> void:
 					clicks.append(Vector2.ZERO)
 					screen_clicks.append(CONTROL)
 					continue
-				if xy[0] in "tkp": # typed text, a GemRB key code, or a picture to save
+				if xy[0] in "tkpa": # typed text, a GemRB key code, a picture to save, or aSLOT:ACTION
 					typed[clicks.size()] = xy
 					clicks.append(Vector2.ZERO)
 					screen_clicks.append(TYPED)
@@ -315,6 +315,9 @@ func _scripted_clicks() -> void:
 			if drawn[0]: get_viewport().get_texture().get_image().save_png(what.substr(1))
 			else: print("no frame drawn, picture skipped")
 		elif what.begins_with("t"): area.gemrb_text(what.substr(1))
+		elif what.begins_with("a"):
+			var colon := what.find(":")
+			print("queued ", area.run_action(what.substr(colon + 1), int(what.substr(1, colon - 1))))
 		else: area.gemrb_key(int(what.substr(1)))
 		print("typed ", what)
 		next_click_tick = _now() + 30

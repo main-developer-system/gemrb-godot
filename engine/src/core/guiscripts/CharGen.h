@@ -9,6 +9,7 @@
 
 #include "GUIScripts.h"
 
+#include <array>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -108,6 +109,7 @@ void GameSetReputation(int reputation);
 bool GameSetExpansion(int value);
 void SetMemorizableSpellsCount(int globalID, int value, int type, int level);
 void ChargeSpells(int globalID);
+void RemoveEffects(int globalID, const ResRef& spell);
 void CreateItem(int globalID, const ResRef& item, int slot, int charge0, int charge1, int charge2);
 }
 
@@ -126,6 +128,7 @@ namespace GUICommon {
 std::string GetClassRowNameByIndex(int index);
 void ResolveClassAbilities(int pc, const std::string& className);
 void AddClassAbilities(int pc, const std::string& table, int level = 1, int levelDiff = 1, int align = -1);
+void RemoveClassAbilities(int pc, const std::string& table, int level);
 void AddDefaultVoiceSet(TextArea* voiceList, const std::vector<String>& voices);
 std::string OverrideDefaultVoiceSet(int gender, const std::string& sound);
 }
@@ -156,11 +159,14 @@ void LearnSpell(int pc, const ResRef& spell, int bookType, int level, int count,
 int GetClassFlag(const std::string& table);
 std::string GetSpellLearningTable(const std::string& table);
 bool IsSorcererKit(int pc);
+int HasSorcererBook(const std::string& className);
 }
 
 namespace LUCommon {
 using Levels = std::vector<int>; // empty: the actor's own (Python None)
 int GetNextLevelFromExp(double xp, int classID);
+Levels GetNextLevels(int actor, const std::vector<int>& classes);
+Levels GetLevelDiff(int actor, const Levels& level);
 void SetupSavingThrows(int pc, const Levels& level = {});
 void SetupThaco(int pc, const Levels& level = {});
 void SetupLore(int pc, const Levels& levelDiff = {});
@@ -194,6 +200,19 @@ void SaveStats(const ColorStats& stats, int pc);
 Window* SelectColorForPC(unsigned int stat, int pc, const std::string& pack);
 // the stats are shared with the window's callbacks, as the Python dict is
 Window* OpenPaperDollWindow(int pc, const std::string& pack, std::shared_ptr<ColorStats> stats);
+}
+
+namespace GUIREC {
+String GetStatOverview(int pc, std::array<int, 3> levelDiff = { 0, 0, 0 });
+void UpdateActorDescription(Window* window);
+}
+
+namespace LevelUp {
+void OpenLevelUpWindow();
+}
+
+namespace DualClass {
+void DualClassWindow();
 }
 
 namespace GUIPortraitCommon {

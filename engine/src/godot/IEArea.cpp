@@ -1108,7 +1108,7 @@ PackedStringArray IEArea::describe_windows() const
 		const ie::Region f = win->Frame();
 		out.push_back(vformat("window %s:%d at %d,%d %dx%d", ref ? String(ref->ScriptingGroup().c_str()) : String("?"), ref ? int64_t(ref->Id) : -1, f.x, f.y, f.w, f.h));
 		if (!ref || out.size() > 1) continue; // the front window in full, the others by name
-		for (int id = 0; id < 100; ++id) {
+		for (int id = 0; id < 130; ++id) {
 			for (const ie::ScriptingId base : { ie::ScriptingId(0), ie::ScriptingId(0x10000000), ie::ScriptingId(0x0fff0000) }) {
 				const ie::Control* ctrl = ie::GetControl(base + id, win);
 				if (!ctrl || !ctrl->IsVisible()) continue;

@@ -169,9 +169,8 @@ static int IsSorcererBook(int bookmode)
 	return bookmode & 2;
 }
 
-int HasSorcererBook(int pc)
+int HasSorcererBook(const std::string& ClassName)
 {
-	const std::string ClassName = GUICommon::GetClassRowName(pc);
 	if (ClassName.empty()) {
 		return 0;
 	}
@@ -181,6 +180,11 @@ int HasSorcererBook(int pc)
 	}
 	const int SorcererBook = int(std::strtol(field.c_str(), nullptr, 0));
 	return IsSorcererBook(SorcererBook) ? SorcererBook : 0;
+}
+
+int HasSorcererBook(int pc)
+{
+	return HasSorcererBook(GUICommon::GetClassRowName(pc));
 }
 
 int HasSpell(int actor, int spellType, int level, const ResRef& ref)

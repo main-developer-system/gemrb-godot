@@ -367,6 +367,11 @@ void SetMemorizableSpellsCount(int globalID, int value, int type, int level)
 	GetActor(globalID)->spellbook.SetMemorizableSpellsCount(value, ieSpellType(type), level, false);
 }
 
+void RemoveEffects(int globalID, const ResRef& spell)
+{
+	GetActor(globalID)->fxqueue.RemoveAllEffects(spell);
+}
+
 void ChargeSpells(int globalID)
 {
 	GetActor(globalID)->spellbook.ChargeAllSpells();

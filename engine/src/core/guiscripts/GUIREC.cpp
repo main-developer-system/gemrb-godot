@@ -5,8 +5,9 @@
 // information and kit windows) and the parts of GUIRECCommon.py it uses (TypeSetStats,
 // skills, ability and bonus spell lines, the biography window), with GUICommon's
 // CanDualClass, IsWarrior and SetCurrentDateTokens. The customize windows are in
-// GUIRECCommon.cpp; level up, dual class and party reform report themselves until their
-// modules are ported.
+// GUIRECCommon.cpp, level up in LevelUp.cpp and dual class in DualClass.cpp; party reform
+// reports itself until it is ported.
+#include "CharGen.h"
 #include "GUIScripts.h"
 #include "GUIDefines.h"
 
@@ -628,12 +629,11 @@ static Window* InformationWindow = nullptr;
 static Window* KitInfoWindow = nullptr;
 static std::optional<int> LastPC;
 
-static String GetStatOverview(int pc, std::array<int, 3> LevelDiff = { 0, 0, 0 });
 static void OpenInformationWindow();
 static void OpenKitInfoWindow();
 static void OpenRecReformPartyWindow();
 
-static void UpdateActorDescription(Window* Window)
+void UpdateActorDescription(Window* Window)
 {
 	const int pc = GemRB::GameGetSelectedPCSingle();
 	GUICommon::UpdateMageSchool(pc);
@@ -646,12 +646,12 @@ static void InitRecordsWindow(Window* Window)
 	// dual class
 	Button* button = GetControl<Button>(Window, 0);
 	SetText(button, ieStrRef(7174));
-	OnPress(button, [](Control*) { RunPending("DualClass", "DualClassWindow"); });
+	OnPress(button, [](Control*) { DualClass::DualClassWindow(); });
 
 	// levelup
 	button = GetControl<Button>(Window, 37);
 	SetText(button, ieStrRef(7175));
-	OnPress(button, [](Control*) { RunPending("LevelUp", "OpenLevelUpWindow"); });
+	OnPress(button, [](Control*) { LevelUp::OpenLevelUpWindow(); });
 
 	// information
 	button = GetControl<Button>(Window, 1);
@@ -1292,7 +1292,7 @@ static String GetWeaponStyleBonuses(int pc, const GemRB::CombatDetails& cdet)
 // Basic full stat printout function for record sheet
 // LevelDiff is used only from the level up code and holds the level
 // difference for each class
-static String GetStatOverview(int pc, std::array<int, 3> LevelDiff)
+String GetStatOverview(int pc, std::array<int, 3> LevelDiff)
 {
 	const std::optional<GemRB::CombatDetails> cdet = GemRB::GetCombatDetails(pc, 0);
 
