@@ -46,6 +46,35 @@ void Interface::UpdateMasterScript()
 	}
 }
 
+/* replace the current world map but sync areas available in old and new */
+void Interface::UpdateWorldMap(const ResRef& wmResRef)
+{
+	DataStream* wmp_str = gamedata->GetResourceStream(wmResRef, IE_WMP_CLASS_ID);
+	PluginHolder<WorldMapMgr> wmp_mgr = MakePluginHolder<WorldMapMgr>(IE_WMP_CLASS_ID);
+
+	if (!wmp_str || !wmp_mgr || !wmp_mgr->Open(wmp_str, nullptr)) {
+		Log(LogLevel::Error, "Core", "Could not update world map {}", wmResRef);
+		return;
+	}
+
+	std::unique_ptr<WorldMapArray> new_worldmap = wmp_mgr->GetWorldMapArray();
+	WorldMap* wm = worldmap->GetWorldMap(0);
+	WorldMap* nwm = new_worldmap->GetWorldMap(0);
+
+	unsigned int ec = wm->GetEntryCount();
+	//update status of the previously existing areas
+	for (unsigned int i = 0; i < ec; i++) {
+		const WMPAreaEntry* ae = wm->GetEntry(i);
+		WMPAreaEntry* nae = nwm->GetArea(ae->AreaResRef);
+		if (nae) {
+			nae->SetAreaStatus(ae->GetAreaStatus(), BitOp::SET);
+		}
+	}
+
+	worldmap = std::move(new_worldmap);
+	WorldMapName[0] = wmResRef;
+}
+
 void Interface::LoadProgress(int percent)
 {
 	if (config.UseAsLibrary) return;

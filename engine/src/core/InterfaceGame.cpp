@@ -54,6 +54,62 @@ void Interface::SetCutSceneMode(bool active)
 	}
 }
 
+bool Interface::GSUpdate(bool update)
+{
+	if (update) {
+		return timer.Update();
+	} else {
+		timer.Freeze();
+		return false;
+	}
+}
+
+void Interface::GameLoop()
+{
+	update_scripts = false;
+	GameControl* gc = GetGameControl();
+	if (gc) {
+		update_scripts = !(gc->GetDialogueFlags() & DF_FREEZE_SCRIPTS);
+	}
+
+	bool do_update = GSUpdate(update_scripts);
+
+	if (game) {
+		if (gc && !game->selected.empty()) {
+			gc->ChangeMap(GetFirstSelectedPC(true), false);
+		}
+		//in multi player (if we ever get to it), only the server must call this
+		if (do_update) {
+			// the game object will run the area scripts as well
+			game->UpdateScripts();
+		}
+	}
+}
+
+void Interface::DisableGameControl(bool disable) const
+{
+	if (!gamectrl || InCutSceneMode()) return;
+	gamectrl->SetFlags(View::IgnoreEvents, disable ? BitOp::OR : BitOp::NAND);
+}
+
+void Interface::AskAndExit()
+{
+	// if askExit is 1 then we are trying to quit a second time and should instantly do so
+	ieDword askExit = gamedata->vars.Get("AskAndExit", 0);
+
+	// GemRB stops a playing movie here: movies come with the video stage
+
+	if (game && !askExit) {
+		SetPause(PauseState::On);
+		gamedata->vars.Set("AskAndExit", 1);
+
+		GetGUIScriptEngine()->RunFunction("GUIOPT", "OpenQuitMsgWindow");
+		Log(LogLevel::Message, "Info", "Press ctrl-c (or close the window) again to quit GemRB.\n");
+	} else {
+		QuitFlag |= QF_EXITGAME;
+	}
+}
+
 bool Interface::InCutSceneMode(bool checkDialog) const
 {
 	const GameControl* gc = GetGameControl();

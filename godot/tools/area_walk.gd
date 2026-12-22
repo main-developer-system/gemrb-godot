@@ -1,11 +1,10 @@
 # Walking test bed: creatures on an area, moved by GemRB's pathfinder and Movable::DoStep.
-# Mouse: the left button and pointer go to GemRB's GameControl (area.gemrb_mouse): it selects,
-#        walks, opens doors and containers, travels and shows info text as GemRB does;
-#        right-drag pans, wheel zooms.
-# Keys: R toggles running, Space pauses the game, P shows paths, S shows the search map
-#       under the cursor, W shows wall polygons, O shows door/container/region outlines,
-#       H/Shift+H moves the clock an hour, PgUp/PgDn change area. Clicking a door opens
-#       or closes it.
+# Mouse and keyboard go to the game, as in GemRB (area.gemrb_mouse, gemrb_key_event): the
+#        wheel zooms, the middle button drags the view, the window's edges and the arrow keys
+#        scroll, Space pauses, keymap.ini's letters open the windows.
+# The viewer's own keys, with Alt: R toggles running, P shows paths, S prints the search map
+#       under the cursor, W shows wall polygons, O shows door/container/region outlines, F fog,
+#       H/Shift+H moves the clock an hour, PgUp/PgDn change area.
 # Args after "--": area=AR0602 hour=12 shot=path.png demo=1 ticks=N tps=N (walk everyone to a spot,
 #       then screenshot) at=X,Y (centre the camera there for the screenshot)
 #       place=X,Y (where the party starts) walls=1 objects=1 toggle=DOORNAME
@@ -106,7 +105,7 @@ func _ready() -> void:
 					clicks.append(Vector2.ZERO)
 					screen_clicks.append(CONTROL)
 					continue
-				if xy[0] in "tkpa": # typed text, a GemRB key code, a picture to save, or aSLOT:ACTION
+				if xy[0] in "tkpa?": # typed text, a GemRB key code, a picture to save, or aSLOT:ACTION
 					typed[clicks.size()] = xy
 					clicks.append(Vector2.ZERO)
 					screen_clicks.append(TYPED)
@@ -231,7 +230,7 @@ func _demo_walk() -> void:
 func _update_label() -> void:
 	var names := []
 	for a in selected: names.append(a.get_creature_name())
-	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), click door: open/close, R run, P paths, W walls, O objects, F fog, H hour, Space pause" % [
+	label.text = "%s  %s  %02d:00  tick %d  %s  selected: %s\nclick ground: walk, click creature: select (shift adds), click door: open/close, Space pause; Alt with R run, P paths, W walls, O objects, F fog, H hour" % [
 		area.get_are_name().to_upper(), "" if area.has_navigation() else "NO SEARCH MAP", area.get_hour(), area.get_game_ticks(),
 		"RUN" if running else "walk", ", ".join(names)]
 
@@ -279,8 +278,10 @@ func _print_watched(when: String) -> void:
 		print("stat ", w, " ", when, ": ", area.get_pc_stat(int(p[0]), int(p[1]), false), " (base ", area.get_pc_stat(int(p[0]), int(p[1]), true), ")")
 
 # the click script's clock: game ticks, or real time from the main menu (no game there)
+var paused_ms := 0.0 # the clicks go on while the game is paused
 func _now() -> int:
-	return Time.get_ticks_msec() * area.ticks_per_second / 1000 if menu else area.get_game_ticks()
+	if menu: return Time.get_ticks_msec() * area.ticks_per_second / 1000
+	return area.get_game_ticks() + int(paused_ms * area.ticks_per_second / 1000.0)
 
 func _scripted_clicks() -> void:
 	if clicks.is_empty() or _now() < next_click_tick: return
@@ -326,8 +327,16 @@ func _scripted_clicks() -> void:
 		elif what.begins_with("a"):
 			var colon := what.find(":")
 			print("queued ", area.run_action(what.substr(colon + 1), int(what.substr(1, colon - 1))))
-		else: area.gemrb_key(int(what.substr(1)))
-		print("typed ", what)
+		elif what.begins_with("?"): # ?SLOT:TRIGGER is evaluated and printed; ?store:NAME prints a store's stock
+			var colon := what.find(":")
+			if what.begins_with("?store"): print(area.get_engine_state(what.substr(colon + 1)))
+			elif what.begins_with("?debug"): area.set_script_debug(int(what.substr(colon + 1))) # GemRB's script log
+			elif what.begins_with("?dialog"): print("dialog ", area.get_dialog_state())
+			else: print("trigger ", what.substr(1), " is ", area.evaluate_trigger(what.substr(colon + 1), int(what.substr(1, colon - 1))))
+		else: # kN[:MOD[:PART]]: a key code, Shift 1 Ctrl 2 Alt 4, part 1 press 2 release
+			var k := what.substr(1).split(":")
+			area.gemrb_key(int(k[0]), int(k[1]) if k.size() > 1 else 0, int(k[2]) if k.size() > 2 else 3)
+		print("typed ", what, " at tick ", _now(), " ms ", Time.get_ticks_msec(), " camera ", cam.position, " zoom ", cam.zoom.x, " paused ", area.paused, " ", area.get_engine_state(""))
 		next_click_tick = _now() + 30
 		return
 	if on_screen:
@@ -405,6 +414,7 @@ func _count_cost() -> void:
 	cost_worst = maxf(cost_worst, ms)
 
 func _process(delta: float) -> void:
+	if area.paused: paused_ms += delta * 1000.0
 	_count_cost()
 	_tick_shot()
 	_scripted_actions()
@@ -418,8 +428,6 @@ func _process(delta: float) -> void:
 			last_click_frame = Engine.get_process_frames()
 			next_click_tick = t + 1
 	_scripted_clicks()
-	var v := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	cam.position += v * 900.0 * delta / cam.zoom.x
 	overlay.queue_redraw()
 	if Engine.get_process_frames() % 10 == 0: _update_label()
 	if shot != "":
@@ -515,20 +523,15 @@ func gemrb_click(at: Vector2) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if scripted and e is InputEventMouse: return # a scripted run ignores the real mouse
-	if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-		cam.position -= e.relative / cam.zoom.x
-	elif e is InputEventMouseMotion:
+	# the mouse and the keyboard are the game's; the viewer's own keys come with Alt
+	if e is InputEventMouse:
 		area.gemrb_mouse(e)
-	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		area.gemrb_mouse(e)
-		_sync_selection()
-		_update_label()
-	elif e is InputEventMouseButton and e.pressed:
-		if e.button_index == MOUSE_BUTTON_WHEEL_UP: cam.zoom *= 1.1
-		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: cam.zoom /= 1.1
-	elif e is InputEventKey and e.pressed and not e.echo:
+		if e is InputEventMouseButton:
+			_sync_selection()
+			_update_label()
+	elif e is InputEventKey and e.alt_pressed and e.keycode != KEY_ALT:
+		if not e.pressed or e.echo: return
 		match e.keycode:
-			KEY_SPACE: area.paused = not area.paused; IEActor.set_game_paused(area.paused)
 			KEY_R: running = not running
 			KEY_W: area.show_walls = not area.show_walls
 			KEY_O: area.show_objects = not area.show_objects
@@ -542,6 +545,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				print("search flags at ", p, ": ", area.get_search_flags(p), " material ", area.get_material(p))
 			KEY_PAGEDOWN: index = (index + 1) % areas.size(); _load()
 			KEY_PAGEUP: index = (index - 1 + areas.size()) % areas.size(); _load()
+		_update_label()
+	elif e is InputEventKey:
+		area.gemrb_key_event(e)
+		_sync_selection()
 		_update_label()
 
 func _record(path: String, seconds: float) -> void:

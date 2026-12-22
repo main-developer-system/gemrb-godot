@@ -69,6 +69,9 @@ public:
 	bool start_menu(const Ref<IEResources>& res);
 	Vector2 get_control_position(const String& pack, int window, int control) const;
 	PackedStringArray describe_windows() const;
+	String get_engine_state(const String& store) const; // the tests': loaded areas, the fade, a store's stock
+	void set_script_debug(int modes); // GemRB's DebugMode bits: 2 cutscenes, 8 actions, 16 triggers
+	int evaluate_trigger(const String& trigger, int slot); // the tests': 1, 0, or -1 if it does not parse
 	bool run_action(const String& action, int slot);
 	Array get_regions() const; // {script_name, type, pos, click, destination, trapped, flags}
 	// debug outlines of doors, containers and regions (GemRB DEBUG_SHOW_DOORS etc.)
@@ -84,7 +87,7 @@ public:
 	bool is_explored_at(const Vector2i& pos) const;
 	double get_fog_build_ms() const { return fogBuildMs; }
 	// game updates a second: GemRB's 15; tests raise it to play faster than real time
-	void set_ticks_per_second(int tps) { ticksPerSecond = tps; }
+	void set_ticks_per_second(int tps);
 	int get_ticks_per_second() const { return ticksPerSecond; }
 	// GemRB Interface::SetPause (DF_FREEZE_SCRIPTS): scripts, movement and game animations stop
 	void set_paused(bool p);
@@ -118,7 +121,8 @@ public:
 	// GemRB took it.
 	bool gemrb_mouse(const Ref<InputEvent>& event);
 	void gemrb_text(const String& text); // typed text, as SDL_TEXTINPUT
-	void gemrb_key(int key); // a GemRB key code (GEM_RETURN...), pressed and released
+	void gemrb_key(int key, int mod = 0, int part = 3); // a GemRB key code (GEM_RETURN...); part: 1 press, 2 release, 3 both
+	bool gemrb_key_event(const Ref<InputEvent>& event); // Godot's keyboard, as SDL's events in GemRB
 	// GameControl's cursor (IE_CURSOR_*), as it chose it for the spot under the mouse
 	int get_gemrb_cursor() const;
 	// where the first selected PC stands (GemRB centres the view there on entering a game)
@@ -137,12 +141,18 @@ public:
 	int apply_pc_effect(int slot, const String& effect, int param1, int param2, int timing, int duration);
 
 protected:
+	void _notification(int what);
 	static void _bind_methods();
 
 private:
 	// GemRB's viewport follows Godot's camera: the visible rect in area pixels and the zoom
 	// (GemRB's scale percent is how much area one screen pixel shows: 100 / Godot's zoom)
 	void SyncGameView();
+	// and Godot's camera follows GemRB's when the game itself moves the view
+	void FollowGameView();
+	ie::Point lastView; // the viewport both agreed on last
+	unsigned lastScale = 100;
+	bool viewKnown = false;
 
 	// GemRB Animation::NextFrame timing state, shared by every cell with the same
 	// (frame count, fps): they all start at frame 0 together and stay in lockstep.
@@ -163,7 +173,6 @@ private:
 	};
 	bool BuildTiles(bool layered);
 	int AtlasIndex(const ie::Sprite& tile);
-	void Tick();
 	void SyncTileStates();
 	void SyncActors();
 	bool ShowMap(ie::Map* m);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "GameData.h"
+#include "FileStream.h"
 #include "PalettedImageMgr.h"
 #include "script/ScriptUnported.h"
 #include "StoreMgr.h"
@@ -370,9 +371,6 @@ Store* GameData::GetStore(const ResRef& resRef)
 	return store;
 }
 
-// GemRB writes the store to the cache and frees it, and GetStore reads it back from there.
-// Writing comes with the saving stage; until then the store stays in memory, so what was
-// bought or taken is kept the same way for the rest of the run.
 void GameData::SaveStore(Store* store)
 {
 	if (!store)
@@ -381,13 +379,29 @@ void GameData::SaveStore(Store* store)
 	if (it == stores.end()) {
 		error("GameData", "Saving a store that wasn't cached.");
 	}
-	ReportUnported("GameData::SaveStore (writing, saving stage)");
+
+	PluginHolder<StoreMgr> sm = MakePluginHolder<StoreMgr>(IE_STO_CLASS_ID);
+	if (sm == nullptr) {
+		error("GameData", "Can't save store to cache.");
+	}
+
+	FileStream str;
+
+	if (!str.Create(store->Name.c_str(), IE_STO_CLASS_ID)) {
+		error("GameData", "Can't create file while saving store.");
+	}
+	if (!sm->PutStore(&str, store)) {
+		error("GameData", "Error saving store.");
+	}
+
+	stores.erase(it);
+	delete store;
 }
 
 void GameData::SaveAllStores()
 {
-	for (const auto& entry : stores) {
-		SaveStore(entry.second);
+	while (!stores.empty()) {
+		SaveStore(stores.begin()->second);
 	}
 }
 

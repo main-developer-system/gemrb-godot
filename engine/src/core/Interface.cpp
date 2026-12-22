@@ -56,6 +56,9 @@ void Interface::Init(GameData& gd)
 	gamedata = &gd;
 	// for simple GUIScript access
 	gamedata->vars.Set("MaxPartySize", config.MaxPartySize);
+	if (gamedata->vars.Get("Cheats", 1)) {
+		EnableCheatKeys(1);
+	}
 	for (size_t i = 0; i < size_t(GFFlags::count); ++i) {
 		gameFlags[i] = gd.HasFeature(GameFlagNames[i]);
 	}
@@ -67,9 +70,8 @@ void Interface::Init(GameData& gd)
 	}
 	if (HasFeature(GFFlags::HAS_BEASTS_INI)) {
 		Log(LogLevel::Message, "Core", "Loading beasts definition File...");
-		INIbeasts = std::make_unique<IniFile>();
-		auto fs = DataStream::OpenFile(PathJoin(config.GamePath, "beast.ini"));
-		if (!fs || !INIbeasts->Open(*fs)) {
+		INIbeasts = MakePluginHolder<DataFileMgr>(IE_INI_CLASS_ID);
+		if (!INIbeasts->Open(DataStream::OpenFile(PathJoin(config.GamePath, "beast.ini")))) {
 			Log(LogLevel::Warning, "Core", "Failed to load beast definitions.");
 		}
 	}

@@ -15,17 +15,34 @@
 
 namespace ie {
 
+// what GetKeyAsString answers. GemRB's StringView is null when neither the key nor a
+// default exists, which its callers test; this keeps that apart from an empty value.
+struct IniText : public std::string {
+	IniText() = default;
+	IniText(std::string s, bool set)
+		: std::string(std::move(s)), isSet(set) {}
+	explicit operator bool() const noexcept { return isSet; }
+
+private:
+	bool isSet = false;
+};
+
 class DataFileMgr : public Plugin {
 public:
+	using KeyValueGroup = IniFile::Section;
+	const KeyValueGroup* find(const auto& Tag) const { return ini.Find(Str(Tag)); }
 	bool Open(std::unique_ptr<DataStream> stream)
 	{
 		if (!stream) return false;
 		return ini.Open(*stream);
 	}
 	size_t GetTagsCount() const { return ini.Sections().size(); }
-	std::string GetKeyAsString(const auto& Tag, const auto& Key, std::string_view Default = {}) const
+	IniText GetKeyAsString(const auto& Tag, const auto& Key, std::string_view Default = {}) const
 	{
-		return ini.GetString(Str(Tag), Str(Key), std::string(Default));
+		const KeyValueGroup* group = find(Tag);
+		const std::string* value = group ? group->Get(Str(Key)) : nullptr;
+		if (value) return { *value, true };
+		return { std::string(Default), Default.data() != nullptr };
 	}
 	int GetKeyAsInt(const auto& Tag, const auto& Key, int Default) const
 	{

@@ -60,11 +60,55 @@ void GlobalTimer::SetMoveViewPort(Point p, int spd, bool center)
 	}
 }
 
+void GlobalTimer::DoStep(int count)
+{
+	if (!ViewportIsMoving()) {
+		goal.Invalidate();
+		return;
+	}
+
+	GameControl* gc = core->GetGameControl();
+
+	Point p = currentVP.origin;
+	if (p != goal && !goal.IsInvalid()) {
+		int d = Distance(goal, p);
+		int magnitude = count * speed;
+
+		if (d <= magnitude) {
+			p = goal;
+		} else {
+			float r = magnitude / float(d);
+			p.x = (1 - r) * p.x + r * goal.x;
+			p.y = (1 - r) * p.y + r * goal.y;
+		}
+	}
+
+	if (!gc->MoveViewportTo(p, false)) {
+		// we have moved as close to the goal as possible
+		// something must have set a goal beyond the map
+		// update the goal just in case we are in a shake
+		goal = gc->Viewport().origin;
+	}
+
+	// do a possible shake in addition to the standard pan
+	// this is separate because it is unbounded by the map boundaries
+	// and we assume it is possible to get a shake and pan simultaneously
+	if (shakeCounter > 0) {
+		shakeCounter = std::max(0, shakeCounter - count);
+		if (shakeCounter) {
+			Point shakeP = gc->Viewport().origin;
+			shakeP += RandomPoint(-shakeVec.x, shakeVec.x, -shakeVec.y, shakeVec.y);
+			gc->MoveViewportUnlockedTo(shakeP, false);
+		}
+	}
+
+	currentVP = gc->Viewport();
+}
 
 bool GlobalTimer::UpdateViewport(tick_t thisTime)
 {
 	tick_t advance = thisTime - startTime;
-	tick_t interval = 1000 / core->Time.ticksPerSec; // length of a tick in ms
+	tick_t interval = core->GetUpdateInterval(); // length of a tick in ms
 	if (advance < interval) {
 		return false;
 	}

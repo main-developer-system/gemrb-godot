@@ -15,6 +15,7 @@
 #include "GameData.h"
 #include "Geometry.h"
 #include "ImageMgr.h"
+#include "IniSpawn.h"
 #include "Interface.h"
 #include "MapMgr.h"
 #include "MusicMgr.h"
@@ -196,6 +197,43 @@ Map::Map(TileMap* tm, TileProps props, Holder<Sprite2D> sm)
 	MasterArea = core->GetGame()->MasterArea(scriptName);
 }
 
+Map::~Map(void)
+{
+	//close the current container if it was owned by this map, this avoids a crash
+	const Container* c = core->GetCurrentContainer();
+	if (c && c->GetCurrentArea() == this) {
+		core->CloseCurrentContainer();
+	}
+
+	delete TMap;
+	delete INISpawn;
+
+	for (auto actor : actors) {
+		//don't delete NPC/PC
+		if (actor && !actor->Persistent()) {
+			delete actor;
+		}
+	}
+
+	for (auto entrance : entrances) {
+		delete entrance;
+	}
+	for (auto spawn : spawns) {
+		delete spawn;
+	}
+
+	for (auto particle : particles) {
+		delete particle;
+	}
+
+	core->GetAmbientManager().RemoveAmbients(ambients);
+	for (auto ambient : ambients) {
+		delete ambient;
+	}
+
+	// for tests with more than one game type
+	InfoPoint::Reset();
+}
 
 void Map::SetTileMapProps(TileProps props)
 {
@@ -854,6 +892,254 @@ VEFObject* Map::GetNextScriptedAnimation(const scaIterator& iter) const
 	return iter->get();
 }
 
+// ---- ours (tools/port_replace.py, deferred/Map.port-replace.cpp)
+// replaces: void Map::DrawMap(
+// GemRB Map::DrawMap without its background tiles and its fog, which IEArea draws with
+// shaders below and between the two layers this draws into. Everything else is GemRB's, in
+// its order.
+void Map::DrawMap(const Region& viewport, uint32_t dFlags)
+{
+	assert(TMap);
+	debugFlags = dFlags;
+
+	Game* game = core->GetGame();
+	ieDword gametime = game->GameTime;
+	static ieDword oldGameTime = 0;
+	bool timestop = game->IsTimestopActive();
+	if (core->HasFeature(GFFlags::HAS_EE_EFFECTS) && core->GetGameControl()->GetDialogueFlags() & DF_FREEZE_SCRIPTS) {
+		// also grey on pause
+		timestop = true;
+	}
+
+	if (INISpawn) {
+		INISpawn->CheckSpawn();
+	}
+
+	VideoDriver->SetMapLayer(Video::MapLayer::BelowFog, viewport);
+
+	// Map Drawing Strategy
+	// 1. Draw background
+	// 2. Draw overlays (weather) and target reticles
+	// 3. Create a stencil set: a WF_COVERANIMS wall stencil and an opaque wall stencil
+	// 4. set the video stencil buffer to animWallStencil
+	// 5. Draw background animations (BlitFlags::STENCIL_GREEN)
+	// 6. set the video stencil buffer to wallStencil
+	// 7. draw scriptables (order depending on their effective height)
+	// 8. draw fog (BlitFlags::BLENDED)
+	// 9. draw text (BlitFlags::BLENDED)
+
+	//Blit the Background Map Animations (before actors)
+	int bgoverride = false;
+
+	if (Background) {
+		if (BgDuration < gametime) {
+			Background = nullptr;
+		} else {
+			VideoDriver->BlitSprite(Background, Point());
+			bgoverride = true;
+		}
+	}
+
+	// TMap->DrawOverlays: the tiles are drawn below this layer by the Godot side (IEArea),
+	// with the same grey, sepia and global tint
+
+	// draw reticles before actors
+	core->GetGameControl()->DrawTargetReticles();
+
+	const auto& viewportWalls = WallsIntersectingRegion(viewport, false);
+	RedrawScreenStencil(viewport, viewportWalls.first);
+	VideoDriver->SetStencilBuffer(wallStencil);
+
+	//draw all background animations first
+	auto aniidx = animations.begin();
+	const AreaAnimation* masterAreaAnimation = nullptr; // save one for syncing purposes
+
+	auto DrawAreaAnimation = [&, this](AreaAnimation* a) {
+		BlitFlags flags = SetDrawingStencilForAreaAnimation(a, viewport);
+		flags |= BlitFlags::COLOR_MOD | BlitFlags::BLENDED;
+
+		if (timestop) {
+			flags |= BlitFlags::GREY;
+		}
+
+		Color tint = ColorWhite;
+		if (bool(a->flags & AreaAnimation::Flags::NoShadow)) {
+			tint = GetLighting(a->Pos);
+		}
+
+		game->ApplyGlobalTint(tint, flags);
+
+		a->Draw(viewport, tint, flags);
+		a->Update(masterAreaAnimation);
+		if (!masterAreaAnimation && bool(a->flags & AreaAnimation::Flags::Sync)) {
+			masterAreaAnimation = a;
+		}
+		return GetNextAreaAnimation(aniidx, gametime);
+	};
+
+	AreaAnimation* a = GetNextAreaAnimation(aniidx, gametime);
+	while (a && a->GetHeight() == ANI_PRI_BACKGROUND) {
+		a = DrawAreaAnimation(a);
+	}
+
+	if (!bgoverride) {
+		//Draw Outlines
+		DrawHighlightables(viewport);
+	}
+
+	//drawing queues 1 and 0
+	//starting with lower priority
+	//so displayed, but inactive actors (dead) will be drawn over
+	int q = int(Priority::Display);
+	size_t index = queue[q].size();
+	Actor* actor = GetNextActor(q, index);
+
+	scaIterator scaidx = vvcCells.begin();
+	proIterator proidx = projectiles.begin();
+	spaIterator spaidx = particles.begin();
+	size_t pileIdx = 0;
+	const Container* pile = GetNextPile(pileIdx);
+
+	VEFObject* sca = GetNextScriptedAnimation(scaidx);
+	Projectile* pro = GetNextProjectile(proidx);
+	Particles* spark = GetNextSpark(spaidx);
+
+	// TODO: In at least HOW/IWD2 actor ground circles will be hidden by
+	// an area animation with height > 0 even if the actors themselves are not
+	// hidden by it.
+
+	while (actor || a || sca || spark || pro || pile) {
+		switch (SelectObject(actor, q, a, sca, spark, pro, pile)) {
+			case AnimationObjectType::ACTOR:
+				bool visible;
+				visible = false;
+				// always update the animations even if we arent visible
+				if (actor->UpdateDrawingState() && IsExplored(actor->Pos)) {
+					// apparently birds and the dead are always visible?
+					visible = IsVisible(actor->Pos) || actor->Modified[IE_DONOTJUMP] & DNJ_BIRD || actor->GetInternalFlag() & IF_REALLYDIED;
+				}
+				// the port's: with the fog switched off for debugging, hidden creatures show too
+				if ((debugFlags & DEBUG_SHOW_FOG_ALL) == DEBUG_SHOW_FOG_ALL) visible = true;
+				{
+					if (visible) {
+						BlitFlags flags = SetDrawingStencilForScriptable(actor, viewport);
+						if (game->TimeStoppedFor(actor)) {
+							// when time stops, almost everything turns dull grey,
+							// the caster and immune actors being the most notable exceptions
+							flags |= BlitFlags::GREY;
+						}
+
+						Color baseTint = area->GetLighting(actor->Pos);
+						Color tint(baseTint);
+						game->ApplyGlobalTint(tint, flags);
+						actor->Draw(viewport, baseTint, tint, flags | BlitFlags::BLENDED);
+					}
+				}
+
+				if (!visible || (actor->GetInternalFlag() & (IF_REALLYDIED | IF_ACTIVE)) == (IF_REALLYDIED | IF_ACTIVE)) {
+					actor->SetInternalFlag(IF_TRIGGER_AP, BitOp::NAND);
+					// turning actor inactive if there is no action next turn
+					actor->HibernateIfAble();
+				}
+				actor = GetNextActor(q, index);
+				break;
+			case AnimationObjectType::PILE:
+				// draw piles
+				if (!bgoverride) {
+					BlitFlags flags = SetDrawingStencilForScriptable(pile, viewport);
+					flags |= BlitFlags::COLOR_MOD | BlitFlags::BLENDED;
+
+					if (timestop) {
+						flags |= BlitFlags::GREY;
+					}
+
+					Color tint = GetLighting(pile->Pos);
+					game->ApplyGlobalTint(tint, flags);
+
+					if (pile->Highlight || (debugFlags & DEBUG_SHOW_CONTAINERS)) {
+						pile->Draw(true, viewport, tint, flags);
+					} else {
+						pile->Draw(false, viewport, tint, flags);
+					}
+					pile = GetNextPile(pileIdx);
+				}
+				break;
+			case AnimationObjectType::AREA:
+				a = DrawAreaAnimation(a);
+				break;
+			case AnimationObjectType::SCRIPTED:
+				bool endReached;
+				endReached = sca->UpdateDrawingState(-1);
+				if (endReached) {
+					scaidx->reset();
+					scaidx = vvcCells.erase(scaidx);
+				} else {
+					VideoDriver->SetStencilBuffer(wallStencil);
+					Color tint = GetLighting(sca->Pos);
+					tint.a = 255;
+
+					BlitFlags flags = SetDrawingStencilForScriptedAnimation(sca->GetSingleObject(), viewport, 0);
+					if (timestop) {
+						flags |= BlitFlags::GREY;
+					}
+					game->ApplyGlobalTint(tint, flags);
+					sca->Draw(viewport, tint, 0, flags);
+					scaidx++;
+				}
+				sca = GetNextScriptedAnimation(scaidx);
+				break;
+			case AnimationObjectType::PROJECTILE:
+				{
+					BlitFlags flags = SetDrawingStencilForProjectile(pro, viewport);
+					pro->Draw(viewport, flags);
+					pro = GetNextProjectile(++proidx);
+				}
+				break;
+			case AnimationObjectType::SPARK:
+				int drawn;
+				if (gametime > oldGameTime) {
+					drawn = spark->Update();
+				} else {
+					drawn = 1;
+				}
+				if (drawn) {
+					// no wallgroup stenciling needed, in the original these were always drawn
+					spark->Draw(viewport.origin);
+					spaidx++;
+				} else {
+					delete spark;
+					spaidx = particles.erase(spaidx);
+				}
+				spark = GetNextSpark(spaidx);
+				break;
+			default:
+				error("Map", "Trying to draw unknown animation type.");
+		}
+	}
+
+	VideoDriver->SetStencilBuffer(nullptr);
+
+	bool updateScripts = (core->GetGameControl()->GetDialogueFlags() & DF_FREEZE_SCRIPTS) == 0;
+	game->DrawWeather(viewport, updateScripts);
+
+	if (dFlags & (DEBUG_SHOW_LIGHTMAP | DEBUG_SHOW_HEIGHTMAP | DEBUG_SHOW_MATERIALMAP | DEBUG_SHOW_SEARCHMAP)) {
+		DrawDebugOverlay(viewport, dFlags);
+	}
+
+	// fogRenderer.DrawFog: the Godot side draws the fog between the two layers
+	VideoDriver->SetMapLayer(Video::MapLayer::AboveFog, viewport);
+
+	// This must go AFTER the fog!
+	DrawOverheadText();
+
+	oldGameTime = gametime;
+
+	// Show wallpolygons
+	if (debugFlags & (DEBUG_SHOW_WALLS_ALL | DEBUG_SHOW_DOORS_DISABLED)) {
+		DrawWallPolygons(viewport);
+	}
+}
+// ---- end of ours
 
 void Map::DrawOverheadText() const
 {
@@ -1894,6 +2180,65 @@ bool Map::SpawnsAlive() const
 	return false;
 }
 
+void Map::PlayAreaSong(AreaSong SongType, bool restart, bool hard) const
+{
+	// Some subareas don't have their own songlist. IWDs do nothing about it,
+	// while other games support continuation values:
+	// * -1 for last master area's song of the same entry,
+	// * -2 for current area's day/night song
+	// Eg. bg1 AR2607 (intro candlekeep ambush south), AR2302 (friendly arm inn 2nd floor)
+	const PluginHolder<MusicMgr>& musicMgr = core->GetMusicMgr();
+	static std::set<ResRef> silentAreas;
+	if (silentAreas.find(scriptName) != silentAreas.end()) {
+		// already gave up on this one before, avoid reloading master area every script update
+		musicMgr->End();
+		return;
+	}
+	int songTypeIdx = static_cast<int>(SongType);
+	if (SongType == AreaSong::Invalid || SongList[songTypeIdx] == ieDword(-2)) {
+		// select AreaSong::Day or AreaSong::Night
+		Trigger parameters;
+		parameters.int0Parameter = 0; // TIMEOFDAY_DAY, while dusk, dawn and night we treat as night
+		SongType = static_cast<AreaSong>(GameScript::TimeOfDay(nullptr, &parameters) != 1);
+		songTypeIdx = static_cast<int>(SongType);
+	}
+	size_t pl = SongList[songTypeIdx];
+
+	bool hasContinuation = core->HasFeature(GFFlags::HAS_CONTINUATION);
+	Game* game = core->GetGame();
+
+	// handle -1
+	// Test for non-zero pl in order to keep subareas quiet which disable
+	// music explicitely with pl=0.
+	ieVariable poi = core->GetMusicPlaylist(pl);
+	if (IsStar(poi) && pl && !MasterArea && hasContinuation) {
+		static constexpr int bc1Idx = 19; // fallback to first BG1 battle music, should never be hit
+
+		const Map* lastMasterArea = game->GetMap(game->LastMasterArea, false);
+		pl = lastMasterArea ? lastMasterArea->SongList[songTypeIdx] : bc1Idx;
+		poi = core->GetMusicPlaylist(pl);
+		if (IsStar(poi)) silentAreas.insert(scriptName);
+	}
+
+	if (IsStar(poi)) {
+		// ease off the music if possible
+		// playlists without the exit segment will be forcefully ended
+		musicMgr->End();
+		return;
+	}
+
+	//check if restart needed (either forced or the current song is different)
+	if (!restart && musicMgr->IsCurrentPlayList(poi)) return;
+	int ret = musicMgr->SwitchPlayList(poi, hard);
+	if (ret) {
+		//Here we disable the faulty musiclist entry
+		core->DisableMusicPlaylist(pl);
+		return;
+	}
+	if (SongType == AreaSong::Battle) {
+		game->CombatCounter = 150;
+	}
+}
 
 int Map::GetHeight(const NavmapPoint& p) const
 {
@@ -1937,7 +2282,17 @@ bool Map::IsVisibleLOS(const SearchmapPoint& s, const SearchmapPoint& d) const
 	return PathFinder::IsVisibleLOS(tileProps, s, d);
 }
 
+// Used by the pathfinder, so PathMapFlags::IMPASSABLE obstructs walkability
+bool Map::IsWalkableTo(const Point& s, const Point& d, bool actorsAreBlocking, const Actor* caller) const
+{
+	return PathFinder::IsWalkableTo(tileProps, s, d, actorsAreBlocking, caller);
+}
 
+bool Map::IsWalkableTo(const SearchmapPoint& s, const SearchmapPoint& d, bool actorsAreBlocking, const Actor* caller) const
+{
+	PathMapFlags ret = PathFinder::GetBlockedInLineTile(tileProps, s, d, true, caller);
+	return PathFinder::IsLineWalkable(ret, actorsAreBlocking);
+}
 
 void Map::RedrawScreenStencil(const Region& vp, const WallPolygonGroup& walls)
 {
@@ -2351,7 +2706,29 @@ WMPDirection Map::WhichEdge(const NavmapPoint& s) const
 	return WMPDirection::WEST;
 }
 
+//--------ambients----------------
+void Map::SetAmbients(std::vector<Ambient*> ambs, MapReverb::id_t id)
+{
+	core->GetAmbientManager().RemoveAmbients(ambients);
+	for (auto ambient : ambients) {
+		delete ambient;
+	}
+	ambients = std::move(ambs);
 
+	reverbID = id;
+	if (reverbID != EFX_PROFILE_REVERB_INVALID) {
+		reverb = std::make_unique<MapReverb>(AreaType, reverbID);
+	} else {
+		reverb = std::make_unique<MapReverb>(AreaType, WEDResRef);
+	}
+}
+
+void Map::SetupAmbients() const
+{
+	AmbientMgr& ambim = core->GetAmbientManager();
+	ambim.Reset();
+	ambim.SetAmbients(ambients);
+}
 
 void Map::AddMapNote(const Point& point, ieWord color, String text, bool readonly, const std::array<ieDword, 5>& unknowns)
 {
@@ -2391,6 +2768,16 @@ const MapNote* Map::MapNoteAtPoint(const Point& point, unsigned int radius) cons
 	return nullptr;
 }
 
+//--------spawning------------------
+void Map::LoadIniSpawn()
+{
+	if (core->HasFeature(GFFlags::RESDATA_INI)) {
+		// 85 cases where we'd miss the ini and 1 where we'd use the wrong one
+		INISpawn = new IniSpawn(this, ResRef(scriptName));
+	} else {
+		INISpawn = new IniSpawn(this, WEDResRef);
+	}
+}
 
 ScriptID Map::SpawnCreature(const Point& pos, const ResRef& creResRef, const Size& radius, ieWord rwdist, int* difficulty, unsigned int* creCount)
 {
@@ -3089,370 +3476,5 @@ Actor* Map::GetRandomEnemySeen(const Actor* origin) const
 	return nullptr;
 }
 
-// GemRB Map::DrawMap without its background tiles and its fog, which IEArea draws with
-// shaders below and between the two layers this draws into. Everything else is GemRB's, in
-// its order.
-void Map::DrawMap(const Region& viewport, uint32_t dFlags)
-{
-	assert(TMap);
-	debugFlags = dFlags;
-
-	Game* game = core->GetGame();
-	ieDword gametime = game->GameTime;
-	static ieDword oldGameTime = 0;
-	bool timestop = game->IsTimestopActive();
-	if (core->HasFeature(GFFlags::HAS_EE_EFFECTS) && core->GetGameControl()->GetDialogueFlags() & DF_FREEZE_SCRIPTS) {
-		// also grey on pause
-		timestop = true;
-	}
-
-	// GemRB runs INISpawn->CheckSpawn() here (spawn.ini, a PST feature): waits for IniSpawn
-
-	VideoDriver->SetMapLayer(Video::MapLayer::BelowFog, viewport);
-
-	// Map Drawing Strategy
-	// 1. Draw background
-	// 2. Draw overlays (weather) and target reticles
-	// 3. Create a stencil set: a WF_COVERANIMS wall stencil and an opaque wall stencil
-	// 4. set the video stencil buffer to animWallStencil
-	// 5. Draw background animations (BlitFlags::STENCIL_GREEN)
-	// 6. set the video stencil buffer to wallStencil
-	// 7. draw scriptables (order depending on their effective height)
-	// 8. draw fog (BlitFlags::BLENDED)
-	// 9. draw text (BlitFlags::BLENDED)
-
-	//Blit the Background Map Animations (before actors)
-	int bgoverride = false;
-
-	if (Background) {
-		if (BgDuration < gametime) {
-			Background = nullptr;
-		} else {
-			VideoDriver->BlitSprite(Background, Point());
-			bgoverride = true;
-		}
-	}
-
-	// TMap->DrawOverlays: the tiles are drawn below this layer by the Godot side (IEArea),
-	// with the same grey, sepia and global tint
-
-	// draw reticles before actors
-	core->GetGameControl()->DrawTargetReticles();
-
-	const auto& viewportWalls = WallsIntersectingRegion(viewport, false);
-	RedrawScreenStencil(viewport, viewportWalls.first);
-	VideoDriver->SetStencilBuffer(wallStencil);
-
-	//draw all background animations first
-	auto aniidx = animations.begin();
-	const AreaAnimation* masterAreaAnimation = nullptr; // save one for syncing purposes
-
-	auto DrawAreaAnimation = [&, this](AreaAnimation* a) {
-		BlitFlags flags = SetDrawingStencilForAreaAnimation(a, viewport);
-		flags |= BlitFlags::COLOR_MOD | BlitFlags::BLENDED;
-
-		if (timestop) {
-			flags |= BlitFlags::GREY;
-		}
-
-		Color tint = ColorWhite;
-		if (bool(a->flags & AreaAnimation::Flags::NoShadow)) {
-			tint = GetLighting(a->Pos);
-		}
-
-		game->ApplyGlobalTint(tint, flags);
-
-		a->Draw(viewport, tint, flags);
-		a->Update(masterAreaAnimation);
-		if (!masterAreaAnimation && bool(a->flags & AreaAnimation::Flags::Sync)) {
-			masterAreaAnimation = a;
-		}
-		return GetNextAreaAnimation(aniidx, gametime);
-	};
-
-	AreaAnimation* a = GetNextAreaAnimation(aniidx, gametime);
-	while (a && a->GetHeight() == ANI_PRI_BACKGROUND) {
-		a = DrawAreaAnimation(a);
-	}
-
-	if (!bgoverride) {
-		//Draw Outlines
-		DrawHighlightables(viewport);
-	}
-
-	//drawing queues 1 and 0
-	//starting with lower priority
-	//so displayed, but inactive actors (dead) will be drawn over
-	int q = int(Priority::Display);
-	size_t index = queue[q].size();
-	Actor* actor = GetNextActor(q, index);
-
-	scaIterator scaidx = vvcCells.begin();
-	proIterator proidx = projectiles.begin();
-	spaIterator spaidx = particles.begin();
-	size_t pileIdx = 0;
-	const Container* pile = GetNextPile(pileIdx);
-
-	VEFObject* sca = GetNextScriptedAnimation(scaidx);
-	Projectile* pro = GetNextProjectile(proidx);
-	Particles* spark = GetNextSpark(spaidx);
-
-	// TODO: In at least HOW/IWD2 actor ground circles will be hidden by
-	// an area animation with height > 0 even if the actors themselves are not
-	// hidden by it.
-
-	while (actor || a || sca || spark || pro || pile) {
-		switch (SelectObject(actor, q, a, sca, spark, pro, pile)) {
-			case AnimationObjectType::ACTOR:
-				bool visible;
-				visible = false;
-				// always update the animations even if we arent visible
-				if (actor->UpdateDrawingState() && IsExplored(actor->Pos)) {
-					// apparently birds and the dead are always visible?
-					visible = IsVisible(actor->Pos) || actor->Modified[IE_DONOTJUMP] & DNJ_BIRD || actor->GetInternalFlag() & IF_REALLYDIED;
-				}
-				// the port's: with the fog switched off for debugging, hidden creatures show too
-				if ((debugFlags & DEBUG_SHOW_FOG_ALL) == DEBUG_SHOW_FOG_ALL) visible = true;
-				{
-					if (visible) {
-						BlitFlags flags = SetDrawingStencilForScriptable(actor, viewport);
-						if (game->TimeStoppedFor(actor)) {
-							// when time stops, almost everything turns dull grey,
-							// the caster and immune actors being the most notable exceptions
-							flags |= BlitFlags::GREY;
-						}
-
-						Color baseTint = area->GetLighting(actor->Pos);
-						Color tint(baseTint);
-						game->ApplyGlobalTint(tint, flags);
-						actor->Draw(viewport, baseTint, tint, flags | BlitFlags::BLENDED);
-					}
-				}
-
-				if (!visible || (actor->GetInternalFlag() & (IF_REALLYDIED | IF_ACTIVE)) == (IF_REALLYDIED | IF_ACTIVE)) {
-					actor->SetInternalFlag(IF_TRIGGER_AP, BitOp::NAND);
-					// turning actor inactive if there is no action next turn
-					actor->HibernateIfAble();
-				}
-				actor = GetNextActor(q, index);
-				break;
-			case AnimationObjectType::PILE:
-				// draw piles
-				if (!bgoverride) {
-					BlitFlags flags = SetDrawingStencilForScriptable(pile, viewport);
-					flags |= BlitFlags::COLOR_MOD | BlitFlags::BLENDED;
-
-					if (timestop) {
-						flags |= BlitFlags::GREY;
-					}
-
-					Color tint = GetLighting(pile->Pos);
-					game->ApplyGlobalTint(tint, flags);
-
-					if (pile->Highlight || (debugFlags & DEBUG_SHOW_CONTAINERS)) {
-						pile->Draw(true, viewport, tint, flags);
-					} else {
-						pile->Draw(false, viewport, tint, flags);
-					}
-					pile = GetNextPile(pileIdx);
-				}
-				break;
-			case AnimationObjectType::AREA:
-				a = DrawAreaAnimation(a);
-				break;
-			case AnimationObjectType::SCRIPTED:
-				bool endReached;
-				endReached = sca->UpdateDrawingState(-1);
-				if (endReached) {
-					scaidx->reset();
-					scaidx = vvcCells.erase(scaidx);
-				} else {
-					VideoDriver->SetStencilBuffer(wallStencil);
-					Color tint = GetLighting(sca->Pos);
-					tint.a = 255;
-
-					BlitFlags flags = SetDrawingStencilForScriptedAnimation(sca->GetSingleObject(), viewport, 0);
-					if (timestop) {
-						flags |= BlitFlags::GREY;
-					}
-					game->ApplyGlobalTint(tint, flags);
-					sca->Draw(viewport, tint, 0, flags);
-					scaidx++;
-				}
-				sca = GetNextScriptedAnimation(scaidx);
-				break;
-			case AnimationObjectType::PROJECTILE:
-				{
-					BlitFlags flags = SetDrawingStencilForProjectile(pro, viewport);
-					pro->Draw(viewport, flags);
-					pro = GetNextProjectile(++proidx);
-				}
-				break;
-			case AnimationObjectType::SPARK:
-				int drawn;
-				if (gametime > oldGameTime) {
-					drawn = spark->Update();
-				} else {
-					drawn = 1;
-				}
-				if (drawn) {
-					// no wallgroup stenciling needed, in the original these were always drawn
-					spark->Draw(viewport.origin);
-					spaidx++;
-				} else {
-					delete spark;
-					spaidx = particles.erase(spaidx);
-				}
-				spark = GetNextSpark(spaidx);
-				break;
-			default:
-				error("Map", "Trying to draw unknown animation type.");
-		}
-	}
-
-	VideoDriver->SetStencilBuffer(nullptr);
-
-	bool updateScripts = (core->GetGameControl()->GetDialogueFlags() & DF_FREEZE_SCRIPTS) == 0;
-	game->DrawWeather(viewport, updateScripts);
-
-	if (dFlags & (DEBUG_SHOW_LIGHTMAP | DEBUG_SHOW_HEIGHTMAP | DEBUG_SHOW_MATERIALMAP | DEBUG_SHOW_SEARCHMAP)) {
-		DrawDebugOverlay(viewport, dFlags);
-	}
-
-	// fogRenderer.DrawFog: the Godot side draws the fog between the two layers
-	VideoDriver->SetMapLayer(Video::MapLayer::AboveFog, viewport);
-
-	// This must go AFTER the fog!
-	DrawOverheadText();
-
-	oldGameTime = gametime;
-
-	// Show wallpolygons
-	if (debugFlags & (DEBUG_SHOW_WALLS_ALL | DEBUG_SHOW_DOORS_DISABLED)) {
-		DrawWallPolygons(viewport);
-	}
-}
-
-Map::~Map(void)
-{
-	//close the current container if it was owned by this map, this avoids a crash
-	const Container* c = core->GetCurrentContainer();
-	if (c && c->GetCurrentArea() == this) {
-		core->CloseCurrentContainer();
-	}
-
-	delete TMap;
-	delete INISpawn;
-
-	for (auto actor : actors) {
-		//don't delete NPC/PC
-		if (actor && !actor->Persistent()) {
-			delete actor;
-		}
-	}
-
-	for (auto entrance : entrances) {
-		delete entrance;
-	}
-	for (auto spawn : spawns) {
-		delete spawn;
-	}
-
-	for (auto particle : particles) {
-		delete particle;
-	}
-
-	core->GetAmbientManager().RemoveAmbients(ambients);
-	for (auto ambient : ambients) {
-		delete ambient;
-	}
-
-	// for tests with more than one game type
-	InfoPoint::Reset();
-}
-
-void Map::PlayAreaSong(AreaSong SongType, bool restart, bool hard) const
-{
-	// Some subareas don't have their own songlist. IWDs do nothing about it,
-	// while other games support continuation values:
-	// * -1 for last master area's song of the same entry,
-	// * -2 for current area's day/night song
-	// Eg. bg1 AR2607 (intro candlekeep ambush south), AR2302 (friendly arm inn 2nd floor)
-	const PluginHolder<MusicMgr>& musicMgr = core->GetMusicMgr();
-	static std::set<ResRef> silentAreas;
-	if (silentAreas.find(scriptName) != silentAreas.end()) {
-		// already gave up on this one before, avoid reloading master area every script update
-		musicMgr->End();
-		return;
-	}
-	int songTypeIdx = static_cast<int>(SongType);
-	if (SongType == AreaSong::Invalid || SongList[songTypeIdx] == ieDword(-2)) {
-		// select AreaSong::Day or AreaSong::Night
-		Trigger parameters;
-		parameters.int0Parameter = 0; // TIMEOFDAY_DAY, while dusk, dawn and night we treat as night
-		SongType = static_cast<AreaSong>(GameScript::TimeOfDay(nullptr, &parameters) != 1);
-		songTypeIdx = static_cast<int>(SongType);
-	}
-	size_t pl = SongList[songTypeIdx];
-
-	bool hasContinuation = core->HasFeature(GFFlags::HAS_CONTINUATION);
-	Game* game = core->GetGame();
-
-	// handle -1
-	// Test for non-zero pl in order to keep subareas quiet which disable
-	// music explicitely with pl=0.
-	ieVariable poi = core->GetMusicPlaylist(pl);
-	if (IsStar(poi) && pl && !MasterArea && hasContinuation) {
-		static constexpr int bc1Idx = 19; // fallback to first BG1 battle music, should never be hit
-
-		const Map* lastMasterArea = game->GetMap(game->LastMasterArea, false);
-		pl = lastMasterArea ? lastMasterArea->SongList[songTypeIdx] : bc1Idx;
-		poi = core->GetMusicPlaylist(pl);
-		if (IsStar(poi)) silentAreas.insert(scriptName);
-	}
-
-	if (IsStar(poi)) {
-		// ease off the music if possible
-		// playlists without the exit segment will be forcefully ended
-		musicMgr->End();
-		return;
-	}
-
-	//check if restart needed (either forced or the current song is different)
-	if (!restart && musicMgr->IsCurrentPlayList(poi)) return;
-	int ret = musicMgr->SwitchPlayList(poi, hard);
-	if (ret) {
-		//Here we disable the faulty musiclist entry
-		core->DisableMusicPlaylist(pl);
-		return;
-	}
-	if (SongType == AreaSong::Battle) {
-		game->CombatCounter = 150;
-	}
-}
-
-//--------ambients----------------
-void Map::SetAmbients(std::vector<Ambient*> ambs, MapReverb::id_t id)
-{
-	core->GetAmbientManager().RemoveAmbients(ambients);
-	for (auto ambient : ambients) {
-		delete ambient;
-	}
-	ambients = std::move(ambs);
-
-	reverbID = id;
-	if (reverbID != EFX_PROFILE_REVERB_INVALID) {
-		reverb = std::make_unique<MapReverb>(AreaType, reverbID);
-	} else {
-		reverb = std::make_unique<MapReverb>(AreaType, WEDResRef);
-	}
-}
-
-void Map::SetupAmbients() const
-{
-	AmbientMgr& ambim = core->GetAmbientManager();
-	ambim.Reset();
-	ambim.SetAmbients(ambients);
-}
 
 }

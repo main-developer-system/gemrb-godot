@@ -21,6 +21,7 @@
 #include "../Tables.h"
 #include "../TileMap.h"
 #include "../ie_stats.h"
+#include "../Calendar.h"
 #include "../DialogHandler.h"
 #include "../Polygon.h"
 #include "../TableMgr.h"
@@ -374,6 +375,40 @@ int GameScript::IsGabber(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+//returns true if the trap or infopoint is active
+//returns true if the actor is active
+//returns true if the sound source is active
+//returns true if container is active
+int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
+	if (!scr) {
+		const AmbientMgr& ambientmgr = core->GetAmbientManager();
+		if (ambientmgr.IsActive(parameters->objectParameter->objectName)) {
+			return 1;
+		}
+		return 0;
+	}
+
+	switch (scr->Type) {
+		case ST_ACTOR:
+			if (static_cast<const Actor*>(scr)->Schedule(core->GetGame()->GameTime, true)) return 1;
+			return 0;
+		case ST_CONTAINER:
+			if (static_cast<const Container*>(scr)->Flags & CONT_DISABLED) return 0;
+			return 1;
+
+		case ST_PROXIMITY:
+		case ST_TRIGGER:
+		case ST_TRAVEL:
+			if (static_cast<const InfoPoint*>(scr)->Flags & (TRAP_DEACTIVATED | INFO_DOOR)) {
+				return 0;
+			}
+			return 1;
+		default:
+			return 0;
+	}
+}
 
 int GameScript::InTrap(Scriptable* Sender, const Trigger* parameters)
 {
@@ -3679,6 +3714,13 @@ int GameScript::HasWeaponEquipped(Scriptable* Sender, const Trigger* parameters)
 	return 1;
 }
 
+int GameScript::PCInStore(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
+{
+	if (core->GetCurrentStore()) {
+		return 1;
+	}
+	return 0;
+}
 
 //this checks if the launch point is onscreen, a more elaborate check
 //would see if any piece of the Scriptable is onscreen, what is the original
@@ -4202,8 +4244,35 @@ int GameScript::SpellCastOnMe(Scriptable* Sender, const Trigger* parameters)
 	return Sender->MatchTriggerWithObject(trigger_spellcastonme, parameters->objectParameter.get(), parameters->int0Parameter);
 }
 
+// gemrb extension
+int GameScript::CalendarDay(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int day = core->GetCalendar()->GetCalendarDay(core->GetGame()->GameTime / core->Time.day_size);
+	if (day == parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
+// gemrb extension
+int GameScript::CalendarDayGT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int day = core->GetCalendar()->GetCalendarDay(core->GetGame()->GameTime / core->Time.day_size);
+	if (day > parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
+// gemrb extension
+int GameScript::CalendarDayLT(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	int day = core->GetCalendar()->GetCalendarDay(core->GetGame()->GameTime / core->Time.day_size);
+	if (day < parameters->int0Parameter) {
+		return 1;
+	}
+	return 0;
+}
 
 //NT Returns true only if the active CRE was turned by the specified priest or paladin.
 int GameScript::TurnedBy(Scriptable* Sender, const Trigger* parameters)
@@ -4615,6 +4684,27 @@ int GameScript::LT(Scriptable* /*Sender*/, const Trigger* parameters)
  * End TobEx triggers
  */
 
+int GameScript::CurrentAmmo(Scriptable* Sender, const Trigger* parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* actor = Scriptable::As<Actor>(tar);
+	if (!actor) {
+		return 0;
+	}
+
+	int eqslot = actor->inventory.GetEquippedSlot();
+	int effect = core->QuerySlotEffects(eqslot);
+	if (effect != SLOT_EFFECT_MISSILE) {
+		return 0;
+	}
+
+	int ammoslot = core->FindSlot(eqslot);
+	if (ammoslot == -1) {
+		return 0;
+	}
+
+	return actor->inventory.HasItemInSlot(parameters->resref0Parameter, ammoslot);
+}
 
 // does the object have an item of the specified type (itemcat.ids)? Is it equipped as well?
 int GameScript::HasItemCategory(Scriptable* Sender, const Trigger* parameters)
@@ -4683,6 +4773,21 @@ int GameScript::WeaponCanDamage(Scriptable* Sender, const Trigger* parameters)
 	return 0;
 }
 
+int GameScript::INI(Scriptable* /*Sender*/, const Trigger* parameters)
+{
+	std::string search = std::format("SetPrivateProfileString('Script','{}','{}')", parameters->string0Parameter, parameters->int0Parameter);
+	std::string strBuf;
+	static DataStream* str = core->gamedata->GetResourceStream("baldur", IE_LUA_CLASS_ID);
+	if (!str) str = core->gamedata->GetResourceStream("engine", IE_LUA_CLASS_ID); // linux
+	if (!str) return 0;
+
+	str->Rewind();
+	while (str->ReadLine(strBuf)) {
+		if (strBuf.length() < 40) continue;
+		if (strBuf.find(search) != std::string::npos) return 1;
+	}
+	return 0;
+}
 
 int GameScript::NumKilledByParty(Scriptable* /*Sender*/, const Trigger* parameters)
 {
@@ -4808,49 +4913,6 @@ int GameScript::Reset(Scriptable* Sender, const Trigger* parameters)
 	if (!trap) return 0;
 
 	return Sender->MatchTrigger(trigger_reset, trap->GetGlobalID());
-}
-
-int GameScript::PCInStore(Scriptable* /*Sender*/, const Trigger* /*parameters*/)
-{
-	if (core->GetCurrentStore()) {
-		return 1;
-	}
-	return 0;
-}
-
-//returns true if the trap or infopoint is active
-//returns true if the actor is active
-//returns true if the sound source is active
-//returns true if container is active
-int GameScript::IsActive(Scriptable* Sender, const Trigger* parameters)
-{
-	const Scriptable* scr = GetScriptableFromObject(Sender, parameters);
-	if (!scr) {
-		const AmbientMgr& ambientmgr = core->GetAmbientManager();
-		if (ambientmgr.IsActive(parameters->objectParameter->objectName)) {
-			return 1;
-		}
-		return 0;
-	}
-
-	switch (scr->Type) {
-		case ST_ACTOR:
-			if (static_cast<const Actor*>(scr)->Schedule(core->GetGame()->GameTime, true)) return 1;
-			return 0;
-		case ST_CONTAINER:
-			if (static_cast<const Container*>(scr)->Flags & CONT_DISABLED) return 0;
-			return 1;
-
-		case ST_PROXIMITY:
-		case ST_TRIGGER:
-		case ST_TRAVEL:
-			if (static_cast<const InfoPoint*>(scr)->Flags & (TRAP_DEACTIVATED | INFO_DOOR)) {
-				return 0;
-			}
-			return 1;
-		default:
-			return 0;
-	}
 }
 
 }

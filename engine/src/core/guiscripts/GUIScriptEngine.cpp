@@ -7,6 +7,7 @@
 #include "GUIScripts.h"
 #include "CharGen.h"
 
+#include "GameControl.h"
 #include "Interface.h"
 #include "Log.h"
 
@@ -78,6 +79,23 @@ const std::map<std::string, Function>& Functions()
 		 } },
 		{ "GUIINV.OpenInventoryWindow", [](const auto& params) {
 			 gs::GUIINV::OpenInventoryWindow(params.empty() ? nullptr : params[0].template Value<Control*>());
+			 return Parameter();
+		 } },
+		{ "GUIWORLD.DeathWindow", Call<gs::GUIWORLD::DeathWindow> },
+		{ "GUIWORLD.DeathWindowPlot", [](const auto&) { // only IWD2's GUIWORLD.py has it
+			 return GameCheck_IsPSTOrIWD2() ? gs::RunPending("GUIWORLD", "DeathWindowPlot") : Parameter();
+		 } },
+		{ "PartyReform.OpenReformPartyWindow", Call<gs::PartyReform::OpenReformPartyWindow> },
+		{ "GUIOPT.OpenQuitMsgWindow", Call<gs::GUIOPT::OpenQuitMsgWindow> },
+		// the rest of keymap.2da
+		{ "CommonWindow.ToggleGUIHidden", Call<gs::CommonWindow::ToggleGUIHidden> },
+		{ "CommonWindow.PortraitPanePress", Call<gs::CommonWindow::PortraitPanePress> },
+		{ "MessageWindow.ToggleMenuWindow", Call<gs::MessageWindow::ToggleMenuWindow> },
+		{ "MenuWindow.OnLockViewPress", Call<gs::MenuWindow::OnLockViewPress> },
+		{ "GUICommon.LocationPressed", Call<gs::GUICommon::LocationPressed> },
+		{ "GUICommon.ResolveKey", [](const auto&) { return Parameter(); } }, // does nothing in GemRB too
+		{ "GUICommonWindows.ToggleAlwaysRun", [](const auto&) {
+			 if (GameControl* gc = core->GetGameControl()) gc->ToggleAlwaysRun();
 			 return Parameter();
 		 } },
 		{ "Clock.UpdateClock", Call<gs::Clock::UpdateClock> },

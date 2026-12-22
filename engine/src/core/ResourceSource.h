@@ -87,6 +87,13 @@ private:
 std::string ResolveCasePath(const std::string& base, const std::string& relative);
 // System/VFS.h PathJoin: base/relative, with the case GemRB's ResolveCase finds on disk
 inline std::string PathJoin(const std::string& base, const std::string& relative);
+// PathJoin<false>: the name as given, for a file about to be written
+template<bool RESOLVE_CASE>
+inline std::string PathJoin(const std::string& base, const std::string& relative)
+{
+	if constexpr (RESOLVE_CASE) return PathJoin(base, relative);
+	return base.empty() || base.back() == '/' ? base + relative : base + "/" + relative;
+}
 // GemRB's PathJoin takes any number of parts
 template<typename... Rest>
 inline std::string PathJoin(const std::string& base, const std::string& next, const std::string& more, const Rest&... rest)

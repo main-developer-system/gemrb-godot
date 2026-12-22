@@ -22,6 +22,8 @@ def convert(s: str) -> str:
     s = re.sub(r'\bResRef signature = "', 'FixedString<8> signature = "', s)
     # the port's DataStream::ReadLine answers false where GemRB's answers DataStream::Error
     s = re.sub(r'(ReadLine\([^()]*\)) != DataStream::Error', r'\1', s)
+    # an INI value as DataFileMgr answers it: empty and missing stay apart (GemRB's StringView is null)
+    s = re.sub(r'StringView (\w+) = (\w+)->GetKeyAsString', r'IniText \1 = \2->GetKeyAsString', s)
     return s
 
 src, dst = sys.argv[1], sys.argv[2]

@@ -12,6 +12,7 @@
 
 #include "DisplayMessage.h"
 #include "GameData.h"
+#include "IniSpawn.h"
 #include "Interface.h"
 #include "Map.h"
 #include "MapMgr.h"
@@ -801,6 +802,88 @@ int Game::AddMap(Map* map)
 	return i;
 }
 
+// this function should archive the area, and remove it only if the area
+// contains no active actors (combat, partymembers, etc)
+int Game::DelMap(unsigned int index, int forced)
+{
+	if (index >= Maps.size()) {
+		return -1;
+	}
+	Map* map = Maps[index];
+	assert(map);
+
+	if (MapIndex == (int) index) { //can't remove current map in any case
+		AnotherArea = map->GetScriptRef();
+		return -1;
+	}
+
+	// this was not used in the originals and may be in the wrong place
+	// (definitely if MAX_MAPS_LOADED gets bumped)
+	if (map->INISpawn) map->INISpawn->ExitSpawn();
+
+	if (!forced && Maps.size() <= MAX_MAPS_LOADED) {
+		// not removing the map
+		return 0;
+	}
+
+	// keep at least one master
+	const ResRef name = map->GetScriptRef();
+	if (MasterArea(name) && AnotherArea.IsEmpty()) {
+		AnotherArea = name;
+		if (!forced) {
+			return -1;
+		}
+	}
+
+	// this check must be the last, because
+	// after PurgeActors you cannot keep the area in memory
+	// Or the queues should be regenerated!
+	if (!map->CanFree()) {
+		return 1;
+	}
+
+	// if a familiar isn't executing EscapeArea, it warps to the protagonist
+	for (auto& npc : NPCs) {
+		if (!npc->GetCurrentArea()) continue;
+		if (npc->GetBase(IE_EA) == EA_FAMILIAR && (!npc->GetCurrentAction() || npc->GetCurrentAction()->actionID != 108)) {
+			npc->SetPosition(PCs[0]->Pos, true);
+		}
+	}
+
+	// one last script execution, so the Vacant trigger is more likely to run (pst ar0109)
+	// we can't cause a reparse of the scripts in general, since that often causes them to run for too long,
+	// messing with scripts in the new area if they use shared variables like Current_Area #2313
+	if (core->HasFeature(GFFlags::PST_STATE_FLAGS)) {
+		// map->ExecuteScript(MAX_SCRIPTS);
+		map->ProcessActions();
+	}
+
+	map->PurgeArea(false);
+
+	// if there are still selected actors on the map (e.g. summons)
+	// unselect them now before they get axed
+	for (auto m = selected.begin(); m != selected.end();) {
+		if (!(*m)->InParty && (*m)->AreaName == Maps[index]->GetScriptRef()) {
+			m = selected.erase(m);
+		} else {
+			++m;
+		}
+	}
+
+	// remove map from memory
+	core->SwapoutArea(Maps[index]);
+	// Purge all pathfinder references to this map under the pathfinder lock.
+	// This ensures no worker thread is dereferencing the map or its actors
+	// while we delete it.
+	PathFinderScheduler::OnMapDeletion(Maps[index]);
+	delete Maps[index];
+	Maps.erase(Maps.begin() + index);
+	// current map will be decreased
+	if (MapIndex > (int) index) {
+		MapIndex--;
+	}
+	return 1;
+}
 
 void Game::PlacePersistents(Map* newMap, const ResRef& resRef)
 {
@@ -822,6 +905,55 @@ void Game::PlacePersistents(Map* newMap, const ResRef& resRef)
 
 /* Loads an area */
 
+// check if the actor is in npclevel.2da and replace accordingly
+bool Game::CheckForReplacementActor(size_t i)
+{
+	if (core->InCutSceneMode() || npclevels.empty()) {
+		return false;
+	}
+
+	const Actor* act = NPCs[i];
+	ieDword level = GetTotalPartyLevel(false) / GetPartySize(false);
+	if ((act->Modified[IE_MC_FLAGS] & MC_BEENINPARTY) || (act->Modified[IE_STATE_ID] & STATE_DEAD)) {
+		return false;
+	}
+	if (level == 1 || act->GetXPLevel(false) >= level) {
+		return false;
+	}
+
+	ResRef newcre = "****"; // default table value
+	for (const auto& nl : npclevels) {
+		if (act->GetScriptName().BeginsWith(nl[0])) {
+			// the tables have entries only up to level 24, starting at 2 and in gemrb with the row name at index 0
+			ieDword safeLevel = static_cast<ieDword>(npclevels[0].size());
+			if (level < safeLevel) {
+				safeLevel = level;
+			}
+			newcre = nl[safeLevel - 1];
+			break;
+		}
+	}
+
+	if (newcre != "****") {
+		int pos = core->gamedata->LoadCreature(newcre, 0, false, act->creVersion);
+		if (pos < 0) {
+			error("Game::CheckForReplacementActor", "LoadCreature failed: pos is negative!");
+		} else {
+			Actor* newact = GetNPC(pos);
+			if (!newact) {
+				error("Game::CheckForReplacementActor", "GetNPC failed: cannot find act!");
+			} else {
+				newact->SetPos(act->Pos); // the map is not loaded yet, so no SetPosition
+				newact->TalkCount = act->TalkCount;
+				newact->InteractCount = act->InteractCount;
+				newact->AreaName = act->AreaName;
+				DelNPC(InStore(act), true);
+				return true;
+			}
+		}
+	}
+	return false;
+}
 
 int Game::AddNPC(Actor* npc)
 {
@@ -1410,6 +1542,38 @@ bool Game::AnyPCInCombat() const
 	return true;
 }
 
+//returns true if the protagonist (or the whole party died)
+bool Game::EveryoneDead() const
+{
+	//if there are no PCs, then we assume everyone dead
+	if (PCs.empty()) {
+		return true;
+	}
+	if (protagonist == ProtagonistMode::No) {
+		const Actor* nameless = PCs[0];
+		// don't trigger this outside pst, our game loop depends on it
+		if (nameless->GetStat(IE_STATE_ID) & STATE_NOSAVE && core->HasFeature(GFFlags::PST_STATE_FLAGS)) {
+			if (area->INISpawn) {
+				area->INISpawn->RespawnNameless();
+			}
+		}
+		return false;
+	}
+	// if protagonist died
+	if (protagonist == ProtagonistMode::Yes) {
+		if (PCs[0]->GetStat(IE_STATE_ID) & STATE_NOSAVE || PCs[0]->GetInternalFlag() & IF_JUSTDIED) {
+			return true;
+		}
+		return false;
+	}
+	//protagonist == 2
+	for (const auto& pc : PCs) {
+		if (!(pc->GetStat(IE_STATE_ID) & STATE_NOSAVE)) {
+			return false;
+		}
+	}
+	return true;
+}
 
 // determine if we should start some music
 static bool ShouldChangeSong(bool combatChange)

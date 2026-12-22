@@ -40,6 +40,19 @@ c = c.replace('"InfoString: {}\\n", fmt::WideToChar { overHead.GetText() }', '"I
 c = re.sub(r'(?<![>.\w])gamedata->', 'core->gamedata->', c)
 for lvl, o in (('WARNING', 'Warning'), ('ERROR', 'Error'), ('DEBUG', 'Debug'), ('MESSAGE', 'Message'), ('FATAL', 'Error')):
     c = c.replace(f'Log({lvl},', f'Log(LogLevel::{o},')
+# our edits inside definitions that otherwise stay GemRB's, so a rerun keeps them
+EDITS = {
+    'GlobalTimer': [('1000 / core->Time.ticksPerSec;', 'core->GetUpdateInterval();')],
+    'Map': [
+        ('VideoDriver->CreateBuffer(stencilRgn, Video::BufferFormat::DISPLAY_ALPHA)', 'VideoDriver->CreateStencilBuffer(stencilRgn)'),
+        ('VideoDriver->CreateBuffer(Region(Point(), vp.size), Video::BufferFormat::DISPLAY_ALPHA)', 'VideoDriver->CreateStencilBuffer(Region(Point(), vp.size))'),
+        ('if (wallStencil == nullptr) {', "if (wallStencil == nullptr || wallStencil->Size() != vp.size) { // the port's: Godot's window and zoom resize the viewport"),
+    ],
+}
+for a, b in EDITS.get(name, []):
+    if a not in c:
+        raise SystemExit(f'port_core_unit: "{a}" not found in {name}.cpp')
+    c = c.replace(a, b)
 sys.path.insert(0, here)
 import port_replace
 c = port_replace.apply(name, c)

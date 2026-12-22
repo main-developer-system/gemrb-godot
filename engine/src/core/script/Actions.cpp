@@ -27,6 +27,7 @@
 #include "../DialogHandler.h"
 #include "../DisplayMessage.h"
 #include "../GlobalTimer.h"
+#include "../IniSpawn.h"
 #include "../Item.h"
 #include "../MusicMgr.h"
 #include "../Projectile.h"
@@ -1858,6 +1859,30 @@ void GameScript::FaceSavedLocation(Scriptable* Sender, Holder<Action> parameters
 	Sender->ReleaseCurrentAction(); // todo, blocking?
 }
 
+// pst and bg2 can play a song designated by index (songs.ids in pst)
+//actually pst has some extra params not currently implemented (never used - always the same)
+//switchplaylist implements fade by simply scheduling the next
+//music after the currently running one
+//FIXME: This code is similar to PlayAreaSong, consider refactoring
+void GameScript::StartSong(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	//the force play logic should be handled by SwitchPlayList
+	bool force;
+	const ieVariable& poi = core->GetMusicPlaylist(parameters->int0Parameter);
+	if (IsStar(poi)) return;
+
+	// if fade parameter is force, force the music, otherwise just schedule it for next
+	// NOTE: see songflag.ids for potential modes
+	if (parameters->int1Parameter == 1) {
+		force = true;
+	} else {
+		force = false;
+	}
+	int ret = core->GetMusicMgr()->SwitchPlayList(poi, force);
+	if (ret) {
+		core->DisableMusicPlaylist(parameters->int0Parameter);
+	}
+}
 
 //starts the current area music (songtype is in int0Parameter)
 //PlayAreaSong will set the CombatCounter to 150 if
@@ -2033,7 +2058,23 @@ void GameScript::DialogueForceInterrupt(Scriptable* Sender, Holder<Action> param
 	BeginDialog(Sender, std::move(parameters), BD_SOURCE | BD_TALKCOUNT | BD_INTERRUPT);
 }
 
+// not in IESDP but this one should affect ambients
+void GameScript::SoundActivate(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	AmbientMgr& ambientmgr = core->GetAmbientManager();
+	if (parameters->int0Parameter) {
+		ambientmgr.Activate(parameters->objects[1]->objectName);
+	} else {
+		ambientmgr.Deactivate(parameters->objects[1]->objectName);
+	}
+}
 
+// according to IESDP this action is about animations
+//PST's SetCorpseEnabled also handles containers, but no one uses it
+void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
+{
+	AmbientActivateCore(Sender, parameters, parameters->int0Parameter);
+}
 
 void GameScript::ChangeTileState(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2127,7 +2168,19 @@ void GameScript::SetMyTarget(Scriptable* Sender, Holder<Action> parameters)
 	Sender->objects.MyTarget = tar->GetGlobalID();
 }
 
+// PlaySequence without object parameter defaults to Sender
+void GameScript::PlaySequence(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword value = parameters->int0Parameter;
+	PlaySequenceCore(Sender, std::move(parameters), value);
+}
 
+//same as PlaySequence, but the value comes from a variable
+void GameScript::PlaySequenceGlobal(Scriptable* Sender, Holder<Action> parameters)
+{
+	ieDword value = CheckVariable(Sender, parameters->string0Parameter);
+	PlaySequenceCore(Sender, std::move(parameters), value);
+}
 
 void GameScript::SetDialogue(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -2714,7 +2767,58 @@ void GameScript::ReallyForceSpellDead(Scriptable* Sender, Holder<Action> paramet
 	SpellCore(Sender, std::move(parameters), SC_NOINTERRUPT | SC_SETLEVEL | SC_INSTANT);
 }
 
+void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		//it could still be an area animation, PST allows deactivating them via Activate
+		AmbientActivateCore(Sender, std::move(parameters), true);
+		return;
+	}
+	if (tar->Type == ST_ACTOR) {
+		tar->Unhide();
+		return;
+	}
 
+	//PST allows activating of containers
+	if (tar->Type == ST_CONTAINER) {
+		static_cast<Container*>(tar)->Flags &= ~CONT_DISABLED;
+		return;
+	}
+
+	//and regions
+	if (tar->Type == ST_PROXIMITY || tar->Type == ST_TRAVEL || tar->Type == ST_TRIGGER) {
+		static_cast<InfoPoint*>(tar)->Flags &= ~TRAP_DEACTIVATED;
+		return;
+	}
+}
+
+void GameScript::Deactivate(Scriptable* Sender, Holder<Action> parameters)
+{
+	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		//it could still be an area animation, PST allows deactivating them via Deactivate
+		AmbientActivateCore(Sender, std::move(parameters), false);
+		return;
+	}
+	if (tar->Type == ST_ACTOR) {
+		tar->Hide();
+		return;
+	}
+	//PST allows deactivating of containers
+	//but IWD doesn't, ar9705 chests rely on it (if this is changed, make sure they are all still selectable!)
+	//FIXME: add a new game flag / differentiate more container flags
+	if (tar->Type == ST_CONTAINER && !core->HasFeature(GFFlags::SPECIFIC_DMG_BONUS)) {
+		static_cast<Container*>(tar)->Flags |= CONT_DISABLED;
+		return;
+	}
+
+	//and regions
+	if (tar->Type == ST_PROXIMITY || tar->Type == ST_TRAVEL || tar->Type == ST_TRIGGER) {
+		static_cast<InfoPoint*>(tar)->Flags |= TRAP_DEACTIVATED;
+		return;
+	}
+}
 
 void GameScript::MakeGlobal(Scriptable* Sender, Holder<Action> /*parameters*/)
 {
@@ -5510,6 +5614,72 @@ void GameScript::MarkObject(Scriptable* Sender, Holder<Action> parameters)
 	actor->objects.LastMarked = tar->GetGlobalID();
 }
 
+void GameScript::MarkSpellAndObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	Actor* me = Scriptable::As<Actor>(Sender);
+	if (!me) {
+		return;
+	}
+	if (me->objects.LastMarkedSpell) {
+		return;
+	}
+
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	if (!tar) {
+		// target died on us
+		return;
+	}
+	const Actor* actor = Scriptable::As<Actor>(tar);
+
+	int flags = parameters->int0Parameter;
+	if (!(flags & MSO_IGNORE_NULL) && !actor) {
+		return;
+	}
+	if (!(flags & MSO_IGNORE_INVALID) && actor && actor->InvalidSpellTarget()) {
+		return;
+	}
+	if (!(flags & MSO_IGNORE_SEE) && actor && !CanSee(Sender, actor, true, 0)) {
+		return;
+	}
+	uint8_t len = parameters->string0Parameter.length();
+	// only allow multiples of 4
+	if (!len || len & 3) {
+		return;
+	}
+	len /= 4;
+	size_t max = len;
+	size_t pos = 0;
+	if (flags & MSO_RANDOM_SPELL) {
+		pos = core->Roll(1, len, -1);
+	}
+	while (len--) {
+		ResRef spl = SubStr(parameters->string0Parameter, static_cast<uint8_t>(pos * 4), 4);
+		spl[4] = '\0';
+		int splnum = atoi(spl.c_str());
+
+		if (!(flags & MSO_IGNORE_HAVE) && !me->spellbook.HaveSpell(splnum, 0)) {
+			goto end_mso_loop;
+		}
+		int range;
+		if ((flags & MSO_IGNORE_RANGE) || !actor) {
+			range = 0;
+		} else {
+			range = Distance(me, actor);
+		}
+		if (!(flags & MSO_IGNORE_INVALID) && actor && actor->InvalidSpellTarget(splnum, me, range)) {
+			goto end_mso_loop;
+		}
+		//mark spell and target
+		me->objects.LastMarkedSpell = splnum;
+		me->objects.LastSpellTarget = tar->GetGlobalID();
+		break;
+end_mso_loop:
+		pos++;
+		if (pos == max) {
+			pos = 0;
+		}
+	}
+}
 
 void GameScript::ForceMarkedSpell(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -6015,6 +6185,17 @@ void GameScript::PolymorphCopyBase(Scriptable* Sender, Holder<Action> parameters
 	act->SetBase(IE_ANIMATION_ID, actor->GetBase(IE_ANIMATION_ID));
 }
 
+void GameScript::ExportParty(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	const Game* game = core->GetGame();
+	int i = game->GetPartySize(false);
+	while (i--) {
+		const Actor* actor = game->GetPC(i, false);
+		std::string fname = std::format("{}{}", parameters->string0Parameter, i + 1);
+		core->WriteCharacter(fname, actor);
+	}
+	displaymsg->DisplayConstantString(HCStrings::Exported, GUIColors::XPCHANGE);
+}
 
 void GameScript::SaveGame(Scriptable* /*Sender*/, Holder<Action> parameters)
 {
@@ -7208,6 +7389,22 @@ void GameScript::FloatRebus(Scriptable* Sender, Holder<Action> parameters)
 	}
 }
 
+void GameScript::IncrementKillStat(Scriptable* Sender, Holder<Action> parameters)
+{
+	const DataFileMgr* ini = core->GetBeastsINI();
+	if (!ini) {
+		return;
+	}
+
+	const std::string& key = std::format("{}", parameters->int0Parameter);
+	IniText cstr = ini->GetKeyAsString(key, "killvar");
+	if (!cstr) {
+		return;
+	}
+	StringParam variable(cstr);
+	ieDword value = CheckVariable(Sender, variable, "GLOBAL") + 1;
+	SetVariable(Sender, variable, value, "GLOBAL");
+}
 
 static std::unique_ptr<Effect> GetEffect(ieDword opcode)
 {
@@ -7448,7 +7645,25 @@ void GameScript::DoubleClickRButtonPoint(Scriptable* Sender, Holder<Action> para
 	ClickCore(Sender, e.mouse, parameters->int0Parameter);
 }
 
+//Picks 5 lines from wish.2da
+//Gets the 5 values (column is int0parameter) from the table.
+//Sets the five wishpowerNN to 1, while resets the rest to 0.
+void GameScript::SetupWish(Scriptable* Sender, Holder<Action> parameters)
+{
+	SetupWishCore(Sender, parameters->int0Parameter, parameters->int1Parameter);
+}
 
+//The same as the previous action, except that the column parameter comes from
+//the target object's wisdom directly (this action is not used in the original)
+void GameScript::SetupWishObject(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, parameters);
+	const Actor* target = Scriptable::As<Actor>(tar);
+	if (!target) {
+		return;
+	}
+	SetupWishCore(Sender, target->GetStat(IE_WIS), parameters->int0Parameter);
+}
 
 // gemrb extension
 //Sets up multiple tokens randomly (one per 2da row)
@@ -7499,7 +7714,25 @@ void GameScript::BanterBlockTime(Scriptable* /*Sender*/, Holder<Action> paramete
 	core->GetGame()->BanterBlockTime = parameters->int0Parameter;
 }
 
+void GameScript::SetNamelessDeath(Scriptable* Sender, Holder<Action> parameters)
+{
+	ResRef area;
+	area.Format("AR{:04d}", parameters->int0Parameter);
+	IniSpawn* sp = Sender->GetCurrentArea()->INISpawn;
+	if (!sp) {
+		return;
+	}
+	sp->SetNamelessDeath(area, parameters->pointParameter, parameters->int1Parameter);
+}
 
+void GameScript::SetNamelessDeathParty(Scriptable* Sender, Holder<Action> parameters)
+{
+	IniSpawn* sp = Sender->GetCurrentArea()->INISpawn;
+	if (!sp) {
+		return;
+	}
+	sp->SetNamelessDeathParty(parameters->pointParameter, parameters->int0Parameter);
+}
 
 // like GameScript::Kill, but forces chunking damage (disabling resurrection)
 void GameScript::ChunkCreature(Scriptable* Sender, Holder<Action> parameters)
@@ -7537,6 +7770,33 @@ void GameScript::SetOriginalClass(Scriptable* Sender, Holder<Action> parameters)
 	actor->SetMCFlag(classBit, BitOp(parameters->int1Parameter));
 }
 
+// gemrb extension
+void GameScript::SetPCStatsTokens(Scriptable* Sender, Holder<Action> parameters)
+{
+	const Scriptable* tar = GetScriptableFromObject(Sender, std::move(parameters));
+	const Actor* actor = Scriptable::As<const Actor>(tar);
+	if (!actor || !actor->PCStats) {
+		return;
+	}
+
+	static auto setfav = [](const auto& favs, const ieVariable& favtok, ieVariable cnttok) {
+		String token = u"/";
+		auto fav = std::max_element(favs.begin(), favs.end(), [](const auto& lhs, const auto& rhs) {
+			return lhs.second < rhs.second;
+		});
+		if (fav->second != 0) token = StringFromTLK(fav->first);
+		core->GetTokenDictionary()[favtok] = std::move(token);
+		SetTokenAsString(cnttok, fav->second);
+	};
+
+	setfav(actor->PCStats->FavouriteSpells, "FAVOURITESPELL", "FAVOURITESPELLNUM");
+	setfav(actor->PCStats->FavouriteWeapons, "FAVOURITEWEAPON", "FAVOURITEWEAPONNUM");
+
+	// kill stats
+	SetTokenAsString("KILLCOUNT", actor->PCStats->KillsTotalCount);
+	SetTokenAsString("KILLCOUNTCHAPTER", actor->PCStats->KillsChapterCount);
+	core->GetTokenDictionary()["BESTKILL"] = core->GetString(actor->PCStats->BestKilledName);
+}
 
 void GameScript::ForceRandomEncounter(Scriptable* Sender, Holder<Action> parameters)
 {
@@ -7600,6 +7860,10 @@ void GameScript::DestroyGroundPiles(Scriptable* Sender, Holder<Action> /*paramet
 	}
 }
 
+void GameScript::SetWorldmap(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	core->UpdateWorldMap(parameters->resref0Parameter);
+}
 
 // pretty ineffectual action, due to this being important in the importer
 // only the CheckAreaDiffLevel trigger would pick this change up
@@ -7610,6 +7874,17 @@ void GameScript::OverrideAreaDifficulty(Scriptable* /*Sender*/, Holder<Action> p
 	map->AreaDifficulty = parameters->int0Parameter;
 }
 
+// TODO: ee, this action reinitializes important default values and resource
+// references based on definitions from campaign.2da, such as world scripts,
+// save folder name or starting area. Campaign refers to the name defined in
+// the first column of that table. Used eg. to switch from BGEE to SOD.
+// this approach complements our start.2da and should be unified
+// also check MoveToExpansion, Game::CurrentCampaign
+void GameScript::MoveToCampaign(Scriptable* /*Sender*/, Holder<Action> parameters)
+{
+	Log(LogLevel::Error, "GameScript", "MoveToCampaign is not implemented yet!");
+	core->UpdateWorldMap(parameters->resref0Parameter);
+}
 
 // SetNoWaitX(I:SetReset*Boolean) was a stub
 // TODO: ee, ContinueGame(I:State*Boolean)
@@ -7681,115 +7956,5 @@ void GameScript::RestoreZoomLevel(Scriptable* /*Sender*/, Holder<Action> /*param
 //
 // 471 PlaySoundThroughVoice(S:Sound*)
 // 	Plays the specified sound through the actor's voice channel.
-
-// pst and bg2 can play a song designated by index (songs.ids in pst)
-//actually pst has some extra params not currently implemented (never used - always the same)
-//switchplaylist implements fade by simply scheduling the next
-//music after the currently running one
-//FIXME: This code is similar to PlayAreaSong, consider refactoring
-void GameScript::StartSong(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	//the force play logic should be handled by SwitchPlayList
-	bool force;
-	const ieVariable& poi = core->GetMusicPlaylist(parameters->int0Parameter);
-	if (IsStar(poi)) return;
-
-	// if fade parameter is force, force the music, otherwise just schedule it for next
-	// NOTE: see songflag.ids for potential modes
-	if (parameters->int1Parameter == 1) {
-		force = true;
-	} else {
-		force = false;
-	}
-	int ret = core->GetMusicMgr()->SwitchPlayList(poi, force);
-	if (ret) {
-		core->DisableMusicPlaylist(parameters->int0Parameter);
-	}
-}
-
-// not in IESDP but this one should affect ambients
-void GameScript::SoundActivate(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	AmbientMgr& ambientmgr = core->GetAmbientManager();
-	if (parameters->int0Parameter) {
-		ambientmgr.Activate(parameters->objects[1]->objectName);
-	} else {
-		ambientmgr.Deactivate(parameters->objects[1]->objectName);
-	}
-}
-
-// according to IESDP this action is about animations
-//PST's SetCorpseEnabled also handles containers, but no one uses it
-void GameScript::AmbientActivate(Scriptable* Sender, Holder<Action> parameters)
-{
-	AmbientActivateCore(Sender, parameters, parameters->int0Parameter);
-}
-
-// PlaySequence without object parameter defaults to Sender
-void GameScript::PlaySequence(Scriptable* Sender, Holder<Action> parameters)
-{
-	ieDword value = parameters->int0Parameter;
-	PlaySequenceCore(Sender, std::move(parameters), value);
-}
-
-//same as PlaySequence, but the value comes from a variable
-void GameScript::PlaySequenceGlobal(Scriptable* Sender, Holder<Action> parameters)
-{
-	ieDword value = CheckVariable(Sender, parameters->string0Parameter);
-	PlaySequenceCore(Sender, std::move(parameters), value);
-}
-
-void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	if (!tar) {
-		//it could still be an area animation, PST allows deactivating them via Activate
-		AmbientActivateCore(Sender, std::move(parameters), true);
-		return;
-	}
-	if (tar->Type == ST_ACTOR) {
-		tar->Unhide();
-		return;
-	}
-
-	//PST allows activating of containers
-	if (tar->Type == ST_CONTAINER) {
-		static_cast<Container*>(tar)->Flags &= ~CONT_DISABLED;
-		return;
-	}
-
-	//and regions
-	if (tar->Type == ST_PROXIMITY || tar->Type == ST_TRAVEL || tar->Type == ST_TRIGGER) {
-		static_cast<InfoPoint*>(tar)->Flags &= ~TRAP_DEACTIVATED;
-		return;
-	}
-}
-
-void GameScript::Deactivate(Scriptable* Sender, Holder<Action> parameters)
-{
-	Scriptable* tar = GetScriptableFromObject(Sender, parameters);
-	if (!tar) {
-		//it could still be an area animation, PST allows deactivating them via Deactivate
-		AmbientActivateCore(Sender, std::move(parameters), false);
-		return;
-	}
-	if (tar->Type == ST_ACTOR) {
-		tar->Hide();
-		return;
-	}
-	//PST allows deactivating of containers
-	//but IWD doesn't, ar9705 chests rely on it (if this is changed, make sure they are all still selectable!)
-	//FIXME: add a new game flag / differentiate more container flags
-	if (tar->Type == ST_CONTAINER && !core->HasFeature(GFFlags::SPECIFIC_DMG_BONUS)) {
-		static_cast<Container*>(tar)->Flags |= CONT_DISABLED;
-		return;
-	}
-
-	//and regions
-	if (tar->Type == ST_PROXIMITY || tar->Type == ST_TRAVEL || tar->Type == ST_TRIGGER) {
-		static_cast<InfoPoint*>(tar)->Flags |= TRAP_DEACTIVATED;
-		return;
-	}
-}
 
 }

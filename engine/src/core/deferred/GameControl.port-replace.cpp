@@ -51,3 +51,15 @@ void GameControl::DrawSelf(const Region& screen, const Region& /*clip*/)
 		}
 	}
 }
+// replaces: template<typename CONTAIN>
+// fmt::join of a name to value map: one ("name", value) a line, as fmt prints pairs
+template<typename CONTAIN>
+static void PrintCollection(const char* name, const CONTAIN& container)
+{
+	std::string lines;
+	for (const auto& entry : container) {
+		if (!lines.empty()) lines += '\n';
+		lines += std::format("(\"{}\", {})", std::string_view(entry.first.c_str()), entry.second);
+	}
+	fmt::println("{} ({}):\n{}", name, container.size(), lines);
+}

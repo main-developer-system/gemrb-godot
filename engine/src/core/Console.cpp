@@ -128,6 +128,38 @@ void Console::HistoryAdd(bool force)
 	}
 }
 
+// dump the last few commands to a file
+void Console::SaveHistory() const noexcept
+{
+	std::string commands;
 
+	size_t histSize = std::min(History.Size(), HistoryMaxSize);
+	for (size_t i = histSize - 1; signed(i) >= 0; i--) {
+		const String& cmd = History.Retrieve(i).text;
+		commands += std::format("{}\n", fmt::WideToChar { cmd });
+	}
+
+	path_t filePath = PathJoin<false>(core->config.GamePath, "gemrb_console.txt");
+	FileStream histFile;
+	if (histFile.Create(filePath)) {
+		histFile.Write(commands.c_str(), commands.size());
+		histFile.Close();
+	}
+}
+
+void Console::LoadHistory()
+{
+	path_t filePath = PathJoin(core->config.GamePath, "gemrb_console.txt");
+	FileStream* histFile = FileStream::OpenFile(filePath);
+	if (histFile) {
+		std::string line;
+		while (histFile->ReadLine(line)) {
+			History.Append(SelectOption(-1, StringFromUtf8(line)));
+		}
+	}
+	delete histFile;
+
+	UpdateTextArea();
+}
 
 }

@@ -679,7 +679,6 @@ namespace GUIOPT {
 
 static Window* QuitMsgWindow = nullptr;
 
-static void OpenQuitMsgWindow();
 static void LoadGamePress();
 static void OpenSaveMsgWindow();
 void OpenVideoOptionsWindow();
@@ -1088,7 +1087,7 @@ static void QuitGamePress()
 	core->SetNextScript("Start");
 }
 
-static void OpenQuitMsgWindow()
+void OpenQuitMsgWindow()
 {
 	if (QuitMsgWindow) {
 		return;

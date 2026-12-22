@@ -287,6 +287,7 @@ public:
 
 	static bool IsWalkableTo(const TileProps& tileProps, const Point& s, const Point& d, bool actorsAreBlocking, int actorCircleSize);
 	static bool IsWalkableTo(const TileProps& tileProps, const SearchmapPoint& s, const SearchmapPoint& d, bool actorsAreBlocking, int actorCircleSize);
+	static bool IsWalkableTo(const TileProps& tileProps, const Point& s, const Point& d, bool actorsAreBlocking, const Actor* caller);
 	static bool IsLineWalkable(PathMapFlags accumulatedFlags, bool areActorsBlocking);
 
 	static bool AdjustPositionX(const TileProps& tileProps, SearchmapPoint& goal, const Size& radius, int size = -1);
@@ -297,6 +298,8 @@ public:
 	static PathMapFlags GetBlockedInLine(const TileProps& tileProps, const NavmapPoint& s, const NavmapPoint& d, bool stopOnImpassable, int actorCircleSize);
 
 	static PathMapFlags GetBlockedInLineTile(const TileProps& tileProps, const SearchmapPoint& s, const SearchmapPoint& d, bool stopOnImpassable, int actorCircleSize);
+
+	static PathMapFlags GetBlockedInLineTile(const TileProps& tileProps, const SearchmapPoint& s, const SearchmapPoint& d, bool stopOnImpassable, const Actor* caller);
 
 	// same as GetBlocked, but in TileCoords
 	static PathMapFlags GetBlockedTile(const TileProps& tileProps, const SearchmapPoint&, int size);

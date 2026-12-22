@@ -11,7 +11,9 @@
 #include "Door.h"
 #include "Game.h"
 #include "script/GameScript.h"
+#include "Debug.h"
 #include "GameControl.h"
+#include "GUIAnimation.h"
 #include "GameData.h"
 #include "Button.h"
 #include "CHUImporter.h"
@@ -36,6 +38,8 @@
 #include <godot_cpp/classes/input_event_mouse_motion.hpp>
 #include <godot_cpp/classes/input_event_with_modifiers.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
+#include <godot_cpp/classes/camera2d.hpp>
+#include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/time.hpp>
@@ -179,6 +183,11 @@ void EnterGame(Node* node)
 	gamewin->SetDisabled(false);
 	gamewin->SetVisible(true);
 	gamewin->Focus();
+
+	// GemRB Interface::Main: the edge scroll speed depends on the frames a second
+	const int speed = int(ie::core->GetDictionary().Get("Mouse Scroll Speed", 10));
+	const int refresh = ie::VideoDriver->GetDisplayRefreshRate();
+	ie::core->SetMouseScrollSpeed(refresh > 0 ? std::max(int(1080.0 * (speed / 36.0) / refresh), 1) : speed + 1);
 }
 } // namespace
 
@@ -403,17 +412,68 @@ void IEArea::release_shared()
 	video.reset();
 }
 
+// the area pixel at the window's top left corner, as Godot's camera shows it
+static ie::Point CameraOrigin(const CanvasItem* area)
+{
+	const Vector2 origin = area->get_global_transform_with_canvas().affine_inverse().xform(Vector2());
+	return ie::Point(int(std::floor(origin.x)), int(std::floor(origin.y)));
+}
+
+// the game moved its view (a script's camera move or shake, a scroll key, the mouse at the
+// window's edge, a portrait's double click): Godot's camera goes there
+void IEArea::FollowGameView()
+{
+	const ie::GameControl* gc = ie::core->GetGameControl();
+	if (!gc || !is_inside_tree() || !viewKnown) return;
+	const ie::Point wanted = gc->Viewport().origin;
+	const unsigned percent = gc->GetScalePercent();
+	if (wanted == lastView && percent == lastScale) return;
+	Camera2D* camera = get_viewport()->get_camera_2d();
+	if (!camera) return;
+	camera->force_update_scroll(); // the scene may have moved it since the last frame
+	if (percent != lastScale) { // the wheel over the map
+		camera->set_zoom(Vector2(1, 1) * (100.0f / float(percent)));
+		camera->force_update_scroll();
+	}
+	lastView = wanted;
+	lastScale = percent;
+	const ie::Point shown = CameraOrigin(this);
+	camera->set_position(camera->get_position() + Vector2(real_t(wanted.x - shown.x), real_t(wanted.y - shown.y)));
+	camera->force_update_scroll();
+}
+
 void IEArea::SyncGameView()
 {
 	ie::GameControl* gc = ie::core->GetGameControl();
 	if (!gc || !is_inside_tree()) return;
-	const Transform2D toScreen = get_global_transform_with_canvas();
-	const Transform2D toArea = toScreen.affine_inverse();
-	const float zoom = std::max(0.01f, float(toScreen.get_scale().x));
+	FollowGameView();
+	if (Camera2D* camera = get_viewport()->get_camera_2d()) camera->force_update_scroll();
+	const float zoom = std::max(0.01f, float(get_global_transform_with_canvas().get_scale().x));
 	const unsigned percent = unsigned(std::lround(100.0f / zoom / 5.0f)) * 5;
 	if (percent != gc->GetScalePercent()) gc->SetScalePercent(percent);
-	const Vector2 origin = toArea.xform(Vector2());
-	gc->MoveViewportUnlockedTo(ie::Point(int(std::floor(origin.x)), int(std::floor(origin.y))), false);
+	gc->MoveViewportUnlockedTo(CameraOrigin(this), false);
+	lastView = gc->Viewport().origin;
+	lastScale = gc->GetScalePercent();
+	viewKnown = true;
+}
+
+// GemRB SDLVideoDriver BlocksEvents: in cutscenes only cursor moves, cheats and the console
+// work; text screens, which scripts open paused, do too
+static bool BlocksEvents(int mod)
+{
+	if (mod != 0) return false;
+	if (ie::core->GetDictionary().Get("AskAndExit", 2) == 1) return false; // asking to quit
+	if (!ie::core->InCutSceneMode(false)) return false;
+	return !ie::core->IsFreezed();
+}
+
+static int Modifiers(const InputEventWithModifiers& e)
+{
+	int mod = 0;
+	if (e.is_shift_pressed()) mod |= GEM_MOD_SHIFT;
+	if (e.is_ctrl_pressed()) mod |= GEM_MOD_CTRL;
+	if (e.is_alt_pressed()) mod |= GEM_MOD_ALT;
+	return mod;
 }
 
 void IEArea::gemrb_text(const String& text)
@@ -423,12 +483,69 @@ void IEArea::gemrb_text(const String& text)
 	video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateTextEvent(text.utf8().get_data()));
 }
 
-void IEArea::gemrb_key(int key)
+// part 1 presses, 2 releases, 3 does both
+void IEArea::gemrb_key(int key, int mod, int part)
 {
-	if (!video || !video->GetEventMgr()) return;
+	if (!video || !video->GetEventMgr() || key == 0 || BlocksEvents(mod)) return;
 	SyncGameView();
-	video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateKeyEvent(ie::KeyboardKey(key), true));
-	video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateKeyEvent(ie::KeyboardKey(key), false));
+	if (part & 1) video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateKeyEvent(ie::KeyboardKey(key), true, mod));
+	if (part & 2) video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateKeyEvent(ie::KeyboardKey(key), false, mod));
+}
+
+// GemRB SDLVideoDriver TranslateKeycode, for Godot's key codes
+static int TranslateKeycode(Key key)
+{
+	if (key >= KEY_F1 && key <= KEY_F12) return 0x90 + int(key - KEY_F1); // GEM_FUNCTIONX
+	if (key >= KEY_KP_0 && key <= KEY_KP_9) return '0' + int(key - KEY_KP_0);
+	switch (key) {
+		case KEY_ESCAPE: return GEM_ESCAPE;
+		case KEY_END: return GEM_END;
+		case KEY_HOME: return GEM_HOME;
+		case KEY_UP: return GEM_UP;
+		case KEY_DOWN: return GEM_DOWN;
+		case KEY_LEFT: return GEM_LEFT;
+		case KEY_RIGHT: return GEM_RIGHT;
+		case KEY_DELETE: return GEM_DELETE;
+		case KEY_BACKSPACE: return GEM_BACKSP;
+		case KEY_ENTER:
+		case KEY_KP_ENTER: return GEM_RETURN;
+		case KEY_ALT: return GEM_ALT;
+		case KEY_TAB:
+		case KEY_BACKTAB: return GEM_TAB;
+		case KEY_PAGEUP: return GEM_PGUP;
+		case KEY_PAGEDOWN: return GEM_PGDOWN;
+		case KEY_SCROLLLOCK: return GEM_GRAB;
+		case KEY_KP_ADD: return '+';
+		case KEY_KP_SUBTRACT: return '-';
+		case KEY_KP_MULTIPLY: return '*';
+		case KEY_KP_DIVIDE: return '/';
+		case KEY_KP_PERIOD: return '.';
+		default: break;
+	}
+	if (key >= KEY_A && key <= KEY_Z) return 'a' + int(key - KEY_A); // SDL names letters in lower case
+	return key >= KEY_SPACE && key < KEY_ASCIITILDE + 1 ? int(key) : 0;
+}
+
+// GemRB SDLVideoDriver ProcessEvent: SDL_KEYDOWN, SDL_KEYUP and SDL_TEXTINPUT
+bool IEArea::gemrb_key_event(const Ref<InputEvent>& event)
+{
+	const Ref<InputEventKey> e = event;
+	if (e.is_null() || !video || !video->GetEventMgr()) return false;
+	const int mod = Modifiers(**e);
+	const int key = TranslateKeycode(e->get_keycode());
+	if (!e->is_pressed()) {
+		gemrb_key(key, mod, 2);
+		return key != 0;
+	}
+	const bool typing = video->InTextInput();
+	const bool printable = key >= ' ' && key < GEM_LEFT;
+	// a letter typed into a text field arrives as text only
+	if (!(printable && typing && (mod & ~GEM_MOD_SHIFT) == 0)) gemrb_key(key, mod, 1);
+	const char32_t typed = e->get_unicode();
+	if (typing && typed >= ' ' && typed != 0x7f && !(mod & GEM_MOD_CTRL) && !BlocksEvents(0)) {
+		gemrb_text(String::chr(typed));
+	}
+	return key != 0 || typed != 0;
 }
 
 bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
@@ -460,12 +577,23 @@ bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 	}
 	const Ref<InputEventMouseButton> button = event;
 	if (button.is_valid()) {
+		if (BlocksEvents(mod)) return true;
+		// GemRB SDL20VideoDriver: SDL_MOUSEWHEEL (lists scroll, the map zooms)
+		const MouseButton which = button->get_button_index();
+		if (which >= MOUSE_BUTTON_WHEEL_UP && which <= MOUSE_BUTTON_WHEEL_RIGHT) {
+			if (!button->is_pressed()) return true;
+			const int speed = ie::core->GetMouseScrollSpeed();
+			const bool vertical = which == MOUSE_BUTTON_WHEEL_UP || which == MOUSE_BUTTON_WHEEL_DOWN;
+			const int amount = which == MOUSE_BUTTON_WHEEL_UP || which == MOUSE_BUTTON_WHEEL_RIGHT ? speed : -speed;
+			video->GetEventMgr()->DispatchEvent(ie::EventMgr::CreateMouseWheelEvent(vertical != bool(mod & GEM_MOD_SHIFT) ? ie::Point(0, amount) : ie::Point(amount, 0)));
+			return true;
+		}
 		ie::EventButton btn = 0;
 		switch (button->get_button_index()) {
 			case MOUSE_BUTTON_LEFT: btn = GEM_MB_ACTION; break;
 			case MOUSE_BUTTON_RIGHT: btn = GEM_MB_MENU; break;
 			case MOUSE_BUTTON_MIDDLE: btn = GEM_MB_MIDDLE; break;
-			default: return false; // the wheel zooms Godot's camera
+			default: return false;
 		}
 		const Vector2 p = button->get_position();
 		ie::Event e = ie::EventMgr::CreateMouseBtnEvent(ie::Point(int(p.x), int(p.y)), btn, button->is_pressed(), mod);
@@ -504,6 +632,7 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 	// makes it the current area
 	ie::Map* m = ie::core->GetGame()->GetMap(areRef, true);
 	if (!m || !m->GetTileMap()) return false;
+	viewKnown = false; // the scene places its camera for a new area
 	return ShowMap(m);
 }
 
@@ -520,7 +649,7 @@ bool IEArea::ShowMap(ie::Map* m)
 	}
 	// the game starts paused (GameControl's DF_FREEZE_SCRIPTS); the area plays
 	ie::core->SetPause(ie::PauseState::Off, PF_QUIET);
-	lastGameUpdate = Time::get_singleton()->get_ticks_msec();
+	lastGameUpdate = ie::GetMilliseconds();
 	video->AttachMap(get_canvas_item());
 	ie::GameControl::DebugFlags = showFog ? ie::GameControl::DebugFlags & ~ie::DEBUG_SHOW_FOG_ALL : ie::GameControl::DebugFlags | ie::DEBUG_SHOW_FOG_ALL;
 	SyncActors();
@@ -736,23 +865,38 @@ void IEArea::SyncTileStates()
 
 // GemRB GlobalTimer::Update, one game update: the fog, effects and projectiles of the
 // current area, the game time, then every area's scripts and movement
-void IEArea::Tick()
+// tests run the game faster than GemRB's updates a second
+void IEArea::set_ticks_per_second(int tps)
 {
-	ie::Game* game = ie::core->GetGame();
-	ie::GameControl* gc = ie::core->GetGameControl();
-	if (!game || !gc || !map) return;
-	// Interface::GameLoop: the shown area follows the first selected PC (it changes when
-	// the party travels); FollowGameArea then redraws
-	if (!game->selected.empty()) {
-		gc->ChangeMap(ie::core->GetFirstSelectedPC(true), false);
+	ticksPerSecond = std::max(1, tps);
+	ie::core->updateInterval = ie::tick_t(1000 / ticksPerSecond);
+}
+
+// GemRB SDLVideoDriver: the mouse leaving the window (an option, off by default) and the
+// window's close button, which asks first and quits the second time
+void IEArea::_notification(int what)
+{
+	if (Engine::get_singleton()->is_editor_hint() || !ie::core) return;
+	switch (what) {
+		case NOTIFICATION_READY:
+			get_tree()->set_auto_accept_quit(false);
+			break;
+		case NOTIFICATION_WM_MOUSE_EXIT:
+			if (ie::core->config.GUIEnhancements & 8) ie::core->DisableGameControl(true);
+			break;
+		case NOTIFICATION_WM_MOUSE_ENTER:
+			if (ie::core->config.GUIEnhancements & 8) ie::core->DisableGameControl(false);
+			break;
+		case NOTIFICATION_WM_CLOSE_REQUEST:
+			if (ie::core->winmgr && is_processing()) {
+				ie::core->AskAndExit();
+			} else {
+				get_tree()->quit();
+			}
+			break;
+		default:
+			break;
 	}
-	if (!gc->InDialog() || !(gc->GetDialogueFlags() & DF_FREEZE_SCRIPTS)) {
-		map->UpdateFog();
-		map->UpdateEffects();
-		map->UpdateProjectiles();
-		game->AdvanceTime(1);
-	}
-	game->UpdateScripts();
 }
 
 void IEArea::_process(double)
@@ -774,10 +918,14 @@ void IEArea::_process(double)
 		if (ie::core->EventFlag) ie::core->HandleEvents();
 		ie::core->HandleGUIBehaviour(gc);
 	}
-	const uint64_t oneTick = 1000 / uint64_t(std::max(1, ticksPerSecond));
-	if (now - lastGameUpdate >= oneTick) {
-		Tick();
-		lastGameUpdate = now;
+	// read just before the update: the global timer measures from its own reading
+	const uint64_t updateTime = ie::GetMilliseconds();
+	if (updateTime - lastGameUpdate >= ie::core->GetUpdateInterval()) {
+		ie::core->GameLoop();
+		ie::GlobalColorCycle.AdvanceTime(updateTime);
+		lastGameUpdate = updateTime;
+		FollowGameArea(); // the update may have unloaded the area on screen
+		if (!map || cells.empty()) return;
 	}
 	if (std::getenv("GEMRB_MOUSE_DEBUG")) {
 		static int last = -1;
@@ -792,6 +940,7 @@ void IEArea::_process(double)
 	ie::core->UpdateTimers(ie::GetMilliseconds()); // GemRB Interface::GameLoop
 	if (ie::core->winmgr) {
 		ie::core->winmgr->DrawWindows();
+		FollowGameView(); // what was just drawn was drawn for the game's view
 		ie::VideoDriver->SwapBuffers(0); // GemRB Interface::GameLoop
 	}
 	if (std::getenv("GEMRB_MOUSE_DEBUG") && ie::core->GetGameControl()) {
@@ -850,9 +999,11 @@ void IEArea::FollowGameArea()
 	ie::Map* cur = game ? game->GetCurrentArea() : nullptr;
 	if (!cur || cur == map || !cur->GetTileMap()) return;
 	std::vector<std::pair<decltype(actorViews)::key_type, ObjectID>> kept;
-	for (const auto& [actor, id] : actorViews) {
-		if (actor->GetCurrentArea() == cur && std::find(ownViews.begin(), ownViews.end(), id) == ownViews.end()) {
-			kept.emplace_back(actor, id);
+	// the old area and its creatures may be gone already (Game::DelMap): ask the new one
+	for (ie::Actor* actor : cur->GetAllActors()) {
+		auto found = actorViews.find(actor);
+		if (found != actorViews.end() && std::find(ownViews.begin(), ownViews.end(), found->second) == ownViews.end()) {
+			kept.emplace_back(actor, found->second);
 		}
 	}
 	const String from = areName;
@@ -880,7 +1031,16 @@ void IEArea::SyncActors()
 			it = actorViews.erase(it);
 			continue;
 		}
-		if (!here) view->set_visible(false);
+		if (!here) {
+			view->set_visible(false);
+			auto own = std::find(ownViews.begin(), ownViews.end(), it->second);
+			if (own != ownViews.end()) { // the creature may be deleted and its address used again
+				view->queue_free();
+				ownViews.erase(own);
+				it = actorViews.erase(it);
+				continue;
+			}
+		}
 		++it;
 	}
 }
@@ -1127,6 +1287,44 @@ PackedStringArray IEArea::describe_windows() const
 		}
 	}
 	return out;
+}
+
+String IEArea::get_engine_state(const String& store) const
+{
+	const ie::Game* game = ie::core ? ie::core->GetGame() : nullptr;
+	if (!game) return "no game";
+	String maps;
+	for (size_t i = 0; i < game->GetLoadedMapCount(); ++i) maps += String(i ? "," : "") + game->GetMap((unsigned int) (i))->GetScriptRef().c_str();
+	const ie::Color fade = ie::core->GetWindowManager()->FadeColor;
+	String out = vformat("areas %s fade %d,%d,%d,%d", maps, fade.r, fade.g, fade.b, fade.a);
+	if (ie::core->InCutSceneMode()) {
+		out += " cutscene";
+		// who still has something to do: the action's number in action.ids
+		if (const ie::Map* area = game->GetCurrentArea()) {
+			for (const ie::Actor* actor : area->GetAllActors()) {
+				if (const auto act = actor->GetCurrentAction()) out += vformat(" %s:%d", String(actor->GetScriptName().c_str()), int64_t(act->actionID));
+			}
+		}
+	}
+	if (!store.is_empty()) {
+		const ie::Store* s = ie::core->gamedata->GetStore(ie::ResRef(Std(store)));
+		out += s ? vformat(" store %s holds %d kinds", store, s->GetRealStockSize()) : String(" no such store");
+	}
+	return out;
+}
+
+void IEArea::set_script_debug(int modes)
+{
+	ie::SetDebugMode(ie::DebugMode(modes));
+}
+
+int IEArea::evaluate_trigger(const String& trigger, int slot)
+{
+	ie::Game* game = ie::core ? ie::core->GetGame() : nullptr;
+	if (!game) return -1;
+	ie::Holder<ie::Trigger> parsed = ie::GenerateTrigger(Std(trigger));
+	ie::Scriptable* who = game->FindPC(slot);
+	return parsed && who ? parsed->Evaluate(who) : -1;
 }
 
 bool IEArea::run_action(const String& action, int slot)
@@ -1480,6 +1678,9 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("start_menu", "resources"), &IEArea::start_menu);
 	ClassDB::bind_method(D_METHOD("get_control_position", "pack", "window", "control"), &IEArea::get_control_position);
 	ClassDB::bind_method(D_METHOD("describe_windows"), &IEArea::describe_windows);
+	ClassDB::bind_method(D_METHOD("get_engine_state", "store"), &IEArea::get_engine_state);
+	ClassDB::bind_method(D_METHOD("set_script_debug", "modes"), &IEArea::set_script_debug);
+	ClassDB::bind_method(D_METHOD("evaluate_trigger", "trigger", "slot"), &IEArea::evaluate_trigger);
 	ClassDB::bind_method(D_METHOD("run_action", "action", "slot"), &IEArea::run_action);
 	ClassDB::bind_method(D_METHOD("get_dialog_state"), &IEArea::get_dialog_state);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);
@@ -1501,7 +1702,8 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("load_are", "resources", "are_resref"), &IEArea::load_are);
 	ClassDB::bind_method(D_METHOD("gemrb_mouse", "event"), &IEArea::gemrb_mouse);
 	ClassDB::bind_method(D_METHOD("gemrb_text", "text"), &IEArea::gemrb_text);
-	ClassDB::bind_method(D_METHOD("gemrb_key", "key"), &IEArea::gemrb_key);
+	ClassDB::bind_method(D_METHOD("gemrb_key", "key", "mod", "part"), &IEArea::gemrb_key, DEFVAL(0), DEFVAL(3));
+	ClassDB::bind_method(D_METHOD("gemrb_key_event", "event"), &IEArea::gemrb_key_event);
 	ClassDB::bind_method(D_METHOD("get_gemrb_cursor"), &IEArea::get_gemrb_cursor);
 	ClassDB::bind_method(D_METHOD("get_are_name"), &IEArea::get_are_name);
 	ClassDB::bind_method(D_METHOD("get_area_actors"), &IEArea::get_area_actors);

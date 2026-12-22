@@ -16,7 +16,9 @@ void Map::DrawMap(const Region& viewport, uint32_t dFlags)
 		timestop = true;
 	}
 
-	// GemRB runs INISpawn->CheckSpawn() here (spawn.ini, a PST feature): waits for IniSpawn
+	if (INISpawn) {
+		INISpawn->CheckSpawn();
+	}
 
 	VideoDriver->SetMapLayer(Video::MapLayer::BelowFog, viewport);
 

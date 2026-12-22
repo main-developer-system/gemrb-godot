@@ -572,6 +572,74 @@ void GameControl::DrawTrackingArrows()
 	}
 }
 
+/** Draws the Control on the Output Display */
+// ---- ours (tools/port_replace.py, deferred/GameControl.port-replace.cpp)
+// replaces: void GameControl::DrawSelf(
+// GemRB GameControl::DrawSelf; the map and the markers over it go to the map's layers
+// (Video::SetMapLayer), on-screen text to the window
+/** Draws the Control on the Output Display */
+void GameControl::DrawSelf(const Region& screen, const Region& /*clip*/)
+{
+	const Game* game = core->GetGame();
+	Map* area = game->GetCurrentArea();
+	if (!area) return;
+
+	OutlineInfoPoints();
+	OutlineDoors();
+	OutlineContainers();
+
+	uint32_t tmpflags = DebugFlags;
+	if (EventMgr::ModState(GEM_MOD_ALT)) {
+		tmpflags |= DEBUG_SHOW_CONTAINERS | DEBUG_SHOW_DOORS;
+	}
+	//drawmap should be here so it updates fog of war
+	area->DrawMap(viewport, tmpflags); // leaves the layer above the fog open
+
+	DrawTrackingArrows();
+
+	if (lastActorID && !(DialogueFlags & DF_FREEZE_SCRIPTS)) {
+		const Actor* actor = GetLastActor();
+		if (actor) {
+			DrawArrowMarker(actor->Pos, ColorGreen);
+		}
+	}
+
+	// Draw selection rect
+	if (isSelectionRect) {
+		Region r = SelectionRect();
+		r.x -= viewport.origin.x;
+		r.y -= viewport.origin.y;
+		VideoDriver->DrawRect(r, ColorGreen, false);
+	}
+
+	VideoDriver->SetMapLayer(Video::MapLayer::None, viewport);
+
+	if (core->HasFeature(GFFlags::ONSCREEN_TEXT) && !DisplayText.empty()) {
+		Font::PrintColors colors = { displaymsg->GetColor(GUIColors::FLOAT_TXT_INFO), ColorBlack };
+		core->GetTextFont()->Print(screen, DisplayText, IE_FONT_ALIGN_CENTER | IE_FONT_ALIGN_MIDDLE, colors);
+		if (!(DialogueFlags & DF_FREEZE_SCRIPTS)) {
+			// just replicating original engine behaviour
+			if (DisplayTextTime == 0) {
+				SetDisplayText(u"", 0);
+			} else {
+				DisplayTextTime--;
+			}
+		}
+	}
+}
+// replaces: template<typename CONTAIN>
+// fmt::join of a name to value map: one ("name", value) a line, as fmt prints pairs
+template<typename CONTAIN>
+static void PrintCollection(const char* name, const CONTAIN& container)
+{
+	std::string lines;
+	for (const auto& entry : container) {
+		if (!lines.empty()) lines += '\n';
+		lines += std::format("(\"{}\", {})", std::string_view(entry.first.c_str()), entry.second);
+	}
+	fmt::println("{} ({}):\n{}", name, container.size(), lines);
+}
+// ---- end of ours
 
 void GameControl::DrawTargetReticles() const
 {
@@ -651,6 +719,113 @@ bool GameControl::DispatchEvent(const Event& event) const
 	return false;
 }
 
+/** Key Press Event */
+bool GameControl::OnKeyPress(const KeyboardEvent& Key, unsigned short mod)
+{
+	int i;
+	int pc;
+	Game* game = core->GetGame();
+
+	KeyboardKey keycode = Key.keycode;
+	if (mod) {
+		// the random bitshift is to skip checking hotkeys with mods
+		// eg. ctrl-j should be ignored for keymap.ini handling and
+		// passed straight on
+		if (!core->GetKeyMap()->ResolveKey(Key.keycode, mod << 20)) {
+			game->SendHotKey(towupper(Key.character));
+			return View::OnKeyPress(Key, mod);
+		}
+		return true;
+	}
+
+	switch (keycode) {
+		case GEM_UP:
+		case GEM_DOWN:
+		case GEM_LEFT:
+		case GEM_RIGHT:
+			{
+				if (InDialog()) {
+					// work around the fact that the MessageWindow is ignoring events
+					TextArea* ta = core->GetMessageTextArea();
+					int delta = ta->LineHeight() * (keycode == GEM_UP ? 1 : -1);
+					ta->ScrollDelta(Point(0, delta));
+					break;
+				}
+				if (Flags() & IgnoreEvents) {
+					break;
+				}
+				unsigned int arrowKey = 1 << (keycode - GEM_LEFT);
+
+				// You only get repeating OnKeyPress events for the last key pressed.
+				// More than one direction can be held down for diagonal scrolling, so we have
+				// to track which keys are pressed/released instead of relying on continuous events.
+				// don't reprocess repeating keystrokes
+				if (scrollKeysDown & arrowKey) {
+					break;
+				}
+
+				scrollKeysDown |= arrowKey;
+				scrollKeysActive |= arrowKey;
+
+				// If the opposite arrow key is held down, the new key press overrides it:
+				// Each pair shares adjacent bits: LEFT|RIGHT = bits 0,1 and UP|DOWN = bits 2,3
+				unsigned int oppositeKey = (arrowKey & (SCROLL_LEFT | SCROLL_UP)) ? arrowKey << 1 : arrowKey >> 1;
+				scrollKeysActive &= ~oppositeKey;
+
+				// Update the vector to start scrolling in the direction that was pressed:
+				ApplyKeyScrolling();
+			}
+			break;
+		case GEM_TAB: // show partymember hp/maxhp as overhead text
+		// fallthrough
+		case GEM_ESCAPE: // redraw actionbar
+			// do nothing; these are handled in DispatchEvent due to tab having two functions
+			break;
+		case '0':
+			game->SelectActor(nullptr, false, SELECT_NORMAL);
+			i = game->GetPartySize(false) / 2 + 1;
+			while (i--) {
+				SelectActor(i, true);
+			}
+			break;
+		case '-':
+			game->SelectActor(nullptr, true, SELECT_NORMAL);
+			i = game->GetPartySize(false) / 2 + 1;
+			while (i--) {
+				SelectActor(i, false);
+			}
+			break;
+		case ' ': //soft pause
+			core->TogglePause();
+			break;
+		case '=':
+			SelectActor(-1);
+			break;
+		case '7': // 1 & 2
+		case '8': // 3 & 4
+		case '9': // 5 & 6
+			// We do not handle the range 1..6, these are handled as hotkeys
+			// for the portrait buttons, so that they remain working when the
+			// inventory screen is open.
+			game->SelectActor(nullptr, false, SELECT_NORMAL);
+			i = game->GetPartySize(false);
+			pc = 2 * (keycode - '6') - 1;
+			if (pc >= i) {
+				SelectActor(i, true);
+				break;
+			}
+			SelectActor(pc, true);
+			SelectActor(pc + 1, true);
+			break;
+		default:
+			if (!core->GetKeyMap()->ResolveKey(Key.keycode, 0)) {
+				game->SendHotKey(towupper(Key.character));
+				return View::OnKeyPress(Key, 0);
+			}
+			break;
+	}
+	return true;
+}
 
 //Select (or deselect) a new actor (or actors)
 void GameControl::SelectActor(int whom, int type)
@@ -722,6 +897,271 @@ static EffectRef heal_ref = { "CurrentHPModifier", -1 };
 static EffectRef damage_ref = { "Damage", -1 };
 static EffectRef puppet_ref = { "PuppetMarker", -1 };
 
+bool GameControl::OnCheatKeyRelease(const KeyboardEvent& key, unsigned short /*mod*/)
+{
+	if (!core->CheatEnabled()) return false;
+
+	Game* game = core->GetGame();
+	Map* area = game->GetCurrentArea();
+	if (!area) return false;
+
+	static std::array<uint32_t, 4> fogFlags {
+		0,
+		DEBUG_SHOW_FOG_ALL,
+		DEBUG_SHOW_FOG_INVISIBLE,
+		DEBUG_SHOW_FOG_UNEXPLORED
+	};
+	static uint32_t fogFlagIdx = 0;
+	static std::array<uint32_t, 6> wallFlags {
+		0,
+		DEBUG_SHOW_WALLS_ALL,
+		DEBUG_SHOW_DOORS_SECRET,
+		DEBUG_SHOW_DOORS_DISABLED,
+		DEBUG_SHOW_WALLS,
+		DEBUG_SHOW_WALLS_ANIM_COVER
+	};
+	static uint32_t wallFlagIdx = 0;
+	static std::array<uint32_t, 5> flags {
+		0,
+		DEBUG_SHOW_SEARCHMAP,
+		DEBUG_SHOW_MATERIALMAP,
+		DEBUG_SHOW_HEIGHTMAP,
+		DEBUG_SHOW_LIGHTMAP,
+	};
+	static uint32_t flagIdx = 0;
+
+	Point gameMousePos = GameMousePos();
+	Highlightable* over = Scriptable::As<Highlightable>(overMe);
+	Actor* lastActor = area->GetActorByGlobalID(lastActorID);
+
+	switch (key.character) {
+		case 'a': // switches through the avatar animations
+			if (lastActor) {
+				lastActor->GetNextAnimation();
+			}
+			break;
+		// b
+		case 'c': // force cast a hardcoded spell
+			// caster is the last selected actor
+			// target is the door/actor currently under the pointer
+			if (game->selected.empty()) break;
+
+			if (GetHoverObject()) {
+				Actor* src = game->selected[0];
+				src->SetSpellResRef(TestSpell);
+				src->CastSpell(GetHoverObject(), false);
+				if (src->objects.LastSpellTarget) {
+					src->CastSpellEnd(0, false);
+				} else {
+					src->CastSpellPointEnd(0, false);
+				}
+			}
+			break;
+		case 'd': // detect a trap or door
+			if (over) {
+				if (overMe->Type == ST_DOOR) {
+					Scriptable::As<Door>(overMe)->TryDetectSecret(256, lastActorID);
+				}
+				over->DetectTrap(256, lastActorID);
+			}
+			break;
+		case 'e': // reverses pc order (useful for parties bigger than 6)
+			game->ReversePCs();
+			break;
+		// f
+		case 'g': // shows loaded areas and other game information
+			Log(LogLevel::Debug, "Game", "{}", game->dump());
+			break;
+		// h
+		case 'i': // interact trigger (from the original game)
+			if (!lastActor) {
+				lastActor = area->GetActor(gameMousePos, GA_DEFAULT);
+				if (!lastActor) break;
+			}
+			if (lastActor->GetStat(IE_MC_FLAGS) & MC_EXPORTABLE || lastActor->GetCurrentArea() != area) {
+				break;
+			}
+			int size;
+			size = game->GetPartySize(true);
+			if (size < 2) break;
+			for (int i = core->Roll(1, size, 0); i < 2 * size; i++) {
+				const Actor* target = game->GetPC(i % size, true);
+				if (target == lastActor) continue;
+				if (target->GetStat(IE_MC_FLAGS) & MC_EXPORTABLE) continue; // user generated pc
+				lastActor->HandleInteractV1(target);
+				break;
+			}
+			break;
+		case 'j': // teleports the selected actors
+			for (Actor* selectee : game->selected) {
+				selectee->ClearActions();
+				MoveBetweenAreasCore(selectee, core->GetGame()->CurrentArea, gameMousePos, -1, true);
+			}
+			break;
+		case 'k': // kicks out actor
+			if (lastActor && lastActor->InParty) {
+				lastActor->Stop();
+				lastActor->AddAction("LeaveParty()");
+			}
+			break;
+		case 'l': // play an animation (vvc/bam) over an actor
+			// the original engine was able to swap through all animations
+			if (lastActor) {
+				lastActor->AddAnimation(ResRef("S056ICBL"), 0, 0, 0);
+			}
+			break;
+		case 'M':
+			DumpActorInfo(ActorDump::Anims, area);
+			FlushLogs();
+			break;
+		case 'm': // prints a debug dump (ctrl-m in the original game too)
+			if (overMe && overMe->Type != ST_ACTOR) {
+				fmt::println("{}", overMe->dump());
+			} else if (lastActor) {
+				DumpActorInfo(ActorDump::Stats, area);
+			} else {
+				area->dump(false);
+			}
+			FlushLogs();
+			break;
+		case 'n': // prints a list of all the live actors in the area
+			area->dump(true);
+			FlushLogs();
+			break;
+		case 'o': // dump Scriptable's local vars (for Game see below)
+			if (lastActor) {
+				PrintCollection("locals", lastActor->locals);
+			} else if (overMe) {
+				PrintCollection("locals", overMe->locals);
+			} else {
+				PrintCollection("locals", area->locals);
+			}
+			break;
+		case 'p': // center on actor
+			screenFlags.Flip(ScreenFlags::CenterOnActor);
+			screenFlags.Flip(ScreenFlags::AlwaysCenter);
+			break;
+		case 'q': // joins actor to the party
+			if (lastActor && !lastActor->InParty) {
+				lastActor->Stop();
+				lastActor->AddAction("JoinParty()");
+			}
+			break;
+		case 'r': // resurrects actor
+			if (!lastActor) {
+				lastActor = area->GetActor(gameMousePos, GA_DEFAULT);
+			}
+			if (lastActor) {
+				auto fx = EffectQueue::CreateEffect(heal_ref, lastActor->GetStat(IE_MAXHITPOINTS), 0x30001, FX_DURATION_INSTANT_PERMANENT);
+				if (fx) {
+					core->ApplyEffect(std::move(fx), lastActor, lastActor);
+				}
+			}
+			break;
+		case 's': // switches through the stance animations
+			if (lastActor) {
+				lastActor->GetNextStance();
+			}
+			break;
+		case 't': // advances time by 1 hour
+			game->AdvanceTime(core->Time.hour_size);
+			break;
+		case 'u': // dump GameScript GLOBAL vars
+			PrintCollection("locals", core->GetGame()->locals);
+			break;
+		case 'U': // dump death vars
+			PrintCollection("kaputz", core->GetGame()->kaputz);
+			break;
+		case 'V': // dump GemRB vars like the game ini settings
+			PrintCollection("variables", core->GetDictionary());
+			break;
+		case 'v': // marks some of the map visited (random vision distance)
+			area->ExploreMapChunk(SearchmapPoint(gameMousePos), RAND(0, 29), 1);
+			break;
+		case 'w': // consolidates found ground piles under the pointed pc
+			area->MoveVisibleGroundPiles(gameMousePos);
+			break;
+		case 'x': // shows coordinates on the map
+			fmt::println("{}: {}", area->GetScriptName(), gameMousePos);
+			break;
+		case 'Y': // damages all enemies by 300 (resistances apply)
+			// mwahaha!
+			int i;
+			i = area->GetActorCount(false);
+			while (i--) {
+				Actor* victim = area->GetActor(i, false);
+				if (victim->Modified[IE_EA] == EA_ENEMY) {
+					auto newfx = EffectQueue::CreateEffect(damage_ref, 300, DAMAGE_MAGIC << 16, FX_DURATION_INSTANT_PERMANENT);
+					core->ApplyEffect(std::move(newfx), victim, victim);
+				}
+			}
+			// fallthrough
+		case 'y': // kills actor
+			if (lastActor) {
+				// using action so the actor is killed
+				// correctly (synchronisation)
+				lastActor->Stop();
+
+				auto newfx = EffectQueue::CreateEffect(damage_ref, 300, DAMAGE_MAGIC << 16, FX_DURATION_INSTANT_PERMANENT);
+				core->ApplyEffect(std::move(newfx), lastActor, lastActor);
+				if (!(lastActor->GetInternalFlag() & IF_REALLYDIED)) {
+					newfx = EffectQueue::CreateEffect(damage_ref, 300, DAMAGE_ACID << 16, FX_DURATION_INSTANT_PERMANENT);
+					core->ApplyEffect(std::move(newfx), lastActor, lastActor);
+					newfx = EffectQueue::CreateEffect(damage_ref, 300, DAMAGE_CRUSHING << 16, FX_DURATION_INSTANT_PERMANENT);
+					core->ApplyEffect(std::move(newfx), lastActor, lastActor);
+				}
+			} else if (!overMe) {
+				break;
+			} else if (overMe->Type == ST_CONTAINER) {
+				Scriptable::As<Container>(overMe)->SetContainerLocked(false);
+			} else if (overMe->Type == ST_DOOR) {
+				Scriptable::As<Door>(overMe)->SetDoorLocked(0, 0);
+			}
+			break;
+		case 'z': // shift through the avatar animations backward
+			if (lastActor) {
+				lastActor->GetPrevAnimation();
+			}
+			break;
+		case '1': // change paperdoll armour level
+			if (!lastActor) break;
+			lastActor->NewStat(IE_ARMOR_TYPE, 1, MOD_ADDITIVE);
+			break;
+		case '4': // show all traps and infopoints
+			DebugFlags ^= DEBUG_SHOW_INFOPOINTS;
+			Log(LogLevel::Message, "GameControl", "Show traps and infopoints {}", DebugFlags & DEBUG_SHOW_INFOPOINTS ? "ON" : "OFF");
+			break;
+		case '5':
+			DebugFlags &= ~DEBUG_SHOW_WALLS_ALL;
+			DebugFlags |= wallFlags[wallFlagIdx];
+			wallFlagIdx = (wallFlagIdx + 1) % wallFlags.size();
+			break;
+		case '6': // toggle between lightmap/heightmap/material/search
+			DebugFlags &= ~DEBUG_SHOW_MAPS_ALL;
+			DebugFlags |= flags[flagIdx];
+			flagIdx = (flagIdx + 1) % flags.size();
+
+			if (DebugFlags & DEBUG_SHOW_MAPS_ALL) {
+				// fog interferese with debugging the map
+				// you can manually reenable with ctrl+7
+				DebugFlags |= DEBUG_SHOW_FOG_ALL;
+			} else {
+				DebugFlags &= ~DEBUG_SHOW_FOG_ALL;
+				DebugPropVal = 0;
+			}
+			break;
+		case '7': // toggles fog of war
+			DebugFlags &= ~DEBUG_SHOW_FOG_ALL;
+			DebugFlags |= fogFlags[fogFlagIdx];
+			fogFlagIdx = (fogFlagIdx + 1) % fogFlags.size();
+			break;
+		default:
+			break;
+	}
+
+	// always consume the event regardless if a key matched or not
+	return true;
+}
 
 /** Key Release Event */
 bool GameControl::OnKeyRelease(const KeyboardEvent& key, unsigned short mod)
@@ -2453,6 +2893,10 @@ void GameControl::SetDisplayText(const String& text, unsigned int time)
 	DisplayText = text;
 }
 
+void GameControl::SetDisplayText(HCStrings text, unsigned int time)
+{
+	SetDisplayText(core->GetString(text, STRING_FLAGS::NONE), time);
+}
 
 void GameControl::ToggleAlwaysRun()
 {
@@ -2495,59 +2939,6 @@ Point GameControl::ConvertPointFromScreen(const Point& p) const
 	offset.y = (offset.y * scale) / 100;
 
 	return offset;
-}
-
-// GemRB GameControl::DrawSelf; the map and the markers over it go to the map's layers
-// (Video::SetMapLayer), on-screen text to the window
-/** Draws the Control on the Output Display */
-void GameControl::DrawSelf(const Region& screen, const Region& /*clip*/)
-{
-	const Game* game = core->GetGame();
-	Map* area = game->GetCurrentArea();
-	if (!area) return;
-
-	OutlineInfoPoints();
-	OutlineDoors();
-	OutlineContainers();
-
-	uint32_t tmpflags = DebugFlags;
-	if (EventMgr::ModState(GEM_MOD_ALT)) {
-		tmpflags |= DEBUG_SHOW_CONTAINERS | DEBUG_SHOW_DOORS;
-	}
-	//drawmap should be here so it updates fog of war
-	area->DrawMap(viewport, tmpflags); // leaves the layer above the fog open
-
-	DrawTrackingArrows();
-
-	if (lastActorID && !(DialogueFlags & DF_FREEZE_SCRIPTS)) {
-		const Actor* actor = GetLastActor();
-		if (actor) {
-			DrawArrowMarker(actor->Pos, ColorGreen);
-		}
-	}
-
-	// Draw selection rect
-	if (isSelectionRect) {
-		Region r = SelectionRect();
-		r.x -= viewport.origin.x;
-		r.y -= viewport.origin.y;
-		VideoDriver->DrawRect(r, ColorGreen, false);
-	}
-
-	VideoDriver->SetMapLayer(Video::MapLayer::None, viewport);
-
-	if (core->HasFeature(GFFlags::ONSCREEN_TEXT) && !DisplayText.empty()) {
-		Font::PrintColors colors = { displaymsg->GetColor(GUIColors::FLOAT_TXT_INFO), ColorBlack };
-		core->GetTextFont()->Print(screen, DisplayText, IE_FONT_ALIGN_CENTER | IE_FONT_ALIGN_MIDDLE, colors);
-		if (!(DialogueFlags & DF_FREEZE_SCRIPTS)) {
-			// just replicating original engine behaviour
-			if (DisplayTextTime == 0) {
-				SetDisplayText(u"", 0);
-			} else {
-				DisplayTextTime--;
-			}
-		}
-	}
 }
 
 }

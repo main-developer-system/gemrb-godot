@@ -424,6 +424,7 @@ bool IsWarrior(int actor);
 String SetCurrentDateTokens(const GemRB::PCStatsInfo& stat, bool plural = false);
 ScriptingGroup_t GetWindowPack();
 void SelectAllOnPress();
+void LocationPressed();
 void SetGamedaysAndHourToken();
 String SetFullDateTokens(int days, int hours, bool anded);
 void SetButtonAnchor(Button* btn, int x = 4, int y = 4);
@@ -686,6 +687,7 @@ void OnLoad();
 }
 
 namespace GUIOPT {
+void OpenQuitMsgWindow();
 void OpenVideoOptionsWindow();
 void OpenAudioOptionsWindow();
 void OpenGameplayOptionsWindow();
@@ -725,6 +727,7 @@ void UpdateMenuWindowControls();
 void AIPress(int toggle = 1);
 Button* InitOptionButton(Window* win, const char* index, bool hotKey = true);
 void RestPress();
+void OnLockViewPress();
 }
 
 namespace GUICommonWindows {
@@ -749,6 +752,8 @@ TopWinLoader CreateTopWinLoader(ScriptingId id, const char* pack, WindowLoaderFn
 namespace CommonWindow {
 void SetGameGUIHidden(bool hide);
 bool IsGameGUIHidden();
+void ToggleGUIHidden();
+void PortraitPanePress();
 }
 
 namespace MessageWindow {
@@ -769,6 +774,7 @@ void CloseContinueWindow();
 void NextDialogState();
 void OpenEndMessageWindow();
 void OpenContinueMessageWindow();
+void DeathWindow();
 }
 
 namespace Game {

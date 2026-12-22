@@ -98,6 +98,7 @@ Holder<Action> GenerateActionCore(const char* src, const char* str, unsigned sho
 Holder<Trigger> GenerateTriggerCore(const char* src, const char* str, int trIndex, int negate);
 unsigned int GetSpellDistance(const ResRef& spellRes, Scriptable* Sender, const Point& target = Point());
 unsigned int GetItemDistance(const ResRef& itemres, int header, float_t angle);
+void SetupWishCore(Scriptable* Sender, TableMgr::index_t column, int picks);
 void AmbientActivateCore(const Scriptable* Sender, const Holder<Action> parameters, bool flag);
 void PlaySequenceCore(Scriptable* Sender, const Holder<Action>& parameters, Animation::index_t value);
 void SpellCore(Scriptable* Sender, Holder<Action> parameters, int flags);

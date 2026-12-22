@@ -138,7 +138,7 @@ void SetupMenuWindowControls(Window* win, bool gears)
 	} else if (pst) { // pst has these three controls here instead of portrait pane
 		// (Un)Lock view on character
 		button = InitOptionButton(win, "Follow", false); // or 41648 Unlock ...
-		OnPress(button, [](Control*) { RunPending("MenuWindow", "OnLockViewPress"); });
+		OnPress(button, [](Control*) { OnLockViewPress(); });
 		// AI
 		button = InitOptionButton(win, "Toggle_AI");
 		OnPress(button, [](Control*) { AIPress(); });

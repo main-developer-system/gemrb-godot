@@ -20,6 +20,7 @@
 
 #include "PathFinder.h"
 
+#include "Actor.h"
 #include "BucketPriorityQueue.h"
 #include "Common.h"
 #include "Geometry.h"
@@ -789,6 +790,16 @@ bool PathFinder::IsLineWalkable(const PathMapFlags accumulatedFlags, const bool 
 	}
 	const PathMapFlags mask = PathMapFlags::PASSABLE | (areActorsBlocking ? PathMapFlags::UNMARKED : PathMapFlags::ACTOR);
 	return static_cast<bool>(accumulatedFlags & mask);
+}
+
+bool PathFinder::IsWalkableTo(const TileProps& tileProps, const Point& s, const Point& d, bool actorsAreBlocking, const Actor* caller)
+{
+	return IsWalkableTo(tileProps, s, d, actorsAreBlocking, caller ? caller->circleSize : 0);
+}
+
+PathMapFlags PathFinder::GetBlockedInLineTile(const TileProps& tileProps, const SearchmapPoint& s, const SearchmapPoint& d, bool stopOnImpassable, const Actor* caller)
+{
+	return GetBlockedInLineTile(tileProps, s, d, stopOnImpassable, caller ? caller->circleSize : 0);
 }
 
 bool PathFinder::IsWalkableTo(const TileProps& tileProps, const Point& s, const Point& d, bool actorsAreBlocking, int actorCircleSize)

@@ -231,7 +231,7 @@ void Interface::QuitGame(int BackToMain)
 	if (BackToMain) {
 		SetNextScript("Start");
 	}
-	// GSUpdate(true): GemRB's script update forcing has no counterpart here
+	GSUpdate(true);
 }
 
 void Interface::SetupLoadGame(Holder<SaveGame> sg, GAMVersion verOverride)

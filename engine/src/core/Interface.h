@@ -311,6 +311,14 @@ public:
 	Scriptable* GetCutSceneRunner() const { return CutSceneRunner; };
 	void SetCutSceneRunner(Scriptable* runner) { CutSceneRunner = runner; };
 	void SetCutSceneMode(bool active);
+	// GemRB Interface::GameLoop: one game update (or, paused, the camera and the fades only)
+	bool GSUpdate(bool update);
+	void GameLoop();
+	// the port's: how long an update lasts, when tests run the game faster (0: GemRB's)
+	tick_t updateInterval = 0;
+	tick_t GetUpdateInterval() const { return updateInterval ? updateInterval : 1000 / Time.ticksPerSec; }
+	void AskAndExit();
+	void DisableGameControl(bool disable) const;
 	bool InCutSceneMode(bool checkDialog = true) const;
 	void ApplySpell(const ResRef& spellRef, Actor* target, Scriptable* caster, int level) const;
 	void ApplySpellPoint(const ResRef& spellRef, Map* area, const Point& pos, Scriptable* caster, int level) const;
@@ -405,7 +413,11 @@ public:
 		int8_t EdgeScrollOffset = 5; // InterfaceConfig
 		int MouseFeedback = 0;
 		int GamepadSupport = 1;
+		bool CheatFlag = false;
 	} config;
+	/** CheatKey support */
+	void EnableCheatKeys(int Flag) { config.CheatFlag = Flag > 0; }
+	bool CheatEnabled() const { return config.CheatFlag; }
 
 	// Interface::SetEventFlag: GUI updates waiting for the next frame (EF_*)
 	void SetEventFlag(int flag) { EventFlag |= flag; }
@@ -492,9 +504,9 @@ public:
 	ResRef GameNameResRef = "baldur";
 	// GemRB Interface::saveGameAREExtractor: the save the game was loaded from
 	SaveGameAREExtractor saveGameAREExtractor;
-	// GemRB Interface::INIbeasts (pst's beast.ini); only its presence is asked
-	const IniFile* GetBeastsINI() const { return INIbeasts.get(); }
-	std::unique_ptr<IniFile> INIbeasts;
+	// GemRB Interface::INIbeasts (pst's beast.ini)
+	const DataFileMgr* GetBeastsINI() const { return INIbeasts.get(); }
+	PluginHolder<DataFileMgr> INIbeasts;
 	// GemRB Interface::GetCalendar (months.2da), made in Interface::Init
 	std::unique_ptr<Calendar> calendar;
 	const std::unique_ptr<Calendar>& GetCalendar() const { return calendar; }
@@ -565,6 +577,7 @@ public:
 	int ResolveStatBonus(const Actor* actor, const ResRef& tableName, ieDword flags = 0, int value = 0);
 	StringMap<std::vector<ieDword>> lists;
 	int SwapoutArea(Map* map) const;
+	void UpdateWorldMap(const ResRef& wmResRef);
 	int WriteGame(const path_t& folder);
 	int WriteWorldMap(const path_t& folder);
 	int CompressSave(const path_t& folder, bool overrideRunning);

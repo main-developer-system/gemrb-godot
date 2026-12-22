@@ -6,50 +6,11 @@
 
 namespace ie {
 
-int GameScript::CalendarDay(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CalendarDay");
-	return 0;
-}
-
-int GameScript::CalendarDayGT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CalendarDayGT");
-	return 0;
-}
-
-int GameScript::CalendarDayLT(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CalendarDayLT");
-	return 0;
-}
-
-int GameScript::CurrentAmmo(Scriptable* Sender, const Trigger* parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("CurrentAmmo");
-	return 0;
-}
-
 int GameScript::HasItemType(Scriptable* Sender, const Trigger* parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("HasItemType");
-	return 0;
-}
-
-int GameScript::INI(Scriptable* /*Sender*/, const Trigger* parameters)
-{
-	(void) parameters;
-	ReportUnported("INI");
 	return 0;
 }
 
@@ -60,79 +21,11 @@ void GameScript::CreateCreatureObject(Scriptable* Sender, Holder<Action> paramet
 	ReportUnported("CreateCreatureObject");
 }
 
-void GameScript::ExportParty(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("ExportParty");
-}
-
-void GameScript::IncrementKillStat(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("IncrementKillStat");
-}
-
-void GameScript::MarkSpellAndObject(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("MarkSpellAndObject");
-}
-
 void GameScript::MoveBetweenAreasEffect(Scriptable* Sender, Holder<Action> parameters)
 {
 	(void) Sender;
 	(void) parameters;
 	ReportUnported("MoveBetweenAreasEffect");
-}
-
-void GameScript::MoveToCampaign(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	(void) parameters;
-	ReportUnported("MoveToCampaign");
-}
-
-void GameScript::SetPCStatsTokens(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetPCStatsTokens");
-}
-
-void GameScript::SetNamelessDeath(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetNamelessDeath");
-}
-
-void GameScript::SetNamelessDeathParty(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetNamelessDeathParty");
-}
-
-void GameScript::SetupWish(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetupWish");
-}
-
-void GameScript::SetupWishObject(Scriptable* Sender, Holder<Action> parameters)
-{
-	(void) Sender;
-	(void) parameters;
-	ReportUnported("SetupWishObject");
-}
-
-void GameScript::SetWorldmap(Scriptable* /*Sender*/, Holder<Action> parameters)
-{
-	(void) parameters;
-	ReportUnported("SetWorldmap");
 }
 
 void GameScript::StartCutSceneEx(Scriptable* Sender, Holder<Action> parameters)
