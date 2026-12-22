@@ -29,6 +29,7 @@
 #include "GameControl.h"
 #include "Tooltip.h"
 #include "WindowManager.h"
+#include "script/ScriptEngine.h"
 
 #include <limits>
 
@@ -160,6 +161,10 @@ void Interface::Init(GameData& gd)
 	}
 
 	projServer = std::make_unique<ProjectileServer>();
+
+	// before any game loads: a creature or the world looks up its scripts as it is read
+	Log(LogLevel::Message, "Core", "Reading game script tables...");
+	InitializeIEScript(gd);
 
 	if (!config.UseAsLibrary) {
 		Log(LogLevel::Message, "Core", "Initializing keymap tables...");

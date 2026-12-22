@@ -11,7 +11,7 @@ struct ExtEntry {
 // GemRB core/ResourceManager.cpp TypeExt table (key-file range types only).
 constexpr ExtEntry kExts[] = {
 	{ RES_2DA, "2da" }, { RES_ACM, "acm" }, { RES_ARE, "are" }, { RES_BAM, "bam" },
-	{ RES_BCS, "bcs" }, { RES_BMP, "bmp" }, { RES_PNG, "png" }, { RES_CHR, "chr" },
+	{ RES_BCS, "bcs" }, { RES_BS, "bs" }, { RES_BMP, "bmp" }, { RES_PNG, "png" }, { RES_CHR, "chr" },
 	{ RES_CHU, "chu" }, { RES_CRE, "cre" }, { RES_DLG, "dlg" }, { RES_EFF, "eff" },
 	{ RES_GAM, "gam" }, { RES_IDS, "ids" }, { RES_INI, "ini" }, { RES_ITM, "itm" },
 	{ RES_MOS, "mos" }, { RES_MUS, "mus" }, { RES_MVE, "mve" }, { 0x007, "ogg" },

@@ -1389,6 +1389,21 @@ void MoveBetweenAreasCore(Actor* actor, const ResRef& area, const Point& positio
 		//we have to change the pathfinder
 		//to the target area if adjust==true
 		map2 = game->GetMap(area, false);
+		// ours: GemRB crashes when the game's data lacks the area (the BG2 demo's Minsc leaves
+		// for AR0406). The party stays where it is, a companion waits in that area all the
+		// same, anyone else is gone.
+		if (!map2) {
+			Log(LogLevel::Error, "GameScript", "Cannot move {} to missing area {}!", fmt::WideToChar { actor->GetShortName() }, area);
+			if (actor->InParty) return;
+			if (game->InStore(actor) < 0) {
+				actor->DestroySelf();
+				return;
+			}
+			if (map1) map1->RemoveActor(actor);
+			actor->AreaName = area;
+			actor->Pos = position;
+			return;
+		}
 		if (map1) {
 			map1->RemoveActor(actor);
 		}

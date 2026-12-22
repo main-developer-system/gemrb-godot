@@ -384,6 +384,7 @@ public:
 
 	bool Update(bool* continuing = NULL, bool* done = NULL);
 	void EvaluateAllBlocks(bool testConditions = false);
+	std::string DescribeMatches() const; // not in GemRB: the blocks whose conditions hold now, for the tests
 
 private: //Internal Functions
 	static int InParty(Scriptable* Sender, const Trigger* parameters, bool allowdead);

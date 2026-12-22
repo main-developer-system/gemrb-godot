@@ -87,6 +87,16 @@ bool GameScript::Update(bool* continuing, bool* done)
 	return continueExecution;
 }
 
+std::string GameScript::DescribeMatches() const
+{
+	if (!script) return "not found";
+	std::string out = std::to_string(script->responseBlocks.size()) + " blocks, last run " + std::to_string(int(lastResponseBlock)) + ", matching:";
+	for (size_t a = 0; a < script->responseBlocks.size(); a++) {
+		if (script->responseBlocks[a]->condition->Evaluate(MySelf)) out += " " + std::to_string(a);
+	}
+	return out;
+}
+
 // IE simply takes the first action's object for cutscene object
 // then adds these actions to its queue:
 // SetInterrupt(false), <actions>, SetInterrupt(true)

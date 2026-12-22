@@ -692,13 +692,17 @@ static std::unordered_map<uint64_t, std::shared_ptr<Script>> bcsCache[2];
 
 std::shared_ptr<Script> LoadScript(const ResRef& name, bool aiScript)
 {
-	if (!gamedata || name.IsEmpty()) return nullptr;
+	if (name.IsEmpty()) return nullptr;
+	if (!gamedata) {
+		Log(LogLevel::Error, "GameScript", std::string("Script asked for before the script engine started: ") + name.c_str());
+		return nullptr;
+	}
 	std::lock_guard<std::mutex> g(cacheLock);
 	auto& cache = bcsCache[aiScript];
 	auto it = cache.find(name.Key());
 	if (it != cache.end()) return it->second;
 	std::shared_ptr<Script> script;
-	if (auto stream = gamedata->RM().Get(name, aiScript ? TypeFromExt("bs") : RES_BCS)) {
+	if (auto stream = gamedata->RM().Get(name, aiScript ? RES_BS : RES_BCS)) {
 		script = ParseScript(*stream);
 	}
 	if (script) cache[name.Key()] = script; // GemRB caches only scripts that parsed

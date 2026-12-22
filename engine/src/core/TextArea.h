@@ -116,6 +116,12 @@ private:
 		SpanSelector(TextArea& ta, const std::vector<const String*>&, bool numbered, ContentContainer::Margin m = Margin());
 		~SpanSelector() override;
 
+		std::vector<String> Texts() const
+		{
+			std::vector<String> texts;
+			for (auto it = subViews.rbegin(); it != subViews.rend(); ++it) texts.push_back(static_cast<const TextContainer*>(*it)->Text());
+			return texts;
+		}
 		size_t NumOpts() const { return size; };
 		void MakeSelection(Option_t idx);
 		void SetOptionTint(Option_t idx, const Color& tint);
@@ -168,6 +174,7 @@ public:
 	int LineHeight() const;
 
 	void SetScrollbar(ScrollBar*);
+	std::vector<String> OptionTexts() const; // the port's, for tests: the choices on offer
 	void SetSelectOptions(const std::vector<SelectOption>&, bool numbered);
 
 	void SelectAvailableOption(Option_t idx);

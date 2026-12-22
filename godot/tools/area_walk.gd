@@ -11,6 +11,9 @@
 #       click=X,Y;X,Y... (area points GemRB's GameControl gets left clicks on, one each
 #       action=SLOT:ACTION (a GemRB script action run as that party member at tick 30, e.g.
 #         action=2:GiveItemCreate("SW1H01",Myself,1,0,0)); actiontick=N runs them at tick N
+#         @NAME clicks the nearest creature of that name; ?who:R lists what is within R of the hero,
+#         ?talk:N,N plays a conversation, ?actor:NAME dumps a creature, ?fog:X,Y its surroundings,
+#         ?SLOT:TRIGGER and ?=NAME:TRIGGER evaluate a trigger as that party member or creature
 #         sX,Y is a left click on a screen point (a GUI control), rX,Y a right click, hX,Y shift+left
 #       60 ticks after the area loads; the result is printed)
 extends Node2D
@@ -104,6 +107,11 @@ func _ready() -> void:
 					typed[clicks.size()] = xy
 					clicks.append(Vector2.ZERO)
 					screen_clicks.append(CONTROL)
+					continue
+				if xy.begins_with("@"): # an area click on the nearest creature of that name, wherever it is by then
+					typed[clicks.size()] = xy
+					clicks.append(Vector2.ZERO)
+					screen_clicks.append(0)
 					continue
 				if xy[0] in "tkpa?": # typed text, a GemRB key code, a picture to save, or aSLOT:ACTION
 					typed[clicks.size()] = xy
@@ -301,6 +309,7 @@ func _scripted_clicks() -> void:
 		if at.x < 0:
 			print("NO SUCH CONTROL; open windows:\n", "\n".join(area.describe_windows()))
 			clicks.clear() # the rest would go to the wrong window
+			get_tree().quit(1)
 			return
 		# cPACK:WINDOW:CONTROL:N clicks N times (a thief's skill points)
 		for n in int(f[3]) - 1 if f.size() > 3 else 0:
@@ -331,6 +340,20 @@ func _scripted_clicks() -> void:
 			var colon := what.find(":")
 			if what.begins_with("?store"): print(area.get_engine_state(what.substr(colon + 1)))
 			elif what.begins_with("?debug"): area.set_script_debug(int(what.substr(colon + 1))) # GemRB's script log
+			elif what.begins_with("?talk"): await _talk(what.substr(colon + 1).split(","))
+			elif what.begins_with("?who"): _who(int(what.substr(colon + 1)))
+			elif what.begins_with("?fog"): # ?fog:X,Y: around that point: . unexplored, o explored, V in view; upper line pairs: search flags
+				var at_fog := Vector2i(int(what.substr(colon + 1).get_slice(",", 0)), int(what.substr(colon + 1).get_slice(",", 1)))
+				for dy in range(-10, 11):
+					var line := ""
+					var flags := ""
+					for dx in range(-12, 13):
+						var q := at_fog + Vector2i(dx * 16, dy * 12)
+						line += "V" if area.is_visible_at(q) else ("o" if area.is_explored_at(q) else ".")
+						flags += "%03x " % area.get_search_flags(q)
+					print("fog ", line, "  ", flags)
+			elif what.begins_with("?actor"): print(area.describe_actor(what.substr(colon + 1)))
+			elif what.begins_with("?="): print("trigger ", what.substr(2), " is ", area.evaluate_trigger(what.substr(colon + 1), 0, what.substr(2, colon - 2)))
 			elif what.begins_with("?dialog"): print("dialog ", area.get_dialog_state())
 			else: print("trigger ", what.substr(1), " is ", area.evaluate_trigger(what.substr(colon + 1), int(what.substr(1, colon - 1))))
 		else: # kN[:MOD[:PART]]: a key code, Shift 1 Ctrl 2 Alt 4, part 1 press 2 release
@@ -342,12 +365,24 @@ func _scripted_clicks() -> void:
 	if on_screen:
 		await _screen_click(at, on_screen)
 		return
+	if typed.has(click_index - 1):
+		var target := _nearest(typed[click_index - 1].substr(1))
+		if target == null:
+			print("no creature ", typed[click_index - 1])
+			return
+		at = Vector2(target.get_map_position())
+	# a player scrolls there first: a point outside the window would scroll the view (its edges do)
+	var on_view: Vector2 = get_viewport().get_canvas_transform() * at
+	if not Rect2(100, 100, 1080, 520).has_point(on_view):
+		cam.position = at
+		for i in 2: await get_tree().process_frame
 	# a real mouse sends a stream of motion events; GemRB's window lets the first one after a
 	# click end the click's tracking (Window::DispatchMouseMotion), so send the approach too
-	for step in [Vector2(-8, -8), Vector2.ZERO]:
+	for step in [Vector2(-8, -8), Vector2(-4, -4), Vector2(-1, 0), Vector2.ZERO]:
 		var move := InputEventMouseMotion.new()
 		move.position = get_viewport().get_canvas_transform() * (at + step)
 		area.gemrb_mouse(move)
+		await get_tree().process_frame
 	# GemRB picks the cursor while drawing (GameControl::WillDraw); a click acts on it
 	for i in 3: await get_tree().process_frame
 	var cursor := area.get_gemrb_cursor()
@@ -490,6 +525,48 @@ func _actor_at(p: Vector2) -> IEActor:
 
 # a left click at an area point, as the mouse would make it: move there, press, release
 # a click on a screen point (GemRB's windows), with the motion before it
+# ?talk:1,2...: play the conversation from the keyboard: Enter for Continue and End Dialog,
+# these numbers for the choices in turn (then always 1); prints each step
+func _talk(choices: PackedStringArray) -> void:
+	var asked := 0
+	for step in 80:
+		var state: Dictionary = area.get_dialog_state()
+		if not state["in_dialog"]:
+			print("talk over after ", step, " steps at tick ", _now())
+			return
+		var options: PackedStringArray = state["options"]
+		if options.is_empty():
+			print("talk: ", str(state["message"]).right(200).replace("\n", " / "))
+			area.gemrb_key(0x86)
+		else:
+			var pick := int(choices[asked]) if asked < choices.size() else 1
+			asked += 1
+			print("talk choice ", pick, " of ", options)
+			area.gemrb_key(48 + pick)
+		var until := Time.get_ticks_msec() + 700
+		while Time.get_ticks_msec() < until: await get_tree().process_frame
+	print("TALK STUCK: ", area.get_dialog_state())
+
+# ?who:RADIUS: the creatures, doors, containers and exits near the hero
+func _nearest(creature: String) -> IEActor:
+	var me := Vector2(area.get_protagonist_position())
+	var best: IEActor = null
+	for e in area.get_area_actors():
+		if e is IEActor and e.get_creature_name() == creature:
+			if best == null or me.distance_to(e.get_map_position()) < me.distance_to(best.get_map_position()): best = e
+	return best
+
+func _who(radius: int) -> void:
+	var me: Vector2i = area.get_protagonist_position()
+	print("hero at ", me)
+	for list in [area.get_area_actors(), area.get_doors(), area.get_containers(), area.get_regions()]:
+		for e in list:
+			if e is IEActor:
+				if Vector2(e.get_map_position() - me).length() < radius: print("  near creature ", e.get_creature_name(), " at ", e.get_map_position())
+				continue
+			var p = e.get("pos", null)
+			if p != null and Vector2(p - me).length() < radius: print("  near ", str(e).left(260))
+
 func _screen_click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
 	for step in [Vector2(-8, -8), Vector2.ZERO]:
 		var move := InputEventMouseMotion.new()

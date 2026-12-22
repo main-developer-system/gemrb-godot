@@ -1313,17 +1313,40 @@ String IEArea::get_engine_state(const String& store) const
 	return out;
 }
 
+String IEArea::describe_actor(const String& name) const
+{
+	const ie::Actor* actor = map ? map->GetActor(ie::ieVariable(Std(name)), 0) : nullptr;
+	if (!actor && map) { // or by the name it shows
+		int i = map->GetActorCount(true);
+		while (i--) {
+			const ie::Actor* other = map->GetActor(i, true);
+			if (other->GetShortName() == ie::StringFromUtf8(Std(name))) actor = other;
+		}
+	}
+	if (!actor) return "no such creature";
+	std::string scripts;
+	for (const auto& script : actor->Scripts) {
+		if (script) scripts += std::string(script->GetName().c_str()) + ": " + script->DescribeMatches() + "\n";
+	}
+	const ie::GameControl* gc = ie::core->GetGameControl();
+	const ie::Point mouse = gc ? gc->GameMousePos() : ie::Point();
+	return vformat("at %d,%d tile centre %d,%d circle %d mouse %d,%d\n", actor->Pos.x, actor->Pos.y, actor->SMPos.ToNavmapCenter().x, actor->SMPos.ToNavmapCenter().y, actor->circleSize, mouse.x, mouse.y) +
+		vformat("ticks %d script ticks %d idle ticks %d unselectable %d explored %s visible %s invisible %s valid target %s party AI %s\n", actor->Ticks, actor->ScriptTicks, actor->IdleTicks, actor->UnselectableTimer, actor->GetCurrentArea()->IsExplored(actor->Pos), actor->GetCurrentArea()->IsVisible(actor->Pos), actor->IsInvisibleTo(nullptr), actor->ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED | GA_NO_HIDDEN), bool(ie::core->GetGame()->ControlStatus & CS_PARTY_AI)) +
+		String::utf8(scripts.c_str()) + String::utf8(actor->dump().c_str());
+}
+
 void IEArea::set_script_debug(int modes)
 {
 	ie::SetDebugMode(ie::DebugMode(modes));
 }
 
-int IEArea::evaluate_trigger(const String& trigger, int slot)
+int IEArea::evaluate_trigger(const String& trigger, int slot, const String& name)
 {
 	ie::Game* game = ie::core ? ie::core->GetGame() : nullptr;
 	if (!game) return -1;
 	ie::Holder<ie::Trigger> parsed = ie::GenerateTrigger(Std(trigger));
 	ie::Scriptable* who = game->FindPC(slot);
+	if (!name.is_empty()) who = map ? map->GetActor(ie::ieVariable(Std(name)), 0) : nullptr;
 	return parsed && who ? parsed->Evaluate(who) : -1;
 }
 
@@ -1346,7 +1369,10 @@ Dictionary IEArea::get_dialog_state() const
 	ie::GameControl* gc = ie::core ? ie::core->GetGameControl() : nullptr;
 	d["in_dialog"] = gc && gc->InDialog();
 	const ie::TextArea* ta = ie::core ? ie::core->GetMessageTextArea() : nullptr;
-	d["message"] = ta ? String::utf8(ie::MBStringFromString(ta->QueryText()).c_str()) : String();
+	PackedStringArray options;
+	if (ta) for (const ie::String& s : ta->OptionTexts()) options.push_back(String::utf8(ie::MBStringFromString(s).c_str()));
+	d["options"] = options;
+	d["message"] = ta && options.is_empty() ? String::utf8(ie::MBStringFromString(ta->QueryText()).c_str()) : String();
 	return d;
 }
 
@@ -1679,8 +1705,9 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_control_position", "pack", "window", "control"), &IEArea::get_control_position);
 	ClassDB::bind_method(D_METHOD("describe_windows"), &IEArea::describe_windows);
 	ClassDB::bind_method(D_METHOD("get_engine_state", "store"), &IEArea::get_engine_state);
+	ClassDB::bind_method(D_METHOD("describe_actor", "name"), &IEArea::describe_actor);
 	ClassDB::bind_method(D_METHOD("set_script_debug", "modes"), &IEArea::set_script_debug);
-	ClassDB::bind_method(D_METHOD("evaluate_trigger", "trigger", "slot"), &IEArea::evaluate_trigger);
+	ClassDB::bind_method(D_METHOD("evaluate_trigger", "trigger", "slot", "name"), &IEArea::evaluate_trigger, DEFVAL(String()));
 	ClassDB::bind_method(D_METHOD("run_action", "action", "slot"), &IEArea::run_action);
 	ClassDB::bind_method(D_METHOD("get_dialog_state"), &IEArea::get_dialog_state);
 	ClassDB::bind_method(D_METHOD("set_show_fog", "show"), &IEArea::set_show_fog);

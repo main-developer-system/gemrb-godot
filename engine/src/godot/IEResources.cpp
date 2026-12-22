@@ -68,7 +68,6 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	// AllStringsTagged = 0 every <TOKEN> would show raw. Treat such a table as bg1's and iwd's.
 	if (tlk && !tlk->HasTagMarks()) ie::core->SetFeature(ie::GFFlags::ALL_STRINGS_TAGGED);
 	if (tlk) ie::InstallTlkTokens(*tlk); // GemRB makes the TLKImporter (and its tokens) in Init
-	ie::InitializeIEScript(*gd);
 	return true;
 }
 

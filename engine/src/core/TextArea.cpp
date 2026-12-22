@@ -628,6 +628,11 @@ int TextArea::ContentHeight() const
 	return TextHeight() + OptionsHeight();
 }
 
+std::vector<String> TextArea::OptionTexts() const
+{
+	return selectOptions ? selectOptions->Texts() : std::vector<String>();
+}
+
 String TextArea::QueryText() const
 {
 	if (selectOptions) {

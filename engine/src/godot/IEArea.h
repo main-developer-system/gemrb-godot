@@ -70,8 +70,9 @@ public:
 	Vector2 get_control_position(const String& pack, int window, int control) const;
 	PackedStringArray describe_windows() const;
 	String get_engine_state(const String& store) const; // the tests': loaded areas, the fade, a store's stock
+	String describe_actor(const String& name) const; // the tests': where it is, and GemRB's own dump
 	void set_script_debug(int modes); // GemRB's DebugMode bits: 2 cutscenes, 8 actions, 16 triggers
-	int evaluate_trigger(const String& trigger, int slot); // the tests': 1, 0, or -1 if it does not parse
+	int evaluate_trigger(const String& trigger, int slot, const String& name = String()); // the tests': 1, 0, or -1 if it does not parse
 	bool run_action(const String& action, int slot);
 	Array get_regions() const; // {script_name, type, pos, click, destination, trapped, flags}
 	// debug outlines of doors, containers and regions (GemRB DEBUG_SHOW_DOORS etc.)
