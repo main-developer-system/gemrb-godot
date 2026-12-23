@@ -1,0 +1,109 @@
+diff -ru a/gemrb/CMakeLists.txt b/gemrb/CMakeLists.txt
+--- a/gemrb/CMakeLists.txt	2026-12-23 18:46:09
++++ b/gemrb/CMakeLists.txt	2026-12-23 18:46:09
+@@ -94,7 +94,7 @@
+ 		FILE(COPY ${SDL_FULL_PATH} DESTINATION ${BUNDLE_FRAMEWORK_PATH} FOLLOW_SYMLINK_CHAIN FILE_PERMISSIONS OWNER_READ OWNER_WRITE)
+ 		
+ 		# change the "install name" of the copied SDL
+-		ADD_CUSTOM_COMMAND(TARGET gemrb PRE_BUILD COMMAND ${CMAKE_INSTALL_NAME_TOOL} -id "@loader_path/../Frameworks/${SDL_BASENAME}" "${SDL_FULL_PATH}")
++		ADD_CUSTOM_COMMAND(TARGET gemrb PRE_BUILD COMMAND ${CMAKE_INSTALL_NAME_TOOL} -id "@loader_path/../Frameworks/${SDL_BASENAME}" "${BUNDLE_FRAMEWORK_PATH}/libSDL2-2.0.0.dylib")
+ 		IF(USE_SDLMIXER)
+ 			FILE(COPY "${SDL_MIXER_LIBRARIES}" DESTINATION ${BUNDLE_FRAMEWORK_PATH} FOLLOW_SYMLINK_CHAIN FILE_PERMISSIONS OWNER_READ OWNER_WRITE)
+ 		ENDIF()
+diff -ru a/gemrb/plugins/SDLVideo/SDL20Video.cpp b/gemrb/plugins/SDLVideo/SDL20Video.cpp
+--- a/gemrb/plugins/SDLVideo/SDL20Video.cpp	2026-12-23 18:46:09
++++ b/gemrb/plugins/SDLVideo/SDL20Video.cpp	2026-12-23 18:46:09
+@@ -133,7 +133,8 @@
+ 	}
+ #endif
+ 
+-	Uint32 winFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
++	// test hook: no window on the screen, no focus taken, no Dock icon
++	Uint32 winFlags = (getenv("GEMRB_STEPS") ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE;
+ #if USE_OPENGL_BACKEND
+ 	winFlags |= SDL_WINDOW_OPENGL;
+ 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+@@ -292,6 +293,75 @@
+ 	return new SDLTextureVideoBuffer(r.origin, tex, fmt, renderer);
+ }
+ 
++
++// ---- test hook of the comparison (not part of GemRB): takes steps from the file named in
++// GEMRB_STEPS, one a frame, as real SDL input; saves what is on the screen
++static void TestStep(SDL_Renderer* renderer, SDL_Window* window)
++{
++	static const char* path = getenv("GEMRB_STEPS");
++	if (!path) return;
++	static long at = 0;
++	static Uint32 until = 0;
++	if (SDL_GetTicks() < until) return;
++	FILE* f = fopen(path, "r");
++	if (!f) return;
++	fseek(f, at, SEEK_SET);
++	char line[512];
++	if (!fgets(line, sizeof(line), f) || !strchr(line, '\n')) { fclose(f); return; }
++	at = ftell(f);
++	fclose(f);
++	int x = 0, y = 0, n = 0;
++	char text[480] = "";
++	auto button = [&](Uint32 type, int b, int clicks) {
++		SDL_Event e {};
++		e.type = type;
++		e.button.windowID = SDL_GetWindowID(window);
++		e.button.button = Uint8(b);
++		e.button.state = type == SDL_MOUSEBUTTONDOWN ? SDL_PRESSED : SDL_RELEASED;
++		e.button.clicks = Uint8(clicks);
++		e.button.x = x;
++		e.button.y = y;
++		SDL_PushEvent(&e);
++	};
++	auto motion = [&]() {
++		SDL_Event e {};
++		e.type = SDL_MOUSEMOTION;
++		e.motion.windowID = SDL_GetWindowID(window);
++		e.motion.x = x;
++		e.motion.y = y;
++		SDL_PushEvent(&e);
++	};
++	if (sscanf(line, "wait %d", &n) == 1) until = SDL_GetTicks() + n;
++	else if (sscanf(line, "move %d %d", &x, &y) == 2) motion();
++	else if (sscanf(line, "down %d %d %d", &x, &y, &n) == 3) button(SDL_MOUSEBUTTONDOWN, n, 1);
++	else if (sscanf(line, "up %d %d %d", &x, &y, &n) == 3) button(SDL_MOUSEBUTTONUP, n, 1);
++	else if (sscanf(line, "key %d", &n) == 1) {
++		for (Uint32 type : { SDL_KEYDOWN, SDL_KEYUP }) {
++			SDL_Event e {};
++			e.type = type;
++			e.key.windowID = SDL_GetWindowID(window);
++			e.key.state = type == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
++			e.key.keysym.sym = n;
++			e.key.keysym.scancode = SDL_GetScancodeFromKey(n);
++			SDL_PushEvent(&e);
++		}
++	} else if (sscanf(line, "text %470[^\n]", text) == 1) {
++		SDL_Event e {};
++		e.type = SDL_TEXTINPUT;
++		snprintf(e.text.text, sizeof(e.text.text), "%s", text);
++		SDL_PushEvent(&e);
++	} else if (sscanf(line, "shot %470[^\n]", text) == 1) {
++		int w = 0, h = 0;
++		SDL_GetRendererOutputSize(renderer, &w, &h);
++		SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_BGR24);
++		SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_BGR24, s->pixels, s->pitch);
++		SDL_SaveBMP(s, text);
++		SDL_FreeSurface(s);
++	} else if (!strncmp(line, "quit", 4)) core->QuitFlag |= QF_KILL;
++	printf("step %u %s", SDL_GetTicks(), line);
++	fflush(stdout);
++}
++
+ void SDL20VideoDriver::SwapBuffers(VideoBuffers& buffers)
+ {
+ #if USE_OPENGL_BACKEND
+@@ -316,6 +386,7 @@
+ 
+ 	{
+ 		TRACY(ZoneScopedN("SDL_RenderPresent"));
++		TestStep(renderer, window);
+ 		SDL_RenderPresent(renderer);
+ 	}
+ #if USE_OPENGL_BACKEND
