@@ -62,10 +62,6 @@ var shooting := false
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
 func _ready() -> void:
-	# without a display the window has no size; the tests' clicks are for this one
-	if DisplayServer.get_name() == "headless":
-		get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
-		get_window().content_scale_size = Vector2i(1280, 800)
 	var root := ProjectSettings.globalize_path("res://").path_join("..")
 	res.open(root.path_join("external/bg2demo-game"), root.path_join("gemrb/gemrb"), "bg2")
 	add_child(area)

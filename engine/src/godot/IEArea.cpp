@@ -1257,6 +1257,8 @@ bool IEArea::start_menu(const Ref<IEResources>& res)
 	ie::core->QuitGame(0);
 	resources = res;
 	StartScreen(this);
+	// GemRB's Interface::Init makes its display with the saved setting
+	if (ie::core->GetDictionary().Get("Full Screen", 0)) video->SetFullscreenMode(true);
 	ie::core->SetNextScript("Start");
 	return true;
 }

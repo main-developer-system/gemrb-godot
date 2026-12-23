@@ -12,6 +12,7 @@
 #include "Geometry.h"
 #include "errors.h"
 
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
@@ -795,6 +796,14 @@ int GodotVideo::CreateDriverDisplay(const char*, bool)
 
 bool GodotVideo::SetFullscreenMode(bool set)
 {
+	// the window's size changes, not the game's screen: the project scales that to fit,
+	// as SDL20Video does with its logical size
+	auto* display = godot::DisplayServer::get_singleton();
+	if (set) {
+		display->window_set_mode(godot::DisplayServer::WINDOW_MODE_FULLSCREEN);
+	} else if (display->window_get_mode() == godot::DisplayServer::WINDOW_MODE_FULLSCREEN) {
+		display->window_set_mode(godot::DisplayServer::WINDOW_MODE_WINDOWED);
+	}
 	fullscreen = set;
 	return true;
 }
