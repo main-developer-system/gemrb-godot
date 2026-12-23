@@ -41,6 +41,7 @@ public:
 	int Init() override;
 	void SetWindowTitle(const char*) override {}
 	bool SetFullscreenMode(bool set) override;
+	float Veil() const; // for tests: how much a buffer's full-size rectangles cover, 0 to 1
 	bool ToggleGrabInput() override { return false; }
 	void CaptureMouse(bool) override {}
 	int GetDisplayRefreshRate() const override;

@@ -222,6 +222,9 @@ void StartScreen(Node* node)
 		scaledPicture->Fit();
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
+		// GemRB Interface::Interface applies these saved settings when it makes the display
+		video->SetGamma(int(ie::core->GetDictionary().Get("Brightness Correction", 0)), int(ie::core->GetDictionary().Get("Gamma Correction", 0)));
+		ie::core->ApplyTooltipDelay();
 		// GemRB's Main.py: the scroll bar every scrolling view is made from
 		if (ie::core->GetGUIScriptEngine()) ie::core->GetGUIScriptEngine()->RunFunction("Main", "Init");
 		// GemRB loads the game after the video driver, so the world map pictures (WMPImporter's
@@ -1377,6 +1380,7 @@ String IEArea::get_engine_state(const String& store) const
 	for (size_t i = 0; i < game->GetLoadedMapCount(); ++i) maps += String(i ? "," : "") + game->GetMap((unsigned int) (i))->GetScriptRef().c_str();
 	const ie::Color fade = ie::core->GetWindowManager()->FadeColor;
 	String out = vformat("areas %s fade %d,%d,%d,%d", maps, fade.r, fade.g, fade.b, fade.a);
+	if (video) out += vformat(" covered %d%%", int(video->Veil() * 100 + 0.5f));
 	if (ie::core->InCutSceneMode()) {
 		out += " cutscene";
 		// who still has something to do: the action's number in action.ids

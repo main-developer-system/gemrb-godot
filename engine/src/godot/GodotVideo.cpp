@@ -601,6 +601,7 @@ public:
 			cmds.clear();
 			keep.clear();
 			clearAll = true;
+			veil = 0;
 			return;
 		}
 		DrawCmd c;
@@ -623,6 +624,9 @@ public:
 	void Flush()
 	{
 		if (cmds.empty() && !clearAll) return;
+		for (const DrawCmd& c : cmds) {
+			if (c.kind == DrawCmd::Rect && c.dst.size.x >= rect.w && c.dst.size.y >= rect.h) veil += (1 - veil) * c.color.a;
+		}
 		const godot::Vector2i size(rect.w, rect.h);
 		if (size != lastSize) {
 			RS()->viewport_set_size(viewport, std::max(1, size.x), std::max(1, size.y));
@@ -633,6 +637,10 @@ public:
 		RS()->viewport_set_update_mode(viewport, RenderingServer::VIEWPORT_UPDATE_ONCE);
 		clearAll = false;
 	}
+
+	// for tests without a picture: how much of what is below the buffer its full-size
+	// rectangles have covered since it was last cleared (1 = all black, say)
+	float veil = 0;
 
 	RID viewport;
 	RID canvas;
@@ -874,6 +882,13 @@ static ie::PixelFormat WithShifts(ie::PixelFormat fmt)
 	return fmt;
 }
 
+float GodotVideo::Veil() const
+{
+	float most = 0;
+	for (const ie::VideoBuffer* b : buffers) most = std::max(most, static_cast<const GodotVideoBuffer*>(b)->veil);
+	return most;
+}
+
 void GodotVideo::AttachMap(RID areaItem)
 {
 	for (int i = 0; i < 2; ++i) {
@@ -895,6 +910,10 @@ void GodotVideo::ClearMap()
 
 void GodotVideo::SetMapLayer(MapLayer layer, const ie::Region& viewport)
 {
+	// GemRB draws the map over all of the game window's buffer, every frame. Here the map has
+	// its own layers, so what was drawn on the window before (a fade's black, on-screen text,
+	// a disabled window's shade) has to be cleared, or it stays on top of the map for good.
+	if (layer == MapLayer::BelowFog && drawingBuffer) drawingBuffer->Clear();
 	if (layer == mapLayer || !mapLayers[0]) return;
 	if (mapLayer == MapLayer::None) clipBeforeMap = screenClip;
 	else PopDrawingBuffer();
