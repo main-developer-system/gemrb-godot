@@ -174,7 +174,8 @@ public:
 	int LineHeight() const;
 
 	void SetScrollbar(ScrollBar*);
-	std::vector<String> OptionTexts() const; // the port's, for tests: the choices on offer
+	std::vector<String> OptionTexts() const;
+	String LogText() const; // everything written so far, choices left out (tests) // the port's, for tests: the choices on offer
 	void SetSelectOptions(const std::vector<SelectOption>&, bool numbered);
 
 	void SelectAvailableOption(Option_t idx);

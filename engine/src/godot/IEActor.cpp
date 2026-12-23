@@ -258,6 +258,7 @@ void IEActor::_bind_methods()
 	ClassDB::bind_static_method("IEActor", D_METHOD("is_game_paused"), &IEActor::is_game_paused);
 	ClassDB::bind_method(D_METHOD("walk_to", "dest", "run"), &IEActor::walk_to, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("stop"), &IEActor::stop);
+	ClassDB::bind_method(D_METHOD("is_dead"), &IEActor::is_dead);
 	ClassDB::bind_method(D_METHOD("is_moving"), &IEActor::is_moving);
 	ClassDB::bind_method(D_METHOD("get_map_position"), &IEActor::get_map_position);
 	ClassDB::bind_method(D_METHOD("get_path_points"), &IEActor::get_path_points);

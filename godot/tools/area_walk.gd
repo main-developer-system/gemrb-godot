@@ -45,6 +45,7 @@ var toggle_doors: PackedStringArray = []
 var trail: Array[Vector2i] = []  # trail=X,Y;X,Y: party[0] visits these first (fog test)
 var clicks: Array[Vector2] = []  # click=X,Y;X,Y: scripted left clicks through GemRB
 var screen_clicks: Array[int] = []  # click=sX,Y (left) or rX,Y (right): a screen point (a GUI button); 0 for an area point
+var keep_healed := false
 var next_click_tick := 60
 const TYPED := 101  # click=tTEXT types TEXT, kN presses GemRB key code N (134 is Return)
 var typed := {} # click index: "tTEXT" or "kN"
@@ -103,6 +104,7 @@ func _ready() -> void:
 			scripted = true
 			for xy in a.substr(6).split(";"):
 				var kind := 0
+				if xy == "": continue
 				if xy.begins_with("c"):
 					typed[clicks.size()] = xy
 					clicks.append(Vector2.ZERO)
@@ -352,6 +354,15 @@ func _scripted_clicks() -> void:
 						line += "V" if area.is_visible_at(q) else ("o" if area.is_explored_at(q) else ".")
 						flags += "%03x " % area.get_search_flags(q)
 					print("fog ", line, "  ", flags)
+			elif what.begins_with("?go"): await _go(what.substr(colon + 1).split(","))
+			elif what.begins_with("?heal"): # ?heal: once; ?heal:on keeps the party whole from here on
+				area.heal_party()
+				keep_healed = what.ends_with("on")
+			elif what.begins_with("?meet"): # ?meet: wait for someone to start talking, up to 1500 ticks
+				var until := _now() + 1500
+				while _now() < until and not area.get_dialog_state()["in_dialog"]: await get_tree().process_frame
+				print("met: ", area.get_dialog_state()["in_dialog"], " tick ", _now())
+			elif what.begins_with("?run"): area.run_gui_function(what.get_slice(":", 1), what.get_slice(":", 2)) # ?run:MODULE:FUNCTION
 			elif what.begins_with("?actor"): print(area.describe_actor(what.substr(colon + 1)))
 			elif what.begins_with("?="): print("trigger ", what.substr(2), " is ", area.evaluate_trigger(what.substr(colon + 1), 0, what.substr(2, colon - 2)))
 			elif what.begins_with("?dialog"): print("dialog ", area.get_dialog_state())
@@ -365,10 +376,17 @@ func _scripted_clicks() -> void:
 	if on_screen:
 		await _screen_click(at, on_screen)
 		return
-	if typed.has(click_index - 1):
+	var heap := {}
+	if typed.get(click_index - 1, "") == "@pile": # the fullest heap on the ground
+		for c in area.get_containers():
+			if c["pile"] and c["items"] > heap.get("items", 0): heap = c
+	if not heap.is_empty(): at = Vector2(heap["click"])
+	elif typed.has(click_index - 1):
 		var target := _nearest(typed[click_index - 1].substr(1))
 		if target == null:
 			print("no creature ", typed[click_index - 1])
+			next_click_tick = _now() + 30
+			last_click_frame = Engine.get_process_frames()
 			return
 		at = Vector2(target.get_map_position())
 	# a player scrolls there first: a point outside the window would scroll the view (its edges do)
@@ -390,9 +408,7 @@ func _scripted_clicks() -> void:
 	var door_was := area.is_door_open(door) if door != "" else false
 	gemrb_click(at)
 	_sync_selection()
-	var names := []
-	for a in selected: names.append(a.get_creature_name())
-	print("click ", at, " tick ", _now(), " cursor ", cursor, " door '", door, "' open ", door_was, " selected ", names)
+	print("click ", at, " tick ", _now(), " cursor ", cursor, " door '", door, "' open ", door_was, " selected ", area.get_selected_names())
 	next_click_tick = _now() + 90
 	last_click_frame = Engine.get_process_frames()
 	if door != "": _report_door_later(door, door_was)
@@ -449,6 +465,7 @@ func _count_cost() -> void:
 	cost_worst = maxf(cost_worst, ms)
 
 func _process(delta: float) -> void:
+	if keep_healed: area.heal_party()
 	if area.paused: paused_ms += delta * 1000.0
 	_count_cost()
 	_tick_shot()
@@ -541,6 +558,7 @@ func _talk(choices: PackedStringArray) -> void:
 		else:
 			var pick := int(choices[asked]) if asked < choices.size() else 1
 			asked += 1
+			print("talk: ", str(state["message"]).right(200).replace("\n", " / "))
 			print("talk choice ", pick, " of ", options)
 			area.gemrb_key(48 + pick)
 		var until := Time.get_ticks_msec() + 700
@@ -548,11 +566,37 @@ func _talk(choices: PackedStringArray) -> void:
 	print("TALK STUCK: ", area.get_dialog_state())
 
 # ?who:RADIUS: the creatures, doors, containers and exits near the hero
+# ?go:X,Y the selected party is clicked there; ends on arrival, standing still, a conversation, or 1500 ticks
+func _go(xy: PackedStringArray) -> void:
+	var goal := Vector2(float(xy[0]), float(xy[1]))
+	cam.position = goal
+	for i in 2: await get_tree().process_frame
+	for step in [Vector2(-8, -8), Vector2(-4, -4), Vector2(-1, 0), Vector2.ZERO]:
+		var move := InputEventMouseMotion.new()
+		move.position = get_viewport().get_canvas_transform() * (goal + step)
+		area.gemrb_mouse(move)
+		await get_tree().process_frame
+	for i in 3: await get_tree().process_frame
+	var cursor := area.get_gemrb_cursor()
+	gemrb_click(goal)
+	var last := Vector2i(-1, -1)
+	var still := 0
+	var until := _now() + 1500
+	var talking := false
+	while _now() < until and not talking:
+		for i in 10: await get_tree().process_frame
+		talking = area.get_dialog_state()["in_dialog"]
+		var here: Vector2i = area.get_protagonist_position()
+		still = still + 1 if here == last else 0
+		last = here
+		if still > 20: break
+	print("went to ", goal, " cursor ", cursor, ": hero at ", area.get_protagonist_position(), " tick ", _now(), " in dialog ", talking, " area ", area.get_are_name())
+
 func _nearest(creature: String) -> IEActor:
 	var me := Vector2(area.get_protagonist_position())
 	var best: IEActor = null
 	for e in area.get_area_actors():
-		if e is IEActor and e.get_creature_name() == creature:
+		if e is IEActor and e.get_creature_name() == creature and not e.is_dead():
 			if best == null or me.distance_to(e.get_map_position()) < me.distance_to(best.get_map_position()): best = e
 	return best
 
@@ -562,7 +606,7 @@ func _who(radius: int) -> void:
 	for list in [area.get_area_actors(), area.get_doors(), area.get_containers(), area.get_regions()]:
 		for e in list:
 			if e is IEActor:
-				if Vector2(e.get_map_position() - me).length() < radius: print("  near creature ", e.get_creature_name(), " at ", e.get_map_position())
+				if Vector2(e.get_map_position() - me).length() < radius: print("  near creature ", e.get_creature_name(), " at ", e.get_map_position(), " DEAD" if e.is_dead() else "")
 				continue
 			var p = e.get("pos", null)
 			if p != null and Vector2(p - me).length() < radius: print("  near ", str(e).left(260))

@@ -633,6 +633,11 @@ std::vector<String> TextArea::OptionTexts() const
 	return selectOptions ? selectOptions->Texts() : std::vector<String>();
 }
 
+String TextArea::LogText() const
+{
+	return textContainer ? textContainer->Text() : String();
+}
+
 String TextArea::QueryText() const
 {
 	if (selectOptions) {

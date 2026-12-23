@@ -53,6 +53,7 @@ public:
 	{
 		if (actor) actor->Stop();
 	}
+	bool is_dead() const { return actor && (actor->GetStat(IE_STATE_ID) & STATE_DEAD); }
 	bool is_moving() const { return actor && actor->InMove(); }
 	Vector2i get_map_position() const { return actor ? Vector2i(actor->Pos.x, actor->Pos.y) : Vector2i(); }
 	PackedVector2Array get_path_points() const;

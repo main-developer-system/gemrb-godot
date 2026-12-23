@@ -70,6 +70,9 @@ public:
 	Vector2 get_control_position(const String& pack, int window, int control) const;
 	PackedStringArray describe_windows() const;
 	String get_engine_state(const String& store) const; // the tests': loaded areas, the fade, a store's stock
+	PackedStringArray get_selected_names() const; // the game's own selection
+	void heal_party(); // tests: full hit points for everyone, without touching what they are doing
+	void run_gui_function(const String& module, const String& function); // a GemRB GUI script function by name
 	String describe_actor(const String& name) const; // the tests': where it is, and GemRB's own dump
 	void set_script_debug(int modes); // GemRB's DebugMode bits: 2 cutscenes, 8 actions, 16 triggers
 	int evaluate_trigger(const String& trigger, int slot, const String& name = String()); // the tests': 1, 0, or -1 if it does not parse

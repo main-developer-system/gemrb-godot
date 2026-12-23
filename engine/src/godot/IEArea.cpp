@@ -1313,6 +1313,26 @@ String IEArea::get_engine_state(const String& store) const
 	return out;
 }
 
+void IEArea::heal_party()
+{
+	ie::Game* game = ie::core ? ie::core->GetGame() : nullptr;
+	for (int i = 0; game && i < game->GetPartySize(false); ++i) game->GetPC(i, false)->Heal(0);
+}
+
+PackedStringArray IEArea::get_selected_names() const
+{
+	PackedStringArray out;
+	if (const ie::Game* game = ie::core->GetGame()) {
+		for (const ie::Actor* actor : game->selected) out.push_back(String(actor->GetScriptName().c_str()));
+	}
+	return out;
+}
+
+void IEArea::run_gui_function(const String& module, const String& function)
+{
+	ie::core->GetGUIScriptEngine()->RunFunction(Std(module).c_str(), Std(function).c_str());
+}
+
 String IEArea::describe_actor(const String& name) const
 {
 	const ie::Actor* actor = map ? map->GetActor(ie::ieVariable(Std(name)), 0) : nullptr;
@@ -1372,7 +1392,7 @@ Dictionary IEArea::get_dialog_state() const
 	PackedStringArray options;
 	if (ta) for (const ie::String& s : ta->OptionTexts()) options.push_back(String::utf8(ie::MBStringFromString(s).c_str()));
 	d["options"] = options;
-	d["message"] = ta && options.is_empty() ? String::utf8(ie::MBStringFromString(ta->QueryText()).c_str()) : String();
+	d["message"] = ta ? String::utf8(ie::MBStringFromString(ta->LogText()).c_str()) : String();
 	return d;
 }
 
@@ -1705,6 +1725,9 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_control_position", "pack", "window", "control"), &IEArea::get_control_position);
 	ClassDB::bind_method(D_METHOD("describe_windows"), &IEArea::describe_windows);
 	ClassDB::bind_method(D_METHOD("get_engine_state", "store"), &IEArea::get_engine_state);
+	ClassDB::bind_method(D_METHOD("run_gui_function", "module", "function"), &IEArea::run_gui_function);
+	ClassDB::bind_method(D_METHOD("heal_party"), &IEArea::heal_party);
+	ClassDB::bind_method(D_METHOD("get_selected_names"), &IEArea::get_selected_names);
 	ClassDB::bind_method(D_METHOD("describe_actor", "name"), &IEArea::describe_actor);
 	ClassDB::bind_method(D_METHOD("set_script_debug", "modes"), &IEArea::set_script_debug);
 	ClassDB::bind_method(D_METHOD("evaluate_trigger", "trigger", "slot", "name"), &IEArea::evaluate_trigger, DEFVAL(String()));
