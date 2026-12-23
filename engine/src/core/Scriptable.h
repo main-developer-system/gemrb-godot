@@ -235,6 +235,10 @@ struct StoredObjects {
 	ieDword LastSpellOnMe = 0xffffffff; // last spell cast on this scriptable
 };
 
+// Not in GemRB: creature variable that keeps a Deactivate()d creature hidden through saves and
+// area changes. GemRB forgets it, so BG2's lamp genie would show up without his lamp.
+inline constexpr const char* HIDDEN_LOCAL = "GEM_HIDDEN";
+
 class Scriptable {
 public:
 	explicit Scriptable(ScriptableType type);

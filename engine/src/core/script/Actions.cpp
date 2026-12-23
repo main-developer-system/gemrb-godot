@@ -2777,6 +2777,8 @@ void GameScript::Activate(Scriptable* Sender, Holder<Action> parameters)
 	}
 	if (tar->Type == ST_ACTOR) {
 		tar->Unhide();
+		// zero, not gone: the creature may still carry the saved 1 as an effect
+		if (tar->locals.find(HIDDEN_LOCAL) != tar->locals.cend()) tar->locals[HIDDEN_LOCAL] = 0;
 		return;
 	}
 
@@ -2803,6 +2805,7 @@ void GameScript::Deactivate(Scriptable* Sender, Holder<Action> parameters)
 	}
 	if (tar->Type == ST_ACTOR) {
 		tar->Hide();
+		tar->locals[HIDDEN_LOCAL] = 1; // creature locals are saved, the hidden flag is not
 		return;
 	}
 	//PST allows deactivating of containers

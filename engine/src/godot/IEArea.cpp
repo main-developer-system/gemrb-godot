@@ -1213,6 +1213,7 @@ Array IEArea::get_containers() const
 		e["items"] = int64_t(ct->inventory.GetSlotCount());
 		e["flags"] = int64_t(ct->Flags);
 		e["trapped"] = ct->Trapped != 0;
+		e["detected"] = bool(ct->TrapDetected);
 		e["pile"] = ct->containerType == IE_CONTAINER_PILE;
 		out.push_back(e);
 	}
@@ -1417,6 +1418,7 @@ Array IEArea::get_regions() const
 		e["click"] = inside_point(ip->outline.get(), ip->Pos);
 		e["destination"] = String(ip->Destination.c_str());
 		e["trapped"] = ip->Trapped != 0;
+		e["detected"] = bool(ip->TrapDetected);
 		e["flags"] = int64_t(ip->Flags);
 		// the floating text GemRB shows over an info region when clicked
 		e["text_showing"] = ip->overHead.IsDisplaying();

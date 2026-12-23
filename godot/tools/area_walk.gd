@@ -94,6 +94,7 @@ func _ready() -> void:
 		if a == "menu=1": menu = true
 		if a.begins_with("ticks="): demo_ticks = int(a.substr(6))
 		if a == "outdoor=1": outdoor = true
+		if a == "end=1": end_after_clicks = true # quit once the last click= step is done
 		if a.begins_with("tps="): area.ticks_per_second = int(a.substr(4))
 		if a == "walls=1": area.show_walls = true
 		if a == "objects=1": area.show_objects = true
@@ -288,6 +289,7 @@ func _print_watched(when: String) -> void:
 		print("stat ", w, " ", when, ": ", area.get_pc_stat(int(p[0]), int(p[1]), false), " (base ", area.get_pc_stat(int(p[0]), int(p[1]), true), ")")
 
 # the click script's clock: game ticks, or real time from the main menu (no game there)
+var end_after_clicks := false
 var paused_ms := 0.0 # the clicks go on while the game is paused
 func _now() -> int:
 	if menu: return Time.get_ticks_msec() * area.ticks_per_second / 1000
@@ -677,7 +679,9 @@ func _record(path: String, seconds: float) -> void:
 	effect.format = AudioStreamWAV.FORMAT_16_BITS
 	AudioServer.add_bus_effect(0, effect)
 	effect.set_recording_active(true)
-	await get_tree().create_timer(seconds).timeout
+	var stop_at := Time.get_ticks_msec() + int(seconds * 1000)
+	while Time.get_ticks_msec() < stop_at and not (end_after_clicks and click_index > 0 and clicks.is_empty() and _now() >= next_click_tick):
+		await get_tree().process_frame
 	var heard := effect.get_recording()
 	effect.set_recording_active(false)
 	if heard == null:
