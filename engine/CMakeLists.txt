@@ -30,12 +30,13 @@ if(GEMRB_BUILD_EXTENSION)
 	set(GODOTCPP_API_VERSION "4.7" CACHE STRING "" FORCE)
 	add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/godot-cpp ${CMAKE_BINARY_DIR}/godot-cpp)
 	file(GLOB EXT_SOURCES CONFIGURE_DEPENDS src/godot/*.cpp)
+	set(GEMRB_GODOT_BIN ${CMAKE_CURRENT_SOURCE_DIR}/../godot/bin CACHE PATH "where the extension is written (another place keeps the playable copy as it is)")
 	add_library(gemrb SHARED ${EXT_SOURCES})
 	target_link_libraries(gemrb PRIVATE iecore godot::cpp)
 	set_target_properties(gemrb PROPERTIES
 		PREFIX "lib"
 		OUTPUT_NAME "gemrb"
-		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../godot/bin)
+		LIBRARY_OUTPUT_DIRECTORY ${GEMRB_GODOT_BIN})
 endif()
 
 add_executable(image_tests tests/image_tests.cpp)
@@ -60,3 +61,5 @@ add_executable(sound_tests tests/sound_tests.cpp)
 target_link_libraries(sound_tests PRIVATE iecore)
 add_executable(matching_tests tests/matching_tests.cpp)
 target_link_libraries(matching_tests PRIVATE iecore)
+add_executable(movie_tests tests/movie_tests.cpp)
+target_link_libraries(movie_tests PRIVATE iecore)

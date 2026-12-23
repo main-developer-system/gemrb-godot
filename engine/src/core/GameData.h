@@ -134,6 +134,8 @@ private:
 	void AddLOS(int destx, int desty, int slot);
 };
 
+class MoviePlayer;
+
 class GameData {
 public:
 	// GemRB GameData::GetEffect: an EFF resource, cached (InterfaceRules.cpp)
@@ -263,6 +265,8 @@ public:
 	// a sound by name, or by folder/name under the game's sounds folder (IWD2's sound sets)
 	ResourceHolder<SoundMgr> SoundHolder(const std::string& name, bool silent) const;
 	bool SoundExists(const std::string& name) const;
+	// a movie, by the player for its type (GetResourceHolder<MoviePlayer>)
+	std::shared_ptr<MoviePlayer> MovieHolder(const ResRef& name) const;
 	ResourceHolder<PalettedImageMgr> PalettedHolder(const ResRef& name, bool silent) const;
 	// GemRB GameData::GetPalette: the palette of a (BMP) image, cached.
 	std::shared_ptr<Palette> GetPalette(const ResRef& ref); // GemRB returns Holder<Palette>

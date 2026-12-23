@@ -21,6 +21,7 @@
 #include <godot_cpp/variant/vector4.hpp>
 
 #include <algorithm>
+#include <cstdarg>
 #include <cstdlib>
 #include <cstring>
 #include <map>
@@ -372,7 +373,7 @@ public:
 
 	void CopyPixels(const ie::Region&, const void*, const int*, ...) override
 	{
-		ReportOnce("VideoBuffer::CopyPixels (movies)");
+		ReportOnce("VideoBuffer::CopyPixels on a drawing buffer");
 	}
 
 	std::vector<DrawCmd> cmds;
@@ -569,7 +570,7 @@ private:
 };
 
 // GemRB SDLTextureVideoBuffer: a target texture that keeps its pixels until cleared
-class GodotVideoBuffer final : public DrawTarget {
+class GodotVideoBuffer : public DrawTarget {
 public:
 	GodotVideoBuffer(const ie::Region& r, RID parentViewport)
 		: DrawTarget(r)
@@ -637,6 +638,78 @@ public:
 	RID texture;
 	godot::Vector2i lastSize { -1, -1 };
 	bool clearAll = true; // a new target starts transparent
+};
+
+// a movie's picture: GemRB's SDL streaming texture in the movie's own pixel format, here
+// converted to RGBA. A playing movie is the only thing drawn, so what Godot draws below
+// GemRB's screen (the map) is covered in black, the color GemRB clears the screen to.
+class MovieBuffer final : public GodotVideoBuffer {
+public:
+	MovieBuffer(const ie::Region& r, RID parentViewport, ie::Video::BufferFormat fmt)
+		: GodotVideoBuffer(r, parentViewport), format(fmt)
+	{
+		rgba.resize(int64_t(std::max(1, r.w)) * std::max(1, r.h) * 4);
+		Clear(ie::Region(0, 0, r.w, r.h));
+	}
+	~MovieBuffer() noexcept override
+	{
+		if (!gAlive) new godot::Ref<godot::ImageTexture>(std::move(picture)); // left to the exit
+	}
+
+	void Clear(const ie::Region&) override
+	{
+		uint8_t* o = rgba.ptrw();
+		for (int64_t i = 0; i < rgba.size(); ++i) o[i] = (i & 3) == 3 ? 255 : 0;
+	}
+
+	// the 16 bit pixels are RGB555; the 8 bit ones come with their Palette
+	void CopyPixels(const ie::Region& dest, const void* pixels, const int* pitch, ...) override
+	{
+		const ie::Palette* palette = nullptr;
+		if (format == ie::Video::BufferFormat::RGBPAL8) {
+			va_list args;
+			va_start(args, pitch);
+			palette = va_arg(args, const ie::Palette*);
+			va_end(args);
+		}
+		uint8_t* out = rgba.ptrw();
+		for (int y = 0; y < dest.h; ++y) {
+			if (dest.y + y < 0 || dest.y + y >= rect.h) continue;
+			for (int x = 0; x < dest.w; ++x) {
+				if (dest.x + x < 0 || dest.x + x >= rect.w) continue;
+				uint8_t* o = out + (size_t(dest.y + y) * size_t(rect.w) + size_t(dest.x + x)) * 4;
+				const size_t i = size_t(y) * size_t(dest.w) + size_t(x);
+				if (palette) {
+					const ie::Color c = (*palette)[static_cast<const uint8_t*>(pixels)[i]];
+					o[0] = c.r;
+					o[1] = c.g;
+					o[2] = c.b;
+				} else {
+					const uint16_t p = static_cast<const uint16_t*>(pixels)[i];
+					const auto wide = [](int v) { return uint8_t((v << 3) | (v >> 2)); };
+					o[0] = wide((p >> 10) & 31);
+					o[1] = wide((p >> 5) & 31);
+					o[2] = wide(p & 31);
+				}
+			}
+		}
+		godot::Ref<godot::Image> img = godot::Image::create_from_data(rect.w, rect.h, false, godot::Image::FORMAT_RGBA8, rgba);
+		if (picture.is_valid()) picture->update(img);
+		else picture = godot::ImageTexture::create_from_image(img);
+	}
+
+	bool RenderOnDisplay(void* display) const override
+	{
+		const RID screen = *static_cast<RID*>(display);
+		RS()->canvas_item_add_rect(screen, godot::Rect2(-16384, -16384, 32768, 32768), godot::Color(0, 0, 0, 1));
+		if (picture.is_valid()) RS()->canvas_item_add_texture_rect(screen, godot::Rect2(rect.x, rect.y, rect.w, rect.h), picture->get_rid());
+		return true;
+	}
+
+private:
+	ie::Video::BufferFormat format;
+	godot::PackedByteArray rgba;
+	godot::Ref<godot::ImageTexture> picture;
 };
 
 godot::Color ToGodot(const ie::Color& c)
@@ -745,8 +818,11 @@ void GodotVideo::SetGamma(int newBrightness, int newContrast)
 
 ie::VideoBuffer* GodotVideo::NewVideoBuffer(const ie::Region& r, BufferFormat fmt)
 {
-	if (fmt == BufferFormat::YV12 || fmt == BufferFormat::RGBPAL8 || fmt == BufferFormat::RGB555) {
-		ReportOnce("movie buffer formats");
+	if (fmt == BufferFormat::RGBPAL8 || fmt == BufferFormat::RGB555) {
+		return new MovieBuffer(r, mainViewport, fmt);
+	}
+	if (fmt == BufferFormat::YV12) {
+		ReportOnce("the BIK movies' buffer format");
 	}
 	return new GodotVideoBuffer(r, mainViewport);
 }

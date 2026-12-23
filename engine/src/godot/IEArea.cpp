@@ -32,6 +32,8 @@
 #include "TileOverlay.h"
 #include "TISImporter.h"
 
+#include <godot_cpp/classes/input.hpp>
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/canvas_layer.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
@@ -144,6 +146,10 @@ void StartScreen(Node* node)
 		StartSound(node);
 		// the loading window's bar moves while a game or an area loads, inside one Godot frame
 		ie::core->presentFrame = []() { RenderingServer::get_singleton()->force_draw(); };
+		ie::core->pollInput = []() {
+			DisplayServer::get_singleton()->process_events();
+			Input::get_singleton()->flush_buffered_events();
+		};
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
 		// GemRB's Main.py: the scroll bar every scrolling view is made from
@@ -463,6 +469,7 @@ static bool BlocksEvents(int mod)
 {
 	if (mod != 0) return false;
 	if (ie::core->GetDictionary().Get("AskAndExit", 2) == 1) return false; // asking to quit
+	if (ie::core->PlayingMovie()) return false; // a key or a click ends the movie
 	if (!ie::core->InCutSceneMode(false)) return false;
 	return !ie::core->IsFreezed();
 }

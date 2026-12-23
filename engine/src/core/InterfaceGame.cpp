@@ -97,7 +97,8 @@ void Interface::AskAndExit()
 	// if askExit is 1 then we are trying to quit a second time and should instantly do so
 	ieDword askExit = gamedata->vars.Get("AskAndExit", 0);
 
-	// GemRB stops a playing movie here: movies come with the video stage
+	// stop any movies, since they eat up events
+	StopMovie();
 
 	if (game && !askExit) {
 		SetPause(PauseState::On);

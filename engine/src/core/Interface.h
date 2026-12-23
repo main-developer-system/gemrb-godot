@@ -275,6 +275,8 @@ struct SlotType {
 	ResRef slotResRef;
 };
 
+class MoviePlayer;
+
 class Interface {
 public:
 	// GFFlags read by the game objects, from gemrb.ini [resources]
@@ -357,9 +359,12 @@ public:
 	std::unique_ptr<AudioPlayback> audioPlayback;
 	PluginHolder<MusicMgr> music;
 	std::vector<ieVariable> musiclist;
-	// GemRB Interface::PlayMovie: movies play through Godot from the video stage; until then
-	// each one is reported once and counts as not found (-1, as GemRB's missing movie)
+	// GemRB Interface::PlayMovie: plays to its end or until a key or click, then returns 0;
+	// -1 when there is no such movie
 	int PlayMovie(const ResRef& movieRef);
+	bool PlayingMovie() const;
+	void StopMovie() const;
+	std::shared_ptr<MoviePlayer> moviePlayer;
 	void ToggleViewsEnabled(bool enabled, const ScriptingGroup_t& group) const;
 
 	void Init(GameData& gd); // reads the features, starts the path scheduler
@@ -616,6 +621,7 @@ public:
 	void LoadProgress(int percent);
 	int loadProgress = 0;
 	std::function<void()> presentFrame;
+	std::function<void()> pollInput; // likewise for the input, while a movie plays
 
 	// InterfaceCharacters.cpp: the start screen and character creation's calls
 	void UpdateMasterScript();

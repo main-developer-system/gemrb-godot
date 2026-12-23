@@ -14,6 +14,7 @@
 #         @NAME clicks the nearest creature of that name; ?who:R lists what is within R of the hero,
 #         ?talk:N,N plays a conversation, ?actor:NAME dumps a creature, ?fog:X,Y its surroundings,
 #         ?SLOT:TRIGGER and ?=NAME:TRIGGER evaluate a trigger as that party member or creature
+#         ?later:MS:KEY presses a key MS from now, also while a movie plays
 #         sX,Y is a left click on a screen point (a GUI control), rX,Y a right click, hX,Y shift+left
 #       60 ticks after the area loads; the result is printed)
 extends Node2D
@@ -345,6 +346,7 @@ func _scripted_clicks() -> void:
 			if what.begins_with("?store"): print(area.get_engine_state(what.substr(colon + 1)))
 			elif what.begins_with("?debug"): area.set_script_debug(int(what.substr(colon + 1))) # GemRB's script log
 			elif what.begins_with("?talk"): await _talk(what.substr(colon + 1).split(","))
+			elif what.begins_with("?later"): _later(int(what.get_slice(":", 1)), int(what.get_slice(":", 2)))
 			elif what.begins_with("?who"): _who(int(what.substr(colon + 1)))
 			elif what.begins_with("?fog"): # ?fog:X,Y: around that point: . unexplored, o explored, V in view; upper line pairs: search flags
 				var at_fog := Vector2i(int(what.substr(colon + 1).get_slice(",", 0)), int(what.substr(colon + 1).get_slice(",", 1)))
@@ -720,6 +722,18 @@ func gemrb_click(at: Vector2) -> void:
 		b.pressed = down
 		b.position = screen
 		area.gemrb_mouse(b)
+
+# ?later:MS:KEY: a real key press MS from now, also while a movie holds the frame
+var _late_key := Thread.new()
+func _later(ms: int, key: int) -> void:
+	if _late_key.is_started(): _late_key.wait_to_finish()
+	_late_key.start(func():
+		OS.delay_msec(ms)
+		for down in [true, false]:
+			var e := InputEventKey.new()
+			e.keycode = key
+			e.pressed = down
+			Input.parse_input_event(e))
 
 func _unhandled_input(e: InputEvent) -> void:
 	if scripted and e is InputEventMouse: return # a scripted run ignores the real mouse
