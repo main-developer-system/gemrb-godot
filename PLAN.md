@@ -40,4 +40,6 @@ Remake the GemRB engine 1:1 in Godot, then build an original game on it.
    - [ ] Waiting: the Throne of Bhaal upgrade, importing from a saved game (GemRB has only its window)
 12. [ ] Audio: ACM/WAV, ambients, MUS music, voices, effects, interface sounds and reverb play (recorded from the running game without a speaker); not yet judged by ear. Waiting: OGG (Enhanced Editions only; needs the Vorbis library, so the user's OK)
 13. [ ] Movies (MVE/BIK), saving/loading (GAM/SAV), world map. Saving and loading done (2026-12-17): save and load screens, SAV archives, the ARE/CRE/EFF/STO/WMP/GAM writers, custom strings in saves; quick save works from its key (Q); the demo's Keymap.ini gives quick load no key. MVE movies play since 2026-12-23 (death, resting, intros; skipping works; not yet seen or heard by a person, subtitles untested). BIK movies remain: the demo has none to test with.
-14. [ ] Other game types (BG1, IWD, IWD2, PST, EE incl. PVRZ/BAM V2/MOS V2), parity testing
+14. [ ] Final comparison with GemRB on the BG2 data (parity testing), played at normal speed as a player would
+
+Parked (2026-12-23, agreed with the user): other game types (BG1, IWD, IWD2, PST, EE incl. PVRZ/BAM V2/MOS V2). Items marked "to 14" above that only those games need are parked with them.

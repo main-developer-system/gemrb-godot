@@ -39,6 +39,11 @@ int main(int argc, char** argv)
 	struct StopScheduler {
 		~StopScheduler() { core->Shutdown(); }
 	} stopScheduler;
+	// a start without a tps= setting, as a player's: fades and scripts stand still if this is 0
+	if (core->Time.ticksPerSec != 15 || core->GetUpdateInterval() != 66) {
+		std::printf("FAILED: the game does not run at its own 15 updates a second\n");
+		return 1;
+	}
 	if (!InitializeIEScript(gd)) return 1;
 
 	int files = 0, failed = 0, noWed = 0, problems = 0;

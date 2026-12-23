@@ -92,6 +92,7 @@ func _ready() -> void:
 		if a.begins_with("ticks="): demo_ticks = int(a.substr(6))
 		if a == "outdoor=1": outdoor = true
 		if a == "end=1": end_after_clicks = true # quit once the last click= step is done
+		if a.begins_with("pace="): pace = int(a.substr(5))
 		if a.begins_with("tps="): area.ticks_per_second = int(a.substr(4))
 		if a == "walls=1": area.show_walls = true
 		if a == "objects=1": area.show_objects = true
@@ -287,9 +288,10 @@ func _print_watched(when: String) -> void:
 
 # the click script's clock: game ticks, or real time from the main menu (no game there)
 var end_after_clicks := false
+var pace := 0  # pace=N: from the menu, N clicks' ticks a second, while the game keeps its own speed
 var paused_ms := 0.0 # the clicks go on while the game is paused
 func _now() -> int:
-	if menu: return Time.get_ticks_msec() * area.ticks_per_second / 1000
+	if menu: return Time.get_ticks_msec() * (pace if pace > 0 else area.ticks_per_second) / 1000
 	return area.get_game_ticks() + int(paused_ms * area.ticks_per_second / 1000.0)
 
 func _scripted_clicks() -> void:
@@ -345,6 +347,7 @@ func _scripted_clicks() -> void:
 			if what.begins_with("?store"): print(area.get_engine_state(what.substr(colon + 1)))
 			elif what.begins_with("?debug"): area.set_script_debug(int(what.substr(colon + 1))) # GemRB's script log
 			elif what.begins_with("?talk"): await _talk(what.substr(colon + 1).split(","))
+			elif what.begins_with("?tps"): area.ticks_per_second = int(what.substr(colon + 1)) # ?tps:15 is normal speed
 			elif what.begins_with("?later"): _later(int(what.get_slice(":", 1)), int(what.get_slice(":", 2)))
 			elif what.begins_with("?who"): _who(int(what.substr(colon + 1)))
 			elif what.begins_with("?fog"): # ?fog:X,Y: around that point: . unexplored, o explored, V in view; upper line pairs: search flags

@@ -134,6 +134,9 @@ bool Interface::ReadGameTimeTable()
 		return false;
 	}
 
+	// GemRB Interface::Interface: "the originals used double ticks for haste handling".
+	// Without it the global timer's fades never move on, and scripts wait for them.
+	Time.ticksPerSec = GetDictionary().Get("Maximum Frame Rate", 30) / 2;
 	Time.round_sec = table->QueryFieldUnsigned<unsigned int>("ROUND_SECONDS", "DURATION");
 	Time.turn_sec = table->QueryFieldUnsigned<unsigned int>("TURN_SECONDS", "DURATION");
 	Time.round_size = Time.round_sec * Time.defaultTicksPerSec;
