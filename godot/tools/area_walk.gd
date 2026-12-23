@@ -331,7 +331,10 @@ func _scripted_clicks() -> void:
 			RenderingServer.frame_post_draw.connect(func(): drawn[0] = true, CONNECT_ONE_SHOT)
 			var late := Time.get_ticks_msec() + 5000
 			while not drawn[0] and Time.get_ticks_msec() < late: await get_tree().process_frame
-			if drawn[0]: get_viewport().get_texture().get_image().save_png(what.substr(1))
+			if drawn[0]:
+				var shown: Image = area.get_shown_picture() # as the window shows it: scaled and smoothed
+				if shown: shown.save_png(what.substr(1))
+				print("picture ", what.substr(1), " ", shown.get_size() if shown else "none", " window ", get_window().size, " mode ", get_window().mode)
 			else: print("no frame drawn, picture skipped")
 		elif what.begins_with("t"): area.gemrb_text(what.substr(1))
 		elif what.begins_with("a"):

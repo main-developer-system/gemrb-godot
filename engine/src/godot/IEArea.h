@@ -67,6 +67,8 @@ public:
 	int open_window(const String& pack, int id, int position);
 	// GemRB's start: the main menu (Start.OnLoad), with no game loaded
 	bool start_menu(const Ref<IEResources>& res);
+	Ref<Image> get_shown_picture() const;
+	void fit_picture(); // before each frame: the picture fills the window
 	Vector2 get_control_position(const String& pack, int window, int control) const;
 	PackedStringArray describe_windows() const;
 	String get_engine_state(const String& store) const; // the tests': loaded areas, the fade, a store's stock

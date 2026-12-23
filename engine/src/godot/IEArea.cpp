@@ -42,7 +42,9 @@
 #include <godot_cpp/classes/rendering_server.hpp>
 #include <godot_cpp/classes/camera2d.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
+#include <godot_cpp/classes/image.hpp>
 #include <godot_cpp/classes/viewport.hpp>
+#include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/classes/shader.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/engine.hpp>
@@ -125,6 +127,70 @@ ie::Size ScreenSize(const Node* node)
 	return ie::Size(std::max(1, int(s.x)), std::max(1, int(s.y)));
 }
 
+// The finished picture on the window. SDL draws GemRB's screen to the window with
+// ScaleQuality "best", which is linear filtering; Godot's own copy to the window is always
+// nearest. So the main viewport is taken off the window, and a second viewport of the
+// window's size shows its texture, filtered.
+struct ScaledPicture {
+	RID viewport, canvas, item;
+	Window* window = nullptr;
+	Vector2i shownSize;
+	Transform2D shownFit;
+
+	void Start(Window* win)
+	{
+		RenderingServer* rs = RenderingServer::get_singleton();
+		window = win;
+		viewport = rs->viewport_create();
+		rs->viewport_set_disable_3d(viewport, true);
+		rs->viewport_set_update_mode(viewport, RenderingServer::VIEWPORT_UPDATE_ALWAYS);
+		rs->viewport_set_active(viewport, true);
+		canvas = rs->canvas_create();
+		rs->viewport_attach_canvas(viewport, canvas);
+		item = rs->canvas_item_create();
+		rs->canvas_item_set_parent(item, canvas);
+		rs->canvas_item_set_default_texture_filter(item, RenderingServer::CANVAS_ITEM_TEXTURE_FILTER_LINEAR);
+		// drawn after the main viewport, in the same frame
+		rs->viewport_set_parent_viewport(window->get_viewport_rid(), viewport);
+		rs->viewport_set_update_mode(window->get_viewport_rid(), RenderingServer::VIEWPORT_UPDATE_ALWAYS);
+	}
+
+	// before every frame (during movies too): Godot puts the main viewport back on the window
+	// whenever the window changes, and in this stretch mode it sends no signal for that
+	void Fit()
+	{
+		if (!window || !viewport.is_valid()) return;
+		const Vector2i size = window->get_size();
+		if (size.x <= 0 || size.y <= 0) return;
+		RenderingServer* rs = RenderingServer::get_singleton();
+		const Transform2D fit = window->get_final_transform();
+		rs->viewport_attach_to_screen(window->get_viewport_rid(), Rect2(), DisplayServer::INVALID_WINDOW_ID);
+		if (size == shownSize && fit == shownFit) return;
+		shownSize = size;
+		shownFit = fit;
+		const Rect2 all(Vector2(), size);
+		const Rect2 picture(fit.get_origin(), window->get_visible_rect().size * fit.get_scale());
+		rs->viewport_set_size(viewport, size.x, size.y);
+		rs->viewport_attach_to_screen(viewport, all, window->get_window_id());
+		rs->canvas_item_clear(item);
+		rs->canvas_item_add_rect(item, all, Color(0, 0, 0));
+		rs->canvas_item_add_texture_rect(item, picture, rs->viewport_get_texture(window->get_viewport_rid()));
+	}
+
+	void Stop()
+	{
+		RenderingServer* rs = RenderingServer::get_singleton();
+		if (!viewport.is_valid() || !rs) return;
+		for (RID* r : { &item, &canvas, &viewport }) {
+			rs->free_rid(*r);
+			*r = RID();
+		}
+		window = nullptr;
+		shownSize = Vector2i();
+	}
+};
+std::unique_ptr<ScaledPicture> scaledPicture; // made with the screen: Godot's types need Godot running
+
 // the video driver and the WindowManager, once: GemRB's Interface::Init makes them
 void StartScreen(Node* node)
 {
@@ -150,6 +216,10 @@ void StartScreen(Node* node)
 			DisplayServer::get_singleton()->process_events();
 			Input::get_singleton()->flush_buffered_events();
 		};
+		scaledPicture = std::make_unique<ScaledPicture>();
+		scaledPicture->Start(node->get_window());
+		RenderingServer::get_singleton()->connect("frame_pre_draw", Callable(node, "fit_picture"));
+		scaledPicture->Fit();
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
 		// GemRB's Main.py: the scroll bar every scrolling view is made from
@@ -1772,6 +1842,8 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("gemrb_text", "text"), &IEArea::gemrb_text);
 	ClassDB::bind_method(D_METHOD("gemrb_key", "key", "mod", "part"), &IEArea::gemrb_key, DEFVAL(0), DEFVAL(3));
 	ClassDB::bind_method(D_METHOD("gemrb_key_event", "event"), &IEArea::gemrb_key_event);
+	ClassDB::bind_method(D_METHOD("get_shown_picture"), &IEArea::get_shown_picture);
+	ClassDB::bind_method(D_METHOD("fit_picture"), &IEArea::fit_picture);
 	ClassDB::bind_method(D_METHOD("get_gemrb_cursor"), &IEArea::get_gemrb_cursor);
 	ClassDB::bind_method(D_METHOD("get_are_name"), &IEArea::get_are_name);
 	ClassDB::bind_method(D_METHOD("get_area_actors"), &IEArea::get_area_actors);
@@ -1796,8 +1868,23 @@ void IEArea::_bind_methods()
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "ticks_per_second"), "set_ticks_per_second", "get_ticks_per_second");
 }
 
+// for tests: what the window shows, at its own size
+Ref<Image> IEArea::get_shown_picture() const
+{
+	if (!scaledPicture || !scaledPicture->viewport.is_valid()) return Ref<Image>();
+	RenderingServer* rs = RenderingServer::get_singleton();
+	return rs->texture_2d_get(rs->viewport_get_texture(scaledPicture->viewport));
+}
+
+void IEArea::fit_picture()
+{
+	if (scaledPicture) scaledPicture->Fit();
+}
+
 IEArea::~IEArea()
 {
+	if (scaledPicture) scaledPicture->Stop();
+	scaledPicture.reset();
 	Clear();
 	RenderingServer* rs = RenderingServer::get_singleton();
 	if (!rs) return;
