@@ -46,8 +46,9 @@ Targets* GameScript::Myself(const Scriptable* Sender, Targets* parameters, int g
 		// just in case we're in the middle of a move
 		snd = core->GetGame()->GetActorByGlobalID(Sender->GetGlobalID());
 	}
-	// you are always visible to yourself
-	parameters->AddTarget(snd, 0, ga_flags & ~GA_NO_UNSCHEDULED);
+	// you are always visible to yourself. GemRB leaves GA_NO_HIDDEN in: an invisible creature then
+	// lost itself in See(NearestEnemyOf(Myself)), had no enemies, and stood there without attacking
+	parameters->AddTarget(snd, 0, ga_flags & ~(GA_NO_UNSCHEDULED | GA_NO_HIDDEN));
 	return parameters;
 }
 

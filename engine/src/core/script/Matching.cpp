@@ -100,6 +100,8 @@ static inline Targets* DoObjectFiltering(const Scriptable* Sender, Targets* tgts
 	return tgts;
 }
 
+static EffectRef fx_protection_creature_ref = { "Protection:Creature", -1 };
+
 static inline bool DoObjectChecks(const Map* map, const Scriptable* Sender, Actor* target, int& dist, bool ignoreinvis = false, const Object* oC = nullptr)
 {
 	dist = int(SquaredDistance(Sender, target)); // good enough for sorting actors, but we don't use it below
@@ -128,8 +130,20 @@ static inline bool DoObjectChecks(const Map* map, const Scriptable* Sender, Acto
 	// line of sight check
 	if (!map->IsVisibleLOS(Sender->SMPos, target->SMPos)) return false;
 
-	// GemRB also hides targets protected against the source's creature type
-	// (the Protection:Creature effect, stage 10)
+	// protection against creature
+	if (target->fxqueue.HasEffect(fx_protection_creature_ref)) {
+		// TODO: de-hardcode these (may not all be correct anyway)
+		ieDword idsStat[] = { IE_EA, IE_GENERAL, IE_RACE, IE_CLASS, IE_SPECIFIC, IE_SEX, IE_ALIGNMENT };
+		for (int i = 0; i < 7; i++) {
+			ieDword statValue = source->Modified[idsStat[i]];
+			if (idsStat[i] == IE_CLASS) {
+				statValue = source->GetActiveClass();
+			}
+			if (target->fxqueue.HasEffectWithParamPair(fx_protection_creature_ref, statValue, i + 2)) {
+				return false;
+			}
+		}
+	}
 
 	return true;
 }
@@ -730,7 +744,7 @@ Targets* XthNearestEnemyOf(Targets* parameters, int count, int gaFlags, bool far
 		// odd iwd2 detail for actors, turn off extra true seeing first (yes, permanently)
 		// only happened for *NearestEnemyOf and FarthestEnemyOf
 		if (origin->GetSafeStat(IE_MC_FLAGS) & MC_SEENPARTY && origin->GetSafeStat(IE_EA) > EA_NOTEVIL) {
-			origin->Modified[IE_MC_FLAGS] &= ~MC_SEENPARTY; // Actor::SetMCFlag(NAND), on BaseStats too once they exist
+			origin->SetMCFlag(MC_SEENPARTY, BitOp::NAND);
 		}
 
 		// also (re)enable visibility checks that were disabled in DoObjectFiltering

@@ -1334,16 +1334,22 @@ void IEArea::run_gui_function(const String& module, const String& function)
 	ie::core->GetGUIScriptEngine()->RunFunction(Std(module).c_str(), Std(function).c_str());
 }
 
+// for tests: a creature by its script name, or by the name it shows (the last one listed)
+static ie::Actor* FindByName(ie::Map* map, const String& name)
+{
+	if (!map) return nullptr;
+	ie::Actor* actor = map->GetActor(ie::ieVariable(Std(name)), 0);
+	int i = actor ? 0 : map->GetActorCount(true);
+	while (i--) {
+		ie::Actor* other = map->GetActor(i, true);
+		if (other->GetShortName() == ie::StringFromUtf8(Std(name))) actor = other;
+	}
+	return actor;
+}
+
 String IEArea::describe_actor(const String& name) const
 {
-	const ie::Actor* actor = map ? map->GetActor(ie::ieVariable(Std(name)), 0) : nullptr;
-	if (!actor && map) { // or by the name it shows
-		int i = map->GetActorCount(true);
-		while (i--) {
-			const ie::Actor* other = map->GetActor(i, true);
-			if (other->GetShortName() == ie::StringFromUtf8(Std(name))) actor = other;
-		}
-	}
+	const ie::Actor* actor = FindByName(map, name);
 	if (!actor) return "no such creature";
 	std::string scripts;
 	for (const auto& script : actor->Scripts) {
@@ -1358,6 +1364,7 @@ String IEArea::describe_actor(const String& name) const
 
 void IEArea::set_script_debug(int modes)
 {
+	ie::SetLogLevel(modes ? ie::LogLevel::Debug : ie::LogLevel::Message);
 	ie::SetDebugMode(ie::DebugMode(modes));
 }
 
@@ -1367,7 +1374,7 @@ int IEArea::evaluate_trigger(const String& trigger, int slot, const String& name
 	if (!game) return -1;
 	ie::Holder<ie::Trigger> parsed = ie::GenerateTrigger(Std(trigger));
 	ie::Scriptable* who = game->FindPC(slot);
-	if (!name.is_empty()) who = map ? map->GetActor(ie::ieVariable(Std(name)), 0) : nullptr;
+	if (!name.is_empty()) who = FindByName(map, name);
 	return parsed && who ? parsed->Evaluate(who) : -1;
 }
 

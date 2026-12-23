@@ -356,6 +356,9 @@ func _scripted_clicks() -> void:
 						line += "V" if area.is_visible_at(q) else ("o" if area.is_explored_at(q) else ".")
 						flags += "%03x " % area.get_search_flags(q)
 					print("fog ", line, "  ", flags)
+			elif what.begins_with("?fight"): await _fight(what.get_slice(":", 1), int(what.get_slice(":", 2)), what.get_slice(":", 3))
+			elif what.begins_with("?use"): print("used at ", what, " cursor ", await _travel_click(_container_point(what.substr(colon + 1).split(","))))
+			elif what.begins_with("?loot"): await _loot(what.substr(colon + 1).split(","))
 			elif what.begins_with("?go"): await _go(what.substr(colon + 1).split(","))
 			elif what.begins_with("?heal"): # ?heal: once; ?heal:on keeps the party whole from here on
 				area.heal_party()
@@ -593,6 +596,80 @@ func _go(xy: PackedStringArray) -> void:
 		last = here
 		if still > 20: break
 	print("went to ", goal, " cursor ", cursor, ": hero at ", area.get_protagonist_position(), " tick ", _now(), " in dialog ", talking, " area ", area.get_are_name())
+
+# the mouse travels to a map point as a player's would, then clicks; returns the cursor there
+func _travel_click(at: Vector2, only_cursor := -1) -> int:
+	cam.position = at
+	for i in 2: await get_tree().process_frame
+	for step in [Vector2(-8, -8), Vector2(-4, -4), Vector2(-1, 0), Vector2.ZERO]:
+		var move := InputEventMouseMotion.new()
+		move.position = get_viewport().get_canvas_transform() * (at + step)
+		area.gemrb_mouse(move)
+		await get_tree().process_frame
+	for i in 3: await get_tree().process_frame
+	var cursor := area.get_gemrb_cursor()
+	if only_cursor < 0 or cursor == only_cursor: gemrb_click(at)
+	return cursor
+
+# ?fight:NAMES:TICKS[:talk answers]: everyone attacks the nearest creature in view whose name matches
+# (NAMES like *Mephit|Duergar), again every 180 ticks, until none is within 600; talks are answered
+func _fight(names: String, ticks: int, answers: String) -> void:
+	var until := _now() + ticks
+	var quiet := 0
+	var skipped := {} # not attackable when tried (invisible, or hidden behind another): tried again later
+	while _now() < until and quiet < 4:
+		if area.get_dialog_state()["in_dialog"]: await _talk(answers.split(",", false))
+		var me := Vector2(area.get_protagonist_position())
+		var best: IEActor = null
+		for e in area.get_area_actors():
+			if not e is IEActor or e.is_dead() or not area.is_visible_at(e.get_map_position()): continue
+			var fits := false
+			for n in names.split("|"): fits = fits or String(e.get_creature_name()).match(n)
+			var far := me.distance_to(e.get_map_position())
+			if skipped.get(e, 0) > _now(): continue
+			if fits and far < 600 and (best == null or far < me.distance_to(best.get_map_position())): best = e
+		var next := _now() + 180
+		if best == null:
+			quiet += 1
+			next = _now() + 45
+		else:
+			quiet = 0
+			await _screen_click(area.get_control_position("GUIW10", 1, 7), MOUSE_BUTTON_LEFT)
+			next_click_tick = _now() + 1000000 # _screen_click released the queue
+			if not best.is_dead():
+				var who := best.get_creature_name()
+				var cursor := await _travel_click(Vector2(best.get_map_position()), 12)
+				print("attack ", who, " at ", best.get_map_position(), " cursor ", cursor, " tick ", _now())
+				if cursor != 12:
+					skipped[best] = _now() + 400
+					next = _now() + 10
+		while _now() < next: await get_tree().process_frame
+	print("fight over at tick ", _now(), " hero at ", area.get_protagonist_position(), "" if quiet >= 4 else " OUT OF TIME")
+
+# where a click finds the container that the area file puts at X,Y (?use:X,Y clicks there: a thief's target)
+func _container_point(xy: PackedStringArray) -> Vector2:
+	var at := Vector2(float(xy[0]), float(xy[1]))
+	for c in area.get_containers():
+		if Vector2i(c["pos"]) == Vector2i(at): return Vector2(c["click"])
+	return at
+
+# ?loot:X,Y (a container's position in the area file) the selected creature opens the container there and takes everything it can carry
+func _loot(xy: PackedStringArray) -> void:
+	var at := _container_point(xy)
+	var cursor := await _travel_click(at)
+	var until := _now() + 900
+	while _now() < until and area.get_control_position("GUIW10", 8, 0).x < 0: await get_tree().process_frame
+	if area.get_control_position("GUIW10", 8, 0).x < 0:
+		print("loot ", xy, " cursor ", cursor, ": did not open; ", str(area.get_dialog_state()["message"]).right(200).replace("\n", " / "))
+		return
+	for n in 14:
+		await _screen_click(area.get_control_position("GUIW10", 8, 0), MOUSE_BUTTON_LEFT)
+		next_click_tick = _now() + 1000000
+		for i in 6: await get_tree().process_frame
+	var left := -1
+	for c in area.get_containers():
+		if Vector2i(c["click"]) == Vector2i(at) or Vector2i(c["pos"]) == Vector2i(at): left = c["items"]
+	print("looted ", xy, ", ", left, " left,", " cursor ", cursor, " by ", area.get_selected_names(), " tick ", _now())
 
 func _nearest(creature: String) -> IEActor:
 	var me := Vector2(area.get_protagonist_position())
