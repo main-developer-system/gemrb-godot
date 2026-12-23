@@ -55,6 +55,7 @@ const std::map<std::string, Function>& Functions()
 		{ "Start2.OnLoad", Call<gs::Start2::OnLoad> },
 		{ "StartOpt.OnLoad", Call<gs::StartOpt::OnLoad> },
 		{ "DemoEnd.OnLoad", Call<gs::DemoEnd::OnLoad> },
+		{ "TextScreen.StartTextScreen", Call<gs::TextScreen::StartTextScreen> },
 		{ "LoadScreen.StartLoadScreen", Call<gs::LoadScreen::StartLoadScreen> },
 		{ "MessageWindow.OnLoad", Call<gs::MessageWindow::OnLoad> },
 		{ "MessageWindow.UpdateControlStatus", [](const auto& params) {

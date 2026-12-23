@@ -685,6 +685,9 @@ void StartLoadScreen();
 namespace DemoEnd {
 void OnLoad();
 }
+namespace TextScreen {
+void StartTextScreen();
+}
 
 namespace GUIOPT {
 void OpenQuitMsgWindow();
