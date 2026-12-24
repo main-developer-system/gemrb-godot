@@ -670,7 +670,9 @@ bool Window::OnKeyPress(const KeyboardEvent& key, unsigned short mod)
 		return false;
 	}
 
-	if (key.keycode == GEM_ESCAPE && mod == 0) {
+	// Not in GemRB: never the game window, which gets here when its map ignores events (a dialog or cutscene).
+	// WindowManager::DispatchEvent has the same exception for a disabled game window.
+	if (key.keycode == GEM_ESCAPE && mod == 0 && this != manager.GetGameWindow()) {
 		Close();
 		return true;
 	}

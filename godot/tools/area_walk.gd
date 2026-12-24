@@ -362,6 +362,7 @@ func _file_step() -> void:
 		"ctrl": area.gemrb_key(w[1].unicode_at(0), 2, 3) # Ctrl and a letter: GemRB's cheat keys
 		"text": area.gemrb_text(line.substr(5))
 		"describe": print(area.describe_screen())
+		"state": print("state ", area.get_engine_state("")) # ours only
 		"shot":
 			RenderingServer.force_draw() # draws even when the window is covered
 			RenderingServer.force_draw() # a covered window draws nothing by itself: the first shows the frame before
@@ -535,13 +536,9 @@ func _on_game_reset() -> void:
 	print("game reset at frame ", Engine.get_process_frames())
 
 func _on_area_changed(from: String, to: String) -> void:
-	if party.is_empty():
-		var p: Vector2i = area.get_protagonist_position()
-		if p.x >= 0: cam.position = Vector2(p)
 	var where := []
 	for a in party: where.append(a.get_map_position())
 	print("area changed ", from, " -> ", to, " at tick ", area.get_game_ticks(), "; party at ", where)
-	if not party.is_empty(): cam.position = Vector2(party[0].get_map_position())
 
 func _report_party_later(at: Vector2) -> void:
 	var until := area.get_game_ticks() + 85

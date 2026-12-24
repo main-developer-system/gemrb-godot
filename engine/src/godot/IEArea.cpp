@@ -1146,6 +1146,13 @@ void IEArea::FollowGameArea()
 		}
 	}
 	emit_signal("area_changed", from, areName);
+	// the game has placed its view for the new area (GameControl::ChangeMap, a script):
+	// Godot's camera goes there at the next FollowGameView
+	if (ie::core->GetGameControl()) {
+		lastView = ie::Point(-32000, -32000);
+		lastScale = 0;
+		viewKnown = true;
+	}
 }
 
 void IEArea::SyncActors()
@@ -1443,6 +1450,13 @@ String IEArea::get_engine_state(const String& store) const
 	const ie::Color fade = ie::core->GetWindowManager()->FadeColor;
 	String out = vformat("areas %s fade %d,%d,%d,%d", maps, fade.r, fade.g, fade.b, fade.a);
 	if (video) out += vformat(" covered %d%%", int(video->Veil() * 100 + 0.5f));
+	// what decides whether the map takes clicks
+	if (const ie::GameControl* gc = ie::core->GetGameControl()) {
+		const ie::Window* win = ie::core->GetWindowManager()->GetGameWindow();
+		const ie::Window* focus = ie::core->GetWindowManager()->GetFocusWindow();
+		out += vformat(" map flags %x dialog %x window %x%s%s", int64_t(gc->Flags()), int64_t(gc->GetDialogueFlags()), int64_t(win ? win->Flags() : 0),
+			win && win == focus ? " focused" : "", ie::core->IsFreezed() ? " frozen" : "");
+	}
 	if (ie::core->InCutSceneMode()) {
 		out += " cutscene";
 		// who still has something to do: the action's number in action.ids

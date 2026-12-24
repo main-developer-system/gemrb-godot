@@ -2,13 +2,15 @@
 // Port of GemRB core/Animation.cpp and core/AnimationFactory.cpp.
 #include "Animation.h"
 
+#include "Interface.h"
 #include "Log.h"
 
 namespace ie {
 
 static bool freezed = false;
 void Animation::SetFreezed(bool f) { freezed = f; }
-bool Animation::IsFreezed() { return freezed; }
+// the viewer's own pause, or the engine's: scripts also stop during most dialogs
+bool Animation::IsFreezed() { return freezed || (core && core->IsFreezed()); }
 
 const std::shared_ptr<const Palette>& Sprite::GetPalette() const { return factory->GetPalette(); }
 
