@@ -21,7 +21,7 @@ def start():
         open(f'{R}/{s}.txt', 'w').close(); open(f'{R}/{s}.seen', 'w').write('0')
         log = open(f'{R}/{s}.log', 'w')
         if s == 'gemrb': p = subprocess.Popen([f'{O}/b/gemrb/gemrb.app/Contents/MacOS/gemrb-plain', '-c', f'{O}/run.cfg'], cwd=O, env=dict(os.environ, GEMRB_STEPS=f'{R}/{s}.txt', SDL_MAC_BACKGROUND_APP='1'), stdout=log, stderr=log, start_new_session=True)
-        else: p = subprocess.Popen([GODOT, '--path', '.', '--audio-driver', 'Dummy', 'tools/area_walk.tscn', '--', 'menu=1', f'steps={R}/{s}.txt'], cwd=DEV, stdout=log, stderr=log, start_new_session=True)
+        else: p = subprocess.Popen([GODOT, '--path', '.', '--audio-driver', 'Dummy', 'tools/area_walk.tscn', '--', 'menu=1', 'recorder=1', f'steps={R}/{s}.txt'], cwd=DEV, stdout=log, stderr=log, start_new_session=True)
         pids.append(f'{s} {p.pid}')
     open(f'{R}/pids', 'w').write('\n'.join(pids)); print(pids)
 
@@ -66,4 +66,4 @@ elif sys.argv[1] == 'do': do(sys.argv[2], sys.argv[3], [sys.argv[sys.argv.index(
 else:
     for l in open(f'{R}/pids').read().splitlines():
         s, pid = l.split()
-        if alive(s): os.kill(int(pid), signal.SIGTERM)
+        if alive(s): os.kill(int(pid), signal.SIGKILL if s == 'gemrb' else signal.SIGTERM) # GemRB ignores SIGTERM

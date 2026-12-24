@@ -211,5 +211,11 @@
 - Every sound is logged where the mixer starts, ends or cuts it, with volume, place, listener, and the engine functions that led to it (the call stack is stored as addresses and turned into names only when a report is written).
 - Pictures are read back two frames after they are drawn, so the game need not wait for the graphics card; JPEG and file writing happen on the recorder's own thread. A thread that falls behind loses pictures, not memory.
 - Rule for using reports: the log first, then at most two sheets of pictures for a bug unless the user agrees to more. Automatic scanning is not built; it waits until reports have proved useful.
-- Clock change made during the play test, still to be verified beside the original: updates keep a fixed schedule instead of drifting by up to a frame each, and the global timer reads the schedule's time.
+- Clock change made during the play test, verified beside the original (13.9 and 13.9 ticks a second, 12.3 and 12.2 in the opening scene): updates keep a fixed schedule instead of drifting by up to a frame each, and the global timer reads the schedule's time.
 - Measured in a window on the user's Mac (2026-12-24, 30 s of menu, travel and a fight): 0.12 ms a frame on average on the game's thread, over 3 ms in 2 of 3167 frames, 7 ms once; a report is about 21 MB. Not compared with a run without the recorder.
+
+## Play test from a new game (2026-12-24)
+
+- Area map: GemRB draws the unexplored part as up to about 170000 separate black points. Our video driver now joins neighbouring points into rectangles, covering the same pixels. A frame with the map open went from about 60 ms to about 9 ms, and the picture differs from GemRB's only in the turning clock.
+- Esc on the death window closes it and leaves a dark screen with no Load or Quit button. The original GemRB does the same, so it stays as it is until the user decides otherwise.
+- Script commands were used to reach rooms sooner, to remove the duergar and to hand over the exit key. Those parts were therefore not played by hand.

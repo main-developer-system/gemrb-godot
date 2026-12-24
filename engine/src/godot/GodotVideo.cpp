@@ -1150,9 +1150,35 @@ void GodotVideo::DrawPointImp(const ie::BasePoint& p, const ie::Color& color, ie
 
 void GodotVideo::DrawPointsImp(const std::vector<ie::BasePoint>& points, const ie::Color& color, ie::BlitFlags flags)
 {
-	for (const ie::BasePoint& p : points) {
-		DrawRectImp(ie::Region(p.x, p.y, 1, 1), color, true, flags);
+	// neighbouring points become one rectangle: the area map's fog is up to 170000 of them a
+	// frame. The pixels are the same, each covered once
+	std::vector<ie::Region> open; // rectangles that reach down to the row above
+	std::vector<ie::Region> row; // those of the row being read
+	size_t next = 0;
+	auto endRow = [&]() {
+		for (; next < open.size(); ++next) DrawRectImp(open[next], color, true, flags);
+		open.swap(row);
+		row.clear();
+		next = 0;
+	};
+	for (size_t i = 0; i < points.size();) {
+		const ie::BasePoint first = points[i];
+		size_t end = i + 1;
+		while (end < points.size() && points[end].y == first.y && points[end].x == first.x + int(end - i)) ++end;
+		if (i > 0 && points[i - 1].y != first.y) endRow();
+		ie::Region run(first.x, first.y, int(end - i), 1);
+		while (next < open.size() && (open[next].y + open[next].h != run.y || open[next].x < run.x)) {
+			DrawRectImp(open[next++], color, true, flags);
+		}
+		if (next < open.size() && open[next].x == run.x && open[next].w == run.w) {
+			run = open[next++];
+			++run.h;
+		}
+		row.push_back(run);
+		i = end;
 	}
+	endRow();
+	endRow();
 }
 
 void GodotVideo::DrawCircleImp(const ie::Point& origin, uint16_t r, const ie::Color& color, ie::BlitFlags flags)
