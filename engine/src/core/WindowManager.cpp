@@ -462,8 +462,10 @@ bool WindowManager::DispatchEvent(const Event& event)
 				if (event.type == Event::MouseDown || event.type == Event::TouchDown || event.type == Event::ControllerButtonDown) {
 					trackingWin = target;
 				}
-			} else if ((target->Flags() & (View::IgnoreEvents | View::Disabled)) == View::Disabled && event.type == Event::KeyDown && event.keyboard.keycode == GEM_ESCAPE) {
+			} else if (target != gameWin && (target->Flags() & (View::IgnoreEvents | View::Disabled)) == View::Disabled && event.type == Event::KeyDown && event.keyboard.keycode == GEM_ESCAPE) {
 				// force close disabled windows if they aren't also ignoring events
+				// Not in GemRB: never the game window, which is disabled during a dialog. Closed, it
+				// takes no more clicks (and GemRB itself stops on an assertion at the next mouse move).
 				target->Close();
 			}
 			return true;

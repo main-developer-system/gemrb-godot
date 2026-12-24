@@ -63,6 +63,7 @@ def do(tag, steps, sides):
 
 if sys.argv[1] == 'start': start()
 elif sys.argv[1] == 'do': do(sys.argv[2], sys.argv[3], [sys.argv[sys.argv.index('--only') + 1]] if '--only' in sys.argv else SIDES)
+elif sys.argv[1] != 'stop': sys.exit(__doc__)
 else:
     for l in open(f'{R}/pids').read().splitlines():
         s, pid = l.split()

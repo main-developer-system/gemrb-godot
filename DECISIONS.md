@@ -218,4 +218,6 @@
 
 - Area map: GemRB draws the unexplored part as up to about 170000 separate black points. Our video driver now joins neighbouring points into rectangles, covering the same pixels. A frame with the map open went from about 60 ms to about 9 ms, and the picture differs from GemRB's only in the turning clock.
 - Esc on the death window closes it and leaves a dark screen with no Load or Quit button. The original GemRB does the same, so it stays as it is until the user decides otherwise.
+- Esc during a talk: a deliberate difference from GemRB. There, Esc closes the disabled map window; the map goes black, and the next mouse move after the talk stops the program on an assertion. In ours the map stayed visible but took no more clicks. Now Esc never closes the map window (`WindowManager::DispatchEvent`). Checked by pressing Esc in two talks and walking away afterwards. Not yet checked again on the death window, which uses the same path.
+- Second run from a new game, by hand, accepting Jaheira: both talks, the cage key, handing items over by portrait, equipping and freeing her match GemRB. Minsc's break-out is avoided in the original, because it crashes on an area the demo lacks.
 - Script commands were used to reach rooms sooner, to remove the duergar and to hand over the exit key. Those parts were therefore not played by hand.
