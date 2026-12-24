@@ -531,7 +531,7 @@ void DualClassWindow()
 	Button* Picture = GetControl<Button>(win, 6);
 	SetState(Picture, IE_GUI_BUTTON_LOCKED);
 	SetFlags(Picture, IE_GUI_BUTTON_NO_IMAGE | IE_GUI_BUTTON_PICTURE, BitOp::SET);
-	SetPicture(Picture, GemRB::GetPlayerPortrait(pc, 0), "NOPORTMD");
+	SetPicture(Picture, GemRB::GetPlayerPortrait(pc, 0), ResRef()) /* a creature without a portrait shows none: its Sprite is None, which clears the picture before the default is looked at */;
 
 	// text area warning, character name, class name
 	SetText(GetControl(win, 7), ieStrRef(10811));

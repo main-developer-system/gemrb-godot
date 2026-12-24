@@ -4882,6 +4882,9 @@ int fx_find_traps(Scriptable* /*Owner*/, Actor* target, Effect* fx)
 	}
 
 	const Map* map = target->GetCurrentArea();
+	// GemRB crashes here: a save made while a thief searches for traps applies this on loading,
+	// before the party stands in an area. The next round detects as usual.
+	if (!map) return FX_APPLIED;
 	const TileMap* TMap = map->TMap;
 
 	for (const auto& door : TMap->GetDoors()) {

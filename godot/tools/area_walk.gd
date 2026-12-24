@@ -85,6 +85,10 @@ func _ready() -> void:
 		if a.begins_with("shot="): shot = a.substr(5)
 		if a.begins_with("record="): # PATH,SECONDS: save what is heard from the start, then quit
 			_record(a.substr(7).get_slice(",", 0), float(a.substr(7).get_slice(",", 1)))
+		if a.begins_with("steps="): # FILE: steps for the comparison with GemRB, read as they are written
+			steps_path = a.substr(6)
+			scripted = true
+			get_window().set_flag(Window.FLAG_NO_FOCUS, true) # the user may be typing elsewhere
 		if a.begins_with("shotticks="): # T1,T2...: also save shot_T.png at these ticks
 			for t in a.substr(10).split(","): shot_ticks.append(int(t))
 		if a == "demo=1": demo = true
@@ -287,6 +291,67 @@ func _print_watched(when: String) -> void:
 		print("stat ", w, " ", when, ": ", area.get_pc_stat(int(p[0]), int(p[1]), false), " (base ", area.get_pc_stat(int(p[0]), int(p[1]), true), ")")
 
 # the click script's clock: game ticks, or real time from the main menu (no game there)
+var steps_path := "" # steps=FILE: see engine/tools/original/README.md, the original takes the same file
+var steps_at := 0
+var steps_until := 0
+
+func _file_step() -> void:
+	if Time.get_ticks_msec() < steps_until: return
+	var f := FileAccess.open(steps_path, FileAccess.READ)
+	if f == null or f.get_length() <= steps_at: return
+	f.seek(steps_at)
+	var line := f.get_line()
+	steps_at = f.get_position()
+	var w := line.split(" ", false)
+	if w.is_empty(): return
+	match w[0]:
+		"wait": steps_until = Time.get_ticks_msec() + int(w[1])
+		"move": _step_mouse(Vector2(int(w[1]), int(w[2])), 0, false)
+		"down": _step_mouse(Vector2(int(w[1]), int(w[2])), int(w[3]), true)
+		"up": _step_mouse(Vector2(int(w[1]), int(w[2])), int(w[3]), false)
+		"ctl":
+			var at := area.get_control_position(w[1], int(w[2]), int(w[3]))
+			if at.x < 0: printraw("NO SUCH CONTROL ")
+			else:
+				var button := int(w[4]) if w.size() > 4 else 1
+				_step_mouse(at, 0, false)
+				_step_mouse(at, button, true)
+				_step_mouse(at, button, false)
+		"key": # the SDL code, then GemRB's own if it is another
+			for down in [true, false]:
+				var k := InputEventKey.new()
+				var code := int(w[1])
+				k.keycode = {27: KEY_ESCAPE, 13: KEY_ENTER, 9: KEY_TAB, 8: KEY_BACKSPACE, 32: KEY_SPACE,
+					0x4000004F: KEY_RIGHT, 0x40000050: KEY_LEFT, 0x40000051: KEY_DOWN, 0x40000052: KEY_UP,
+					0x400000E0: KEY_CTRL, 0x400000E1: KEY_SHIFT, 0x400000E2: KEY_ALT}.get(code, code - 1073741882 + KEY_F1 if code >= 1073741882 and code < 1073741894 else (code - 32 if code >= 97 and code <= 122 else code))
+				k.physical_keycode = k.keycode
+				k.unicode = code if down and code >= 32 and code < 127 else 0
+				k.pressed = down
+				Input.parse_input_event(k)
+			Input.flush_buffered_events()
+		"text": area.gemrb_text(line.substr(5))
+		"describe": print(area.describe_screen())
+		"shot":
+			RenderingServer.force_draw() # draws even when the window is covered
+			get_viewport().get_texture().get_image().save_png(line.substr(5).get_basename() + ".png")
+		"quit": get_tree().quit()
+	print("step ", Time.get_ticks_msec(), " ", line)
+
+func _step_mouse(at: Vector2, button: int, down: bool) -> void:
+	var e: InputEventMouse
+	if button == 0: e = InputEventMouseMotion.new()
+	else:
+		e = InputEventMouseButton.new()
+		e.button_index = {1: MOUSE_BUTTON_LEFT, 2: MOUSE_BUTTON_MIDDLE, 3: MOUSE_BUTTON_RIGHT}[button]
+		e.pressed = down
+	e.position = get_viewport().get_screen_transform() * at
+	e.global_position = e.position
+	stepping = true
+	Input.parse_input_event(e) # the way a player's mouse comes in
+	Input.flush_buffered_events()
+	stepping = false
+var stepping := false
+
 var end_after_clicks := false
 var pace := 0  # pace=N: from the menu, N clicks' ticks a second, while the game keeps its own speed
 var paused_ms := 0.0 # the clicks go on while the game is paused
@@ -474,6 +539,7 @@ func _count_cost() -> void:
 	cost_worst = maxf(cost_worst, ms)
 
 func _process(delta: float) -> void:
+	if steps_path != "": _file_step()
 	if keep_healed: area.heal_party()
 	if area.paused: paused_ms += delta * 1000.0
 	_count_cost()
@@ -738,7 +804,7 @@ func _later(ms: int, key: int) -> void:
 			Input.parse_input_event(e))
 
 func _unhandled_input(e: InputEvent) -> void:
-	if scripted and e is InputEventMouse: return # a scripted run ignores the real mouse
+	if scripted and not stepping and e is InputEventMouse: return # a scripted run ignores the real mouse
 	# the mouse and the keyboard are the game's; the viewer's own keys come with Alt
 	if e is InputEventMouse:
 		area.gemrb_mouse(e)

@@ -1,6 +1,5 @@
-diff -ru a/gemrb/CMakeLists.txt b/gemrb/CMakeLists.txt
---- a/gemrb/CMakeLists.txt	2026-12-23 18:46:09
-+++ b/gemrb/CMakeLists.txt	2026-12-23 18:46:09
+--- a/gemrb/CMakeLists.txt
++++ b/gemrb/CMakeLists.txt
 @@ -94,7 +94,7 @@
  		FILE(COPY ${SDL_FULL_PATH} DESTINATION ${BUNDLE_FRAMEWORK_PATH} FOLLOW_SYMLINK_CHAIN FILE_PERMISSIONS OWNER_READ OWNER_WRITE)
  		
@@ -10,10 +9,47 @@ diff -ru a/gemrb/CMakeLists.txt b/gemrb/CMakeLists.txt
  		IF(USE_SDLMIXER)
  			FILE(COPY "${SDL_MIXER_LIBRARIES}" DESTINATION ${BUNDLE_FRAMEWORK_PATH} FOLLOW_SYMLINK_CHAIN FILE_PERMISSIONS OWNER_READ OWNER_WRITE)
  		ENDIF()
-diff -ru a/gemrb/plugins/SDLVideo/SDL20Video.cpp b/gemrb/plugins/SDLVideo/SDL20Video.cpp
---- a/gemrb/plugins/SDLVideo/SDL20Video.cpp	2026-12-23 18:46:09
-+++ b/gemrb/plugins/SDLVideo/SDL20Video.cpp	2026-12-23 18:46:09
-@@ -133,7 +133,8 @@
+--- a/gemrb/core/GUI/Button.h
++++ b/gemrb/core/GUI/Button.h
+@@ -109,6 +109,7 @@
+ 	void SetImage(ButtonImage, Holder<Sprite2D> img);
+ 	/** Sets the Button State */
+ 	void SetState(State state);
++	State GetState() const { return ButtonState; } // for the comparison
+ 	/** Sets the Text of the current control */
+ 	void SetText(String string) override;
+ 	/** Sets the Picture */
+--- a/gemrb/plugins/FXOpcodes/FXOpcodes.cpp
++++ b/gemrb/plugins/FXOpcodes/FXOpcodes.cpp
+@@ -4875,6 +4875,9 @@
+ 	}
+ 
+ 	const Map* map = target->GetCurrentArea();
++	// GemRB crashes here: a save made while a thief searches for traps applies this on loading,
++	// before the party stands in an area. The next round detects as usual.
++	if (!map) return FX_APPLIED;
+ 	const TileMap* TMap = map->TMap;
+ 
+ 	for (const auto& door : TMap->GetDoors()) {
+--- a/gemrb/plugins/SDLVideo/SDL20Video.cpp
++++ b/gemrb/plugins/SDLVideo/SDL20Video.cpp
+@@ -3,6 +3,15 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
+ #include "SDL20Video.h"
++#include "GUI/GUIScriptInterface.h"
++#include "GUI/Button.h"
++#include "GUI/Window.h"
++#include "GUI/GameControl.h"
++#include "Game.h"
++#include "Map.h"
++#include "Scriptable/Actor.h"
++#include "GameScript/GameScript.h"
++#include "ie_stats.h"
+ 
+ #include "Interface.h"
+ 
+@@ -133,7 +142,8 @@
  	}
  #endif
  
@@ -23,14 +59,19 @@ diff -ru a/gemrb/plugins/SDLVideo/SDL20Video.cpp b/gemrb/plugins/SDLVideo/SDL20V
  #if USE_OPENGL_BACKEND
  	winFlags |= SDL_WINDOW_OPENGL;
  	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-@@ -292,6 +293,75 @@
+@@ -291,7 +301,98 @@
+ 	}
  	return new SDLTextureVideoBuffer(r.origin, tex, fmt, renderer);
  }
- 
 +
+ 
++static unsigned DescribedFrames = 0;
++static const char* const DescribedPacks[] = { "GAMEWIN", "START", "GUICG", "GUIW", "GUIWORLD", "GUIINV", "GUIREC", "GUIMG", "GUIPR", "GUIJRNL", "GUIMAP", "GUIWMAP", "GUIOPT", "GUISAVE", "GUILOAD", "GUISTORE", "GUISTOR", "GUIID", "GUICHAP", "GUIMOVIE", "GUICONN", "GUISP", "GUIMP", "GUILSCR", "GUIBROWS", "GUISPL", "GUIERR", "GUISONGS", "GUICORE", "GUIKEYS", "GUIW08", "GUIW10", "WIN", "HIDDEN" };
++#include "/Users/main/Custom/AI-Projects/GemRB/engine/tools/original/describe.inc"
 +// ---- test hook of the comparison (not part of GemRB): takes steps from the file named in
 +// GEMRB_STEPS, one a frame, as real SDL input; saves what is on the screen
-+static void TestStep(SDL_Renderer* renderer, SDL_Window* window)
++template<typename EVENTS>
++static void TestStep(SDL_Renderer* renderer, SDL_Window* window, EVENTS& events)
 +{
 +	static const char* path = getenv("GEMRB_STEPS");
 +	if (!path) return;
@@ -80,10 +121,7 @@ diff -ru a/gemrb/plugins/SDLVideo/SDL20Video.cpp b/gemrb/plugins/SDLVideo/SDL20V
 +			SDL_PushEvent(&e);
 +		}
 +	} else if (sscanf(line, "text %470[^\n]", text) == 1) {
-+		SDL_Event e {};
-+		e.type = SDL_TEXTINPUT;
-+		snprintf(e.text.text, sizeof(e.text.text), "%s", text);
-+		SDL_PushEvent(&e);
++		events->DispatchEvent(EventMgr::CreateTextEvent(text)); // SDL2 on SDL3 cannot push text
 +	} else if (sscanf(line, "shot %470[^\n]", text) == 1) {
 +		int w = 0, h = 0;
 +		SDL_GetRendererOutputSize(renderer, &w, &h);
@@ -91,6 +129,27 @@ diff -ru a/gemrb/plugins/SDLVideo/SDL20Video.cpp b/gemrb/plugins/SDLVideo/SDL20V
 +		SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_BGR24, s->pixels, s->pitch);
 +		SDL_SaveBMP(s, text);
 +		SDL_FreeSurface(s);
++	} else if (!strncmp(line, "describe", 8)) {
++		printf("%s", DescribeScreen().c_str());
++	} else if (sscanf(line, "ctl %63s %d %d %d", text, &x, &y, &n) >= 3) { // PACK WINDOW CONTROL [BUTTON]: a click on its middle
++		const int winId = x, ctlId = y;
++		bool found = false;
++		for (const View* view : GetViews(ScriptingGroup_t(text))) {
++			const Window* win = dynamic_cast<const Window*>(view);
++			if (!win || !win->GetScriptingRef() || int(win->GetScriptingRef()->Id) != winId || !win->IsVisible()) continue;
++			const Control* ctrl = GetControl(ScriptingId(ctlId), win);
++			if (!ctrl) continue;
++			const Region r = ctrl->ConvertRegionToScreen(Region(Point(), ctrl->Dimensions()));
++			x = r.x + r.w / 2;
++			y = r.y + r.h / 2;
++			found = true;
++		}
++		if (!found) printf("NO SUCH CONTROL ");
++		else {
++			motion();
++			button(SDL_MOUSEBUTTONDOWN, n ? n : 1, 1);
++			button(SDL_MOUSEBUTTONUP, n ? n : 1, 1);
++		}
 +	} else if (!strncmp(line, "quit", 4)) core->QuitFlag |= QF_KILL;
 +	printf("step %u %s", SDL_GetTicks(), line);
 +	fflush(stdout);
@@ -99,11 +158,12 @@ diff -ru a/gemrb/plugins/SDLVideo/SDL20Video.cpp b/gemrb/plugins/SDLVideo/SDL20V
  void SDL20VideoDriver::SwapBuffers(VideoBuffers& buffers)
  {
  #if USE_OPENGL_BACKEND
-@@ -316,6 +386,7 @@
+@@ -316,6 +417,8 @@
  
  	{
  		TRACY(ZoneScopedN("SDL_RenderPresent"));
-+		TestStep(renderer, window);
++		++DescribedFrames;
++		TestStep(renderer, window, EvntManager);
  		SDL_RenderPresent(renderer);
  	}
  #if USE_OPENGL_BACKEND

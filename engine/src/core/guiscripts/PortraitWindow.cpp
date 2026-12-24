@@ -707,7 +707,7 @@ void UpdatePortraitWindow()
 	const auto EnablePortrait = [&](Button* button) {
 		SetVisible(button, true);
 		const int pcID = int(GetValue(button));
-		SetPicture(button, GemRB::GetPlayerPortrait(pcID, 1), "NOPORTSM");
+		SetPicture(button, GemRB::GetPlayerPortrait(pcID, 1), ResRef()) /* a creature without a portrait shows none: its Sprite is None, which clears the picture before the default is looked at */;
 		SetIcons(button);
 		SetupDamageInfo(button);
 

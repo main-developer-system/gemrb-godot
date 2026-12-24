@@ -222,6 +222,9 @@ void StartScreen(Node* node)
 		scaledPicture->Fit();
 		video->AttachScreen(screenNode->get_canvas_item(), node->get_viewport()->get_viewport_rid());
 		ie::core->winmgr = std::make_unique<ie::WindowManager>(video, std::make_shared<ie::CHUImporter>());
+		// the GUI scripts switch the game off by this name while a window like the inventory is open
+		ie::RegisterScriptableWindow(ie::core->winmgr->GetGameWindow(), "GAMEWIN", 0);
+		ie::core->winmgr->SetCursorFeedback(ie::WindowManager::CursorFeedback(ie::core->config.MouseFeedback));
 		// GemRB Interface::Interface applies these saved settings when it makes the display
 		video->SetGamma(int(ie::core->GetDictionary().Get("Brightness Correction", 0)), int(ie::core->GetDictionary().Get("Gamma Correction", 0)));
 		ie::core->ApplyTooltipDelay();
@@ -644,7 +647,7 @@ bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 		const Vector2 p = motion->get_position();
 		ie::Event e = ie::EventMgr::CreateMouseMotionEvent(ie::Point(int(p.x), int(p.y)), mod);
 		video->GetEventMgr()->DispatchEvent(std::move(e));
-		if (std::getenv("GEMRB_MOUSE_DEBUG") && map) {
+		if (std::getenv("GEMRB_MOUSE_DEBUG") && map && ie::core->GetGameControl()) {
 			const ie::GameControl* gc = ie::core->GetGameControl();
 			const ie::Point gp = gc->GameMousePos();
 			const ie::Door* d = map->TMap->GetDoor(gp);
@@ -713,7 +716,11 @@ bool IEArea::load_are(const Ref<IEResources>& res, const String& are_resref)
 	ie::Map* m = ie::core->GetGame()->GetMap(areRef, true);
 	if (!m || !m->GetTileMap()) return false;
 	viewKnown = false; // the scene places its camera for a new area
-	return ShowMap(m);
+	if (!ShowMap(m)) return false;
+	// the game starts paused (GameControl's DF_FREEZE_SCRIPTS). In a real game the loading
+	// screen unpauses it as it closes; an area opened on its own has none.
+	ie::core->SetPause(ie::PauseState::Off, PF_QUIET);
+	return true;
 }
 
 // draw this Map: its tiles, creatures, animations and fog (load_are, and when GemRB's
@@ -727,8 +734,6 @@ bool IEArea::ShowMap(ie::Map* m)
 		map = nullptr;
 		return false;
 	}
-	// the game starts paused (GameControl's DF_FREEZE_SCRIPTS); the area plays
-	ie::core->SetPause(ie::PauseState::Off, PF_QUIET);
 	lastGameUpdate = ie::GetMilliseconds();
 	video->AttachMap(get_canvas_item());
 	ie::GameControl::DebugFlags = showFog ? ie::GameControl::DebugFlags & ~ie::DEBUG_SHOW_FOG_ALL : ie::GameControl::DebugFlags | ie::DEBUG_SHOW_FOG_ALL;
@@ -1372,6 +1377,19 @@ PackedStringArray IEArea::describe_windows() const
 	return out;
 }
 
+// for tests: the whole screen and area as text, printed the same way by the original GemRB
+namespace ie {
+static unsigned DescribedFrames = 0;
+static const char* const DescribedPacks[] = { "GAMEWIN", "START", "GUICG", "GUIW", "GUIWORLD", "GUIINV", "GUIREC", "GUIMG", "GUIPR", "GUIJRNL", "GUIMAP", "GUIWMAP", "GUIOPT", "GUISAVE", "GUILOAD", "GUISTORE", "GUISTOR", "GUIID", "GUICHAP", "GUIMOVIE", "GUICONN", "GUISP", "GUIMP", "GUILSCR", "GUIBROWS", "GUISPL", "GUIERR", "GUISONGS", "GUICORE", "GUIKEYS", "GUIW08", "GUIW10", "WIN", "HIDDEN" };
+#include "../../tools/original/describe.inc"
+}
+
+String IEArea::describe_screen() const
+{
+	ie::DescribedFrames = unsigned(Engine::get_singleton()->get_process_frames());
+	return String::utf8(ie::DescribeScreen().c_str());
+}
+
 String IEArea::get_engine_state(const String& store) const
 {
 	const ie::Game* game = ie::core ? ie::core->GetGame() : nullptr;
@@ -1815,6 +1833,7 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("open_window", "pack", "id", "position"), &IEArea::open_window);
 	ClassDB::bind_method(D_METHOD("start_menu", "resources"), &IEArea::start_menu);
 	ClassDB::bind_method(D_METHOD("get_control_position", "pack", "window", "control"), &IEArea::get_control_position);
+	ClassDB::bind_method(D_METHOD("describe_screen"), &IEArea::describe_screen);
 	ClassDB::bind_method(D_METHOD("describe_windows"), &IEArea::describe_windows);
 	ClassDB::bind_method(D_METHOD("get_engine_state", "store"), &IEArea::get_engine_state);
 	ClassDB::bind_method(D_METHOD("run_gui_function", "module", "function"), &IEArea::run_gui_function);

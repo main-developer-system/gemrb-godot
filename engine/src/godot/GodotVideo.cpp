@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <cmath>
 #include <bit>
 #include "GodotVideo.h"
 
@@ -818,7 +819,11 @@ bool GodotVideo::SetFullscreenMode(bool set)
 
 int GodotVideo::GetDisplayRefreshRate() const
 {
-	return 60;
+	// GemRB SDL20VideoDriver::CreateSDLDisplay asks the screen. Scrolling moves a step a frame, so
+	// a fixed 60 would make it twice as fast on a 120 Hz screen.
+	const godot::DisplayServer* display = godot::DisplayServer::get_singleton();
+	const double rate = display ? display->screen_get_refresh_rate() : 0.0;
+	return rate > 0 ? int(std::lround(rate)) : 60; // headless: no screen to ask
 }
 
 int GodotVideo::GetVirtualRefreshCap() const

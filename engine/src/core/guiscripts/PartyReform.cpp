@@ -85,7 +85,7 @@ static void UpdateReformWindow(Window* win, int select)
 		}
 
 		SetVisible(button, true);
-		SetPicture(button, GemRB::GetPlayerPortrait(pc, 1), "NOPORTSM");
+		SetPicture(button, GemRB::GetPlayerPortrait(pc, 1), ResRef()) /* a creature without a portrait shows none: its Sprite is None, which clears the picture before the default is looked at */;
 	}
 
 	// if nobody can be removed, just close the window

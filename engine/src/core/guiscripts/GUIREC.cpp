@@ -745,11 +745,9 @@ static void UpdateRecordsWindow(Window* Window)
 	SetState(button, IE_GUI_BUTTON_LOCKED);
 	Holder<Sprite2D> pic = GemRB::GetPlayerPortrait(pc, 0);
 
-	if (GameCheck::IsBG2OrEE() && !GameCheck::IsBG2Demo()) {
-		SetPicture(button, pic, "NOPORTMD");
-	} else {
-		SetPicture(button, pic, "NOPORTLG");
-	}
+	// NOPORTMD and NOPORTLG are never used: a creature without a portrait has the Sprite None,
+	// which clears the picture before the default is looked at
+	SetPicture(button, pic, ResRef());
 
 	// armorclass
 	GUICommon::DisplayAC(pc, Window, 0x10000028);

@@ -70,6 +70,7 @@ public:
 	Ref<Image> get_shown_picture() const;
 	void fit_picture(); // before each frame: the picture fills the window
 	Vector2 get_control_position(const String& pack, int window, int control) const;
+	godot::String describe_screen() const;
 	PackedStringArray describe_windows() const;
 	String get_engine_state(const String& store) const; // the tests': loaded areas, the fade, a store's stock
 	PackedStringArray get_selected_names() const; // the game's own selection

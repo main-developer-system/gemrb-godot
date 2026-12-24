@@ -663,7 +663,7 @@ void AddGemRBOptionsButton(Window* window, const Region& frame, int xOff, int yO
 
 namespace GemRB {
 // Start.cpp: the start screen's bindings
-inline constexpr const char16_t* Version = u"GemRB v0.9.5-git"; // GEMRB_STRING of the GemRB this ports
+inline constexpr const char16_t* Version = u"0.9.5-git"; // VERSION_GEMRB of the GemRB this ports
 void SetMasterScript(const ResRef& script, const ResRef& worldmap1, const ResRef& worldmap2 = ResRef());
 void LoadMusicPL(const char* playlist, bool hardEnd = false);
 // GemRB.Quit
