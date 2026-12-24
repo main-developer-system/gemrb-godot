@@ -786,8 +786,9 @@ int IEArea::AtlasIndex(const ie::Sprite& tile)
 
 	ie::Image im;
 	if (tile.frame != ie::TISImporter::BadTileIndex) {
-		ie::TisFile t;
-		if (t.Open(resources->manager()->Get(tile.source, ie::RES_TIS))) im = t.GetTile(tile.frame);
+		auto [tis, isNew] = openTis.try_emplace(tile.source.Key());
+		if (isNew && !tis->second.Open(resources->manager()->Get(tile.source, ie::RES_TIS))) tis->second = ie::TisFile();
+		if (tis->second.TileCount()) im = tis->second.GetTile(tile.frame);
 	}
 	const uint32_t a = atlasTiles++;
 	atlasIndex[key] = uint16_t(a);
@@ -854,6 +855,8 @@ bool IEArea::BuildTiles(bool layered)
 		}
 		if (overlayFrames[z].size() > 1) overlayClock[z] = ClockFor(uint32_t(overlayFrames[z].size()), anim->fps);
 	}
+
+	openTis.clear();
 
 	// textures
 	const int atlasRows = int((atlasTiles + kAtlasCols - 1) / kAtlasCols);
@@ -1094,7 +1097,10 @@ void IEArea::FollowGameArea()
 	const String from = areName;
 	Clear();
 	for (const auto& [actor, id] : kept) actorViews[actor] = id;
-	if (!ShowMap(cur)) return;
+	const ie::tick_t before = ie::GetMilliseconds();
+	const bool shown = ShowMap(cur);
+	ie::core->timer.SkipTime(ie::GetMilliseconds() - before);
+	if (!shown) return;
 	for (const auto& [actor, id] : kept) {
 		if (auto* view = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) {
 			view->set_visible(true);

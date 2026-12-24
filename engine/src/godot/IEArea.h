@@ -209,6 +209,7 @@ private:
 	int width = 0, height = 0;
 	uint32_t atlasTiles = 0;
 	std::map<std::pair<uint64_t, uint16_t>, uint16_t> atlasIndex; // (TIS, tile) -> atlas
+	std::map<uint64_t, ie::TisFile> openTis; // the tilesets, open while the atlas is made
 	std::vector<uint8_t> atlasPx, palPx;
 	std::vector<Cell> cells;
 	std::vector<AnimClock> clocks;

@@ -51,6 +51,9 @@ public:
 	void SetFadeToColor(tick_t Count, unsigned short factor = 1);
 	void SetFadeFromColor(tick_t Count, unsigned short factor = 1);
 	void SetScreenShake(const Point&, int Count);
+	// Not in GemRB: leaves out time spent on work GemRB does not do (building the shown map's
+	// textures), which would otherwise move the camera and the fades by all of it at once
+	void SkipTime(tick_t ms) { if (startTime) startTime += ms; }
 };
 
 }

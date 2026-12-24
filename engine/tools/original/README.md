@@ -34,3 +34,9 @@ own code is changed; `test-hook.patch` redirects that build step and adds a hook
   GemRB blends them twice); a movie keeps the steps running there and holds them in ours; a still
   pointer keeps its picture until the mouse moves, in both; `describe` stops our game for about 0.2 s.
 - The patch also guards GUISAVE.py against the demo's chapter number, which breaks its save screen.
+- `wheel X Y CLICKS` turns the wheel (up is positive). In the original it goes to what the pointer is
+  already over, so put a `move X Y` before it.
+- Only one original can run at a time: they share a cache folder, and a second one fails to start.
+- Also not differences: the action bar sometimes stays visible behind a book, in both; a spell just
+  memorised shows only after reopening the book in the original, because the demo lacks FLASHBR; the
+  party window hides every unused slot in ours, GemRB stops at the first.

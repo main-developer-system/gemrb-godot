@@ -59,7 +59,7 @@
  #if USE_OPENGL_BACKEND
  	winFlags |= SDL_WINDOW_OPENGL;
  	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-@@ -290,6 +300,122 @@
+@@ -290,6 +300,128 @@
  		return nullptr;
  	}
  	return new SDLTextureVideoBuffer(r.origin, tex, fmt, renderer);
@@ -120,6 +120,12 @@
 +			e.key.keysym.sym = n;
 +			e.key.keysym.scancode = SDL_GetScancodeFromKey(n);
 +			SDL_PushEvent(&e);
++		}
++	} else if (sscanf(line, "wheel %d %d %d", &x, &y, &n) == 3) { // X Y CLICKS: up is positive, put the mouse there first with a move step
++		for (int k = 0; k < std::abs(n); ++k) {
++			// sent past SDL, whose sdl2-compat loses a pushed wheel event's amount: what the
++			// SDL_MOUSEWHEEL case below makes of one click
++			events->DispatchEvent(EventMgr::CreateMouseWheelEvent(Point(0, (n > 0 ? 1 : -1) * core->GetMouseScrollSpeed())));
 +		}
 +	} else if (sscanf(line, "ctrl %c", text) == 1) { // Ctrl and a letter: GemRB's cheat keys
 +		events->DispatchEvent(EventMgr::CreateKeyEvent(text[0], true, GEM_MOD_CTRL));
@@ -182,7 +188,7 @@
  }
  
  void SDL20VideoDriver::SwapBuffers(VideoBuffers& buffers)
-@@ -316,6 +442,8 @@
+@@ -316,6 +448,8 @@
  
  	{
  		TRACY(ZoneScopedN("SDL_RenderPresent"));

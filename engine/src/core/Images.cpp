@@ -291,6 +291,7 @@ Image TisFile::GetTile(uint32_t index) const
 	auto ckTest = [](const Color& c) { return c.r <= 4 && c.b <= 4 && c.g >= 78; }; // BG2 AR1700 bad data
 	int ck = -1;
 	const uint8_t* p = str->Data() + pos;
+	Palette::Colors colors; // set together: each Palette change hashes all 256 colors
 	for (int i = 0; i < 256; ++i) {
 		Color c { p[i * 4 + 2], p[i * 4 + 1], p[i * 4 + 0], p[i * 4 + 3] };
 		c.a = c.a ? c.a : 255;
@@ -298,8 +299,9 @@ Image TisFile::GetTile(uint32_t index) const
 			c = ColorGreen;
 			ck = i;
 		}
-		pal->SetColor(i, c);
+		colors[size_t(i)] = c;
 	}
+	pal->CopyColors(colors);
 	std::memcpy(img.pixels.data(), p + 1024, 4096);
 	uint8_t key = uint8_t(ck < 0 ? 0 : ck);
 	img.colorKey = key;
@@ -348,11 +350,13 @@ bool BmpFile::Open(DataStream& s)
 		// GemRB seeks hdrSize-24 past offset 38, i.e. to the end of the info header.
 		s.Seek(14 + hdrSize);
 		unsigned n = bits == 8 ? 256 : 16;
+		Palette::Colors colors;
 		for (unsigned i = 0; i < n; ++i) {
 			uint8_t q[4] = {};
 			s.Read(q, 4);
-			pal->SetColor(i, { q[2], q[1], q[0], uint8_t(q[3] ? q[3] : 0xff) });
+			colors[i] = { q[2], q[1], q[0], uint8_t(q[3] ? q[3] : 0xff) };
 		}
+		pal->CopyColors(0, colors.begin(), colors.begin() + n);
 	}
 	uint32_t masks[4] = { 0xFFu, 0xFFu << 8, 0xFFu << 16, 0xFFu << 24 };
 	if (isV3or5 && compression == 3) {

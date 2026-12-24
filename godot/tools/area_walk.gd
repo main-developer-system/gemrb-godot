@@ -317,6 +317,11 @@ func _file_step() -> void:
 				_step_mouse(at, 0, false)
 				_step_mouse(at, button, true)
 				_step_mouse(at, button, false)
+		"wheel": # X Y CLICKS: up is positive
+			_step_mouse(Vector2(int(w[1]), int(w[2])), 0, false)
+			for i in absi(int(w[3])):
+				_step_mouse(Vector2(int(w[1]), int(w[2])), 4 if int(w[3]) > 0 else 5, true)
+				_step_mouse(Vector2(int(w[1]), int(w[2])), 4 if int(w[3]) > 0 else 5, false)
 		"do": area.run_action(line.substr(3), 1) # a game script action, by the first party member
 		"act": # SCRIPTNAME or partyN [BUTTON, 0 to only point]: a creature, wherever it stands
 			var all := area.describe_screen()
@@ -359,7 +364,7 @@ func _step_mouse(at: Vector2, button: int, down: bool) -> void:
 	if button == 0: e = InputEventMouseMotion.new()
 	else:
 		e = InputEventMouseButton.new()
-		e.button_index = {1: MOUSE_BUTTON_LEFT, 2: MOUSE_BUTTON_MIDDLE, 3: MOUSE_BUTTON_RIGHT}[button]
+		e.button_index = {1: MOUSE_BUTTON_LEFT, 2: MOUSE_BUTTON_MIDDLE, 3: MOUSE_BUTTON_RIGHT, 4: MOUSE_BUTTON_WHEEL_UP, 5: MOUSE_BUTTON_WHEEL_DOWN}[button]
 		e.pressed = down
 	e.position = get_viewport().get_screen_transform() * at
 	e.global_position = e.position
