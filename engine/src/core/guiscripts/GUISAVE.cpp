@@ -197,7 +197,7 @@ static String GetSaveTime(size_t Pos)
 		const ieDword Chapter = GemRB::GetGameVar("CHAPTER") & 0x7fffffff;
 		// Python's str_chapter[Chapter-1]: chapter 0 (before the first is set) wraps to the last entry
 		const int idx = int(Chapter) - 1;
-		const size_t at = idx < 0 ? str_chapter.size() + size_t(idx) % str_chapter.size() : size_t(idx);
+		const size_t at = idx < 0 ? size_t(int(str_chapter.size()) + idx) : size_t(idx);
 		if (at < str_chapter.size()) {
 			GameDate = GemRB::GetString(str_chapter[at]) + u" " + GameDate;
 		} else {

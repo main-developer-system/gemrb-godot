@@ -317,6 +317,21 @@ func _file_step() -> void:
 				_step_mouse(at, 0, false)
 				_step_mouse(at, button, true)
 				_step_mouse(at, button, false)
+		"do": area.run_action(line.substr(3), 1) # a game script action, by the first party member
+		"act": # SCRIPTNAME or partyN [BUTTON, 0 to only point]: a creature, wherever it stands
+			var all := area.describe_screen()
+			var who := "party " + w[1].substr(5) + " " if w[1].begins_with("party") else "actor " + w[1] + " "
+			var re := RegEx.create_from_string("(?i) actor [^\\n]*?" + ("" if who.begins_with("party") else "(?<= actor )" + w[1] + " party \\d+ ") + (who if who.begins_with("party") else "") + "at (-?\\d+),(-?\\d+)")
+			var hit := re.search(all)
+			var view := RegEx.create_from_string("view (-?\\d+),(-?\\d+)").search(all)
+			if hit == null or view == null: printraw("NO SUCH CREATURE ")
+			else:
+				var on := Vector2(int(hit.get_string(1)) - int(view.get_string(1)), int(hit.get_string(2)) - int(view.get_string(2)))
+				var press := int(w[2]) if w.size() > 2 else 1
+				_step_mouse(on, 0, false)
+				if press:
+					_step_mouse(on, press, true)
+					_step_mouse(on, press, false)
 		"key": # the SDL code, then GemRB's own if it is another
 			for down in [true, false]:
 				var k := InputEventKey.new()
@@ -329,10 +344,12 @@ func _file_step() -> void:
 				k.pressed = down
 				Input.parse_input_event(k)
 			Input.flush_buffered_events()
+		"ctrl": area.gemrb_key(w[1].unicode_at(0), 2, 3) # Ctrl and a letter: GemRB's cheat keys
 		"text": area.gemrb_text(line.substr(5))
 		"describe": print(area.describe_screen())
 		"shot":
 			RenderingServer.force_draw() # draws even when the window is covered
+			RenderingServer.force_draw() # a covered window draws nothing by itself: the first shows the frame before
 			get_viewport().get_texture().get_image().save_png(line.substr(5).get_basename() + ".png")
 		"quit": get_tree().quit()
 	print("step ", Time.get_ticks_msec(), " ", line)
@@ -524,6 +541,7 @@ func _tick_shot() -> void:
 	if shot_ticks.is_empty() or area.get_game_ticks() < shot_ticks[0]: return
 	var t: int = shot_ticks.pop_front()
 	RenderingServer.force_draw() # draws even when the window is covered
+	RenderingServer.force_draw() # a covered window draws nothing by itself: the first shows the frame before
 	get_viewport().get_texture().get_image().save_png("%s_%d.png" % [shot.get_basename(), t])
 	print("tick shot ", t, " at tick ", area.get_game_ticks())
 

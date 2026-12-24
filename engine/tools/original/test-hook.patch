@@ -59,12 +59,13 @@
  #if USE_OPENGL_BACKEND
  	winFlags |= SDL_WINDOW_OPENGL;
  	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-@@ -291,7 +301,98 @@
+@@ -290,6 +300,122 @@
+ 		return nullptr;
  	}
  	return new SDLTextureVideoBuffer(r.origin, tex, fmt, renderer);
- }
++}
 +
- 
++
 +static unsigned DescribedFrames = 0;
 +static const char* const DescribedPacks[] = { "GAMEWIN", "START", "GUICG", "GUIW", "GUIWORLD", "GUIINV", "GUIREC", "GUIMG", "GUIPR", "GUIJRNL", "GUIMAP", "GUIWMAP", "GUIOPT", "GUISAVE", "GUILOAD", "GUISTORE", "GUISTOR", "GUIID", "GUICHAP", "GUIMOVIE", "GUICONN", "GUISP", "GUIMP", "GUILSCR", "GUIBROWS", "GUISPL", "GUIERR", "GUISONGS", "GUICORE", "GUIKEYS", "GUIW08", "GUIW10", "WIN", "HIDDEN" };
 +#include "/Users/main/Custom/AI-Projects/GemRB/engine/tools/original/describe.inc"
@@ -120,6 +121,9 @@
 +			e.key.keysym.scancode = SDL_GetScancodeFromKey(n);
 +			SDL_PushEvent(&e);
 +		}
++	} else if (sscanf(line, "ctrl %c", text) == 1) { // Ctrl and a letter: GemRB's cheat keys
++		events->DispatchEvent(EventMgr::CreateKeyEvent(text[0], true, GEM_MOD_CTRL));
++		events->DispatchEvent(EventMgr::CreateKeyEvent(text[0], false, GEM_MOD_CTRL));
 +	} else if (sscanf(line, "text %470[^\n]", text) == 1) {
 +		events->DispatchEvent(EventMgr::CreateTextEvent(text)); // SDL2 on SDL3 cannot push text
 +	} else if (sscanf(line, "shot %470[^\n]", text) == 1) {
@@ -150,15 +154,35 @@
 +			button(SDL_MOUSEBUTTONDOWN, n ? n : 1, 1);
 +			button(SDL_MOUSEBUTTONUP, n ? n : 1, 1);
 +		}
++	} else if (sscanf(line, "act %63s %d", text, &n) >= 1) { // SCRIPTNAME or partyN [BUTTON, 0 to only point]: a creature, wherever it stands
++		if (sscanf(line, "act %63s %d", text, &n) < 2) n = 1;
++		const Game* game = core->GetGame();
++		const GameControl* gc = core->GetGameControl();
++		const Actor* who = nullptr;
++		if (game && gc && game->GetCurrentArea()) {
++			for (const Actor* a : game->GetCurrentArea()->GetAllActors()) {
++				if (!who && (!strcasecmp(a->GetScriptName().c_str(), text) || (!strncmp(text, "party", 5) && a->InParty && a->InParty == atoi(text + 5)))) who = a;
++			}
++		}
++		if (!who) printf("NO SUCH CREATURE ");
++		else {
++			x = who->Pos.x - gc->Viewport().x;
++			y = who->Pos.y - gc->Viewport().y;
++			motion();
++			if (n) {
++				button(SDL_MOUSEBUTTONDOWN, n, 1);
++				button(SDL_MOUSEBUTTONUP, n, 1);
++			}
++		}
++	} else if (sscanf(line, "do %470[^\n]", text) == 1) { // a game script action, by the first party member
++		if (core->GetGame() && core->GetGame()->GetPC(0, false)) GameScript::ExecuteString(core->GetGame()->GetPC(0, false), text);
 +	} else if (!strncmp(line, "quit", 4)) core->QuitFlag |= QF_KILL;
 +	printf("step %u %s", SDL_GetTicks(), line);
 +	fflush(stdout);
-+}
-+
+ }
+ 
  void SDL20VideoDriver::SwapBuffers(VideoBuffers& buffers)
- {
- #if USE_OPENGL_BACKEND
-@@ -316,6 +417,8 @@
+@@ -316,6 +442,8 @@
  
  	{
  		TRACY(ZoneScopedN("SDL_RenderPresent"));
@@ -167,3 +191,15 @@
  		SDL_RenderPresent(renderer);
  	}
  #if USE_OPENGL_BACKEND
+--- a/gemrb/GUIScripts/GUISAVE.py
++++ b/gemrb/GUIScripts/GUISAVE.py
+@@ -96,7 +96,8 @@
+ 	GameDate = Games[Pos].GetGameDate ()
+ 	if GameCheck.IsBG2OrEE ():
+ 		Chapter = GemRB.GetGameVar ("CHAPTER") & 0x7fffffff
+-		GameDate = GemRB.GetString (str_chapter[Chapter-1]) + " " + GameDate
++		if Chapter <= len(str_chapter): # the demo's chapter is past the list
++			GameDate = GemRB.GetString (str_chapter[Chapter-1]) + " " + GameDate
+ 	elif GameCheck.IsBG1 ():
+ 		ChapterTitle = GemRB.GetString (16202 + int(GemRB.GetToken ("CHAPTER0")))
+ 		GameDate = ChapterTitle + ". " + GameDate

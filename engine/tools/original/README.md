@@ -22,3 +22,15 @@ own code is changed; `test-hook.patch` redirects that build step and adds a hook
   here and are dithered in ours, because GemRB dithers only when built with OpenGL.
 - It has to draw with the graphics card (metal). SDL's software renderer leaves windows black.
 - It uses its own copy of the demo (`engine/build/original/game`), never the user's.
+- More steps: `ctrl LETTER` (GemRB's cheat keys, `ctrl j` moves the party to the pointer),
+  `act NAME|partyN [BUTTON]` clicks a creature where it stands (0 only points), `do ACTION` runs a
+  game script action as the first party member, such as `do StartStore("RIBALD",Myself)`.
+- `steps.py` writes the step files for fights, spells, shops, talking, resting, doors, containers,
+  inventory, journal and formations (run in `engine/build/original`, needs `steps/load.txt`).
+- `savediff.py A B` compares two save folders part by part; `follow.py RUN [WORDS]` lists the party,
+  chosen creatures and new messages at each `describe`.
+- Also not differences: the original's test build is silent, so the white circle that pulses while a
+  voice plays is missing there; glows that a wall may cover come out too faint there (without OpenGL
+  GemRB blends them twice); a movie keeps the steps running there and holds them in ours; a still
+  pointer keeps its picture until the mouse moves, in both; `describe` stops our game for about 0.2 s.
+- The patch also guards GUISAVE.py against the demo's chapter number, which breaks its save screen.
