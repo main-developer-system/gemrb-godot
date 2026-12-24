@@ -318,6 +318,11 @@ public:
 	void GameLoop();
 	// the port's: how long an update lasts, when tests run the game faster (0: GemRB's)
 	tick_t updateInterval = 0;
+	// Not in GemRB: the moment the running game update was due. GemRB's loop relies on a steady
+	// 60 frames a second; at other rates every update comes a little late and the global timer,
+	// measuring for itself, drops some. The caller keeps the beat and tells the timer.
+	tick_t updateDue = 0;
+	tick_t GetUpdateTime() const { return updateDue ? updateDue : GetMilliseconds(); }
 	tick_t GetUpdateInterval() const { return updateInterval ? updateInterval : 1000 / Time.ticksPerSec; }
 	void AskAndExit();
 	void DisableGameControl(bool disable) const;

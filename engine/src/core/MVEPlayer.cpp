@@ -28,6 +28,7 @@ constexpr uint16_t MAX_SEGMENTSIZE = 65'000;
 MVEPlayer::MVEPlayer()
 {
 	audioPlayer = core->GetAudioDrv()->CreateStreamable(core->GetAudioSettings().ConfigPresetMovie(), MIN_QUEUE_SIZE);
+	if (audioPlayer) audioPlayer->SetLabel("(movie)");
 
 	palette.SetColor(1, ColorBlack);
 	// subtitle color

@@ -19,6 +19,7 @@ MusicLoop::MusicLoop()
 	streamHandle =
 		audio->CreateStreamable(
 			core->GetAudioSettings().ConfigPresetMusic());
+	if (streamHandle) streamHandle->SetLabel("(music)");
 }
 
 MusicLoop::~MusicLoop()

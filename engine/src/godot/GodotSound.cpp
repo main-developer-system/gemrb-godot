@@ -2,6 +2,7 @@
 #include "GodotSound.h"
 
 #include "Interface.h"
+#include "Recorder.h"
 
 #include <godot_cpp/classes/audio_server.hpp>
 #include <godot_cpp/classes/audio_stream_player.hpp>
@@ -29,6 +30,7 @@ int32_t IESoundPlayback::_mix(AudioFrame* buffer, float, int32_t frames)
 {
 	samples.resize(size_t(frames) * 2);
 	mixer->Mix(samples.data(), size_t(frames), rate);
+	Recorder::Get().Heard(samples.data(), size_t(frames), rate);
 	for (int32_t i = 0; i < frames; ++i) {
 		buffer[i].left = samples[size_t(i) * 2];
 		buffer[i].right = samples[size_t(i) * 2 + 1];

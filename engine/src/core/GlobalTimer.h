@@ -53,7 +53,7 @@ public:
 	void SetScreenShake(const Point&, int Count);
 	// Not in GemRB: leaves out time spent on work GemRB does not do (building the shown map's
 	// textures), which would otherwise move the camera and the fades by all of it at once
-	void SkipTime(tick_t ms) { if (startTime) startTime += ms; }
+	void RestartFrom(tick_t now) { if (startTime) startTime = now; }
 };
 
 }

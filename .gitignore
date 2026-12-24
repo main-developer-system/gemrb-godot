@@ -8,3 +8,4 @@ thirdparty/godot-cpp/
 *.uid
 docs/screens/
 godot/Cache2/
+bugs/

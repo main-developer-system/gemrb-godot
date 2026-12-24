@@ -2,6 +2,7 @@
 #include "WorldMap.h"
 #include "Interface.h"
 #include "IEArea.h"
+#include "Recorder.h"
 #include "EffectQueue.h"
 #include "TextArea.h"
 #include "guiscripts/GUIScripts.h"
@@ -211,7 +212,10 @@ void StartScreen(Node* node)
 		node->add_child(layer);
 		StartSound(node);
 		// the loading window's bar moves while a game or an area loads, inside one Godot frame
-		ie::core->presentFrame = []() { RenderingServer::get_singleton()->force_draw(); };
+		ie::core->presentFrame = [node]() {
+			static_cast<IEArea*>(node)->RecordFrame();
+			RenderingServer::get_singleton()->force_draw();
+		};
 		ie::core->pollInput = []() {
 			DisplayServer::get_singleton()->process_events();
 			Input::get_singleton()->flush_buffered_events();
@@ -616,6 +620,7 @@ bool IEArea::gemrb_key_event(const Ref<InputEvent>& event)
 	if (e.is_null() || !video || !video->GetEventMgr()) return false;
 	const int mod = Modifiers(**e);
 	const int key = TranslateKeycode(e->get_keycode());
+	if (!e->is_echo()) Recorder::Get().Note("key", std::string(e->is_pressed() ? "down " : "up ") + e->as_text_keycode().utf8().get_data());
 	if (!e->is_pressed()) {
 		gemrb_key(key, mod, 2);
 		return key != 0;
@@ -629,6 +634,31 @@ bool IEArea::gemrb_key_event(const Ref<InputEvent>& event)
 		gemrb_text(String::chr(typed));
 	}
 	return key != 0 || typed != 0;
+}
+
+// for the bug recorder: what a click fell on
+static std::string ClickNote(const ie::Point& p, ie::EventButton btn, bool down)
+{
+	std::string note = std::format("{} {} at {},{}", btn == GEM_MB_ACTION ? "left" : btn == GEM_MB_MENU ? "right" : "middle", down ? "down" : "up", p.x, p.y);
+	if (!down) return note;
+	for (const ie::Window* win : ie::core->winmgr->OpenWindows()) {
+		if (!win->IsVisible() || !win->Frame().PointInside(p)) continue;
+		const ie::ViewScriptingRef* ref = win->GetScriptingRef();
+		note += std::format(" on window {}:{}", ref ? ref->ScriptingGroup().c_str() : "?", ref ? int(ref->Id) : -1);
+		for (int id = 0; ref && id < 130; ++id) {
+			const ie::Control* c = ie::GetControl(ie::ScriptingId(id), win);
+			if (c && c->IsVisible() && ie::Region(c->ConvertPointToScreen(ie::Point()), c->Dimensions()).PointInside(p)) note += std::format(" control {}", id);
+		}
+		return note;
+	}
+	if (const ie::GameControl* gc = ie::core->GetGameControl()) {
+		const ie::Point at = gc->GameMousePos();
+		note += std::format(" on the map at {}.{} pointer {}", at.x, at.y, gc->GetLastCursor());
+		const ie::Game* game = ie::core->GetGame();
+		const ie::Map* map = game ? game->GetCurrentArea() : nullptr;
+		if (const ie::Actor* a = map ? map->GetActor(at, GA_NO_DEAD | GA_NO_UNSCHEDULED) : nullptr) note += std::format(" creature {}", a->GetScriptName().c_str());
+	}
+	return note;
 }
 
 bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
@@ -665,6 +695,7 @@ bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 		const MouseButton which = button->get_button_index();
 		if (which >= MOUSE_BUTTON_WHEEL_UP && which <= MOUSE_BUTTON_WHEEL_RIGHT) {
 			if (!button->is_pressed()) return true;
+			Recorder::Get().Note("mouse", which == MOUSE_BUTTON_WHEEL_UP ? "wheel up" : which == MOUSE_BUTTON_WHEEL_DOWN ? "wheel down" : "wheel sideways");
 			const int speed = ie::core->GetMouseScrollSpeed();
 			const bool vertical = which == MOUSE_BUTTON_WHEEL_UP || which == MOUSE_BUTTON_WHEEL_DOWN;
 			const int amount = which == MOUSE_BUTTON_WHEEL_UP || which == MOUSE_BUTTON_WHEEL_RIGHT ? speed : -speed;
@@ -679,6 +710,7 @@ bool IEArea::gemrb_mouse(const Ref<InputEvent>& event)
 			default: return false;
 		}
 		const Vector2 p = button->get_position();
+		if (Recorder::Get().Running()) Recorder::Get().Note("mouse", ClickNote(ie::Point(int(p.x), int(p.y)), btn, button->is_pressed()));
 		ie::Event e = ie::EventMgr::CreateMouseBtnEvent(ie::Point(int(p.x), int(p.y)), btn, button->is_pressed(), mod);
 		video->GetEventMgr()->DispatchEvent(std::move(e));
 		if (std::getenv("GEMRB_MOUSE_DEBUG")) {
@@ -989,6 +1021,7 @@ void IEArea::_notification(int what)
 
 void IEArea::_process(double)
 {
+	RecordFrame();
 	HandleQuitFlags();
 	ie::core->UpdateAudio();
 	FollowGameArea();
@@ -1009,9 +1042,14 @@ void IEArea::_process(double)
 	// read just before the update: the global timer measures from its own reading
 	const uint64_t updateTime = ie::GetMilliseconds();
 	if (updateTime - lastGameUpdate >= ie::core->GetUpdateInterval()) {
+		// keep the beat: the next update is due an interval after this one was, not after this
+		// frame. More than one interval late, the lost time is dropped, as GemRB does.
+		const uint64_t interval = ie::core->GetUpdateInterval();
+		lastGameUpdate = updateTime - lastGameUpdate < 2 * interval ? lastGameUpdate + interval : updateTime;
+		ie::core->updateDue = lastGameUpdate;
 		ie::core->GameLoop();
+		ie::core->updateDue = 0;
 		ie::GlobalColorCycle.AdvanceTime(updateTime);
-		lastGameUpdate = updateTime;
 		FollowGameArea(); // the update may have unloaded the area on screen
 		if (!map || cells.empty()) return;
 	}
@@ -1097,9 +1135,9 @@ void IEArea::FollowGameArea()
 	const String from = areName;
 	Clear();
 	for (const auto& [actor, id] : kept) actorViews[actor] = id;
-	const ie::tick_t before = ie::GetMilliseconds();
 	const bool shown = ShowMap(cur);
-	ie::core->timer.SkipTime(ie::GetMilliseconds() - before);
+	lastGameUpdate = ie::GetMilliseconds();
+	ie::core->timer.RestartFrom(lastGameUpdate);
 	if (!shown) return;
 	for (const auto& [actor, id] : kept) {
 		if (auto* view = Object::cast_to<IEActor>(ObjectDB::get_instance(id))) {
@@ -1872,6 +1910,9 @@ void IEArea::_bind_methods()
 	ClassDB::bind_method(D_METHOD("gemrb_key", "key", "mod", "part"), &IEArea::gemrb_key, DEFVAL(0), DEFVAL(3));
 	ClassDB::bind_method(D_METHOD("gemrb_key_event", "event"), &IEArea::gemrb_key_event);
 	ClassDB::bind_method(D_METHOD("get_shown_picture"), &IEArea::get_shown_picture);
+	ClassDB::bind_method(D_METHOD("start_recorder"), &IEArea::start_recorder);
+	ClassDB::bind_method(D_METHOD("save_bug_report", "dir"), &IEArea::save_bug_report);
+	ClassDB::bind_method(D_METHOD("is_saving_report"), &IEArea::is_saving_report);
 	ClassDB::bind_method(D_METHOD("fit_picture"), &IEArea::fit_picture);
 	ClassDB::bind_method(D_METHOD("get_gemrb_cursor"), &IEArea::get_gemrb_cursor);
 	ClassDB::bind_method(D_METHOD("get_are_name"), &IEArea::get_are_name);
@@ -1908,6 +1949,42 @@ Ref<Image> IEArea::get_shown_picture() const
 void IEArea::fit_picture()
 {
 	if (scaledPicture) scaledPicture->Fit();
+}
+
+// for the bug recorder: once a frame, during movies and loading too
+void IEArea::RecordFrame()
+{
+	Recorder& recorder = Recorder::Get();
+	if (!recorder.Running() || !scaledPicture || !scaledPicture->window) return;
+	recorder.Frame(RenderingServer::get_singleton()->viewport_get_texture(scaledPicture->window->get_viewport_rid()), Vector2i(scaledPicture->window->get_visible_rect().size));
+	static ie::tick_t told = 0;
+	const ie::tick_t now = ie::GetMilliseconds();
+	const ie::Game* game = ie::core ? ie::core->GetGame() : nullptr;
+	const ie::GameControl* gc = ie::core ? ie::core->GetGameControl() : nullptr;
+	if (now - told < 1000 || !game || !gc) return;
+	told = now;
+	const ie::Region view = gc->Viewport();
+	std::string line = std::format("area {} game time {}{}{}{} view {},{} mouse {},{}", areName.utf8().get_data(), unsigned(game->GameTime), ie::core->IsFreezed() ? " PAUSED" : "",
+		ie::core->InCutSceneMode() ? " cutscene" : "", gc->InDialog() ? " talking" : "", view.x, view.y, ie::EventMgr::MousePos().x, ie::EventMgr::MousePos().y);
+	for (int i = 0; i < game->GetPartySize(false); ++i) {
+		if (const ie::Actor* a = game->GetPC(i, false)) line += std::format(" | {} {}.{}{}", a->GetScriptName().c_str(), a->Pos.x, a->Pos.y, a->Selected ? "*" : "");
+	}
+	recorder.Note("state", std::move(line));
+}
+
+void IEArea::start_recorder()
+{
+	Recorder::Get().Start();
+}
+
+String IEArea::save_bug_report(const String& dir)
+{
+	return String(Recorder::Get().Save(dir.utf8().get_data(), describe_screen().utf8().get_data(), get_shown_picture()).c_str());
+}
+
+bool IEArea::is_saving_report() const
+{
+	return Recorder::Get().Saving();
 }
 
 IEArea::~IEArea()

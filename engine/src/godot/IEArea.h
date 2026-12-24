@@ -68,6 +68,10 @@ public:
 	// GemRB's start: the main menu (Start.OnLoad), with no game loaded
 	bool start_menu(const Ref<IEResources>& res);
 	Ref<Image> get_shown_picture() const;
+	void RecordFrame();
+	void start_recorder(); // the bug recorder (Recorder.h)
+	String save_bug_report(const String& dir);
+	bool is_saving_report() const;
 	void fit_picture(); // before each frame: the picture fills the window
 	Vector2 get_control_position(const String& pack, int window, int control) const;
 	godot::String describe_screen() const;

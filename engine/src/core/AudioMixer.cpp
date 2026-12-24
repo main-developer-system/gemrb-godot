@@ -39,6 +39,8 @@ struct MixerVoice {
 	float coneInner = 360.0f;
 	std::array<float, 3> direction { 0.0f, 0.0f, 0.0f };
 	AudioPoint position;
+	std::string label = "?";
+	unsigned number = 0; // of this start, for soundWatcher
 
 	// what the last block ended with, so changes of volume and place do not click
 	bool fresh = true;
@@ -181,7 +183,8 @@ public:
 		if (voice->state == MixerVoice::State::Stopped) voice->Clear();
 		voice->queue.push_back(b->data);
 		voice->Start();
-		++mixer->started;
+		voice->number = unsigned(++mixer->started);
+		mixer->Tell(*voice, SoundEvent::Kind::Started);
 		return true;
 	}
 	const AudioPoint& GetPosition() const override { return position; }
@@ -226,6 +229,11 @@ public:
 		position = p;
 		std::lock_guard<std::mutex> l(mixer->mutex);
 		voice->position = p;
+	}
+	void SetLabel(const std::string& name) override
+	{
+		std::lock_guard<std::mutex> l(mixer->mutex);
+		voice->label = name;
 	}
 	void SetVolume(int volume) override
 	{
@@ -274,7 +282,9 @@ public:
 		std::lock_guard<std::mutex> l(mixer->mutex);
 		if (voice->state == MixerVoice::State::Stopped) voice->Clear();
 		voice->queue.push_back(std::move(data));
+		const bool starts = voice->state != MixerVoice::State::Playing;
 		voice->Start();
+		if (starts) mixer->Tell(*voice, SoundEvent::Kind::Started);
 		return true;
 	}
 	bool HasProcessed() override
@@ -299,6 +309,11 @@ public:
 		mixer->Halt(*voice);
 		voice->Clear();
 		voice->state = MixerVoice::State::Stopped;
+	}
+	void SetLabel(const std::string& name) override
+	{
+		std::lock_guard<std::mutex> l(mixer->mutex);
+		voice->label = name;
 	}
 	void SetVolume(int volume) override
 	{
@@ -369,9 +384,16 @@ AudioMixer::Status AudioMixer::TakeStatus()
 	return s;
 }
 
+void AudioMixer::Tell(const MixerVoice& v, SoundEvent::Kind kind)
+{
+	if (!soundWatcher) return;
+	soundWatcher({ kind, v.number, v.label, v.gain, v.spatial, v.loop, v.occluded, v.position, listener });
+}
+
 void AudioMixer::Halt(MixerVoice& v)
 {
 	if (v.state != MixerVoice::State::Playing) return;
+	Tell(v, SoundEvent::Kind::Cut);
 	tail[0] += v.last[0];
 	tail[1] += v.last[1];
 	v.last = { 0.0f, 0.0f };
@@ -478,6 +500,7 @@ void AudioMixer::MixVoice(MixerVoice& v, float* out, size_t n, float rate)
 			}
 			v.Clear();
 			v.state = MixerVoice::State::Stopped;
+			Tell(v, SoundEvent::Kind::Ended);
 			return;
 		}
 	}

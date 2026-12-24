@@ -5,6 +5,7 @@
 #include "IEArea.h"
 #include "IEResources.h"
 #include "Log.h"
+#include "Recorder.h"
 
 #include <gdextension_interface.h>
 #include <godot_cpp/core/class_db.hpp>
@@ -18,6 +19,8 @@ static void initialize_gemrb(ModuleInitializationLevel level)
 {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
 	ie::SetLogSink([](ie::LogLevel l, const std::string& owner, const std::string& msg) {
+		static const char* const kinds[] = { "FATAL", "ERROR", "warn", "log", "combat", "debug" };
+		Recorder::Get().Note(kinds[int(l)], "[" + owner + "] " + msg);
 		String line = String("[") + owner.c_str() + "] " + String::utf8(msg.c_str());
 		if (l <= ie::LogLevel::Error) {
 			UtilityFunctions::push_error(line);
@@ -37,6 +40,7 @@ static void initialize_gemrb(ModuleInitializationLevel level)
 static void uninitialize_gemrb(ModuleInitializationLevel level)
 {
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE) return;
+	Recorder::Get().Stop();
 	IEActor::release_shared();
 	IEArea::release_shared();
 	ie::core->Shutdown(); // joins the path scheduler threads

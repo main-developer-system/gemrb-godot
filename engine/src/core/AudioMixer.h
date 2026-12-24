@@ -73,6 +73,7 @@ public:
 
 	std::mutex mutex; // guards the voices; their handles take it too
 	size_t started = 0;
+	void Tell(const MixerVoice& v, SoundEvent::Kind kind); // the mutex is held
 	void Halt(MixerVoice& v); // before a playing voice is cut short; the mutex is held
 
 private:

@@ -16,7 +16,7 @@ namespace ie {
 
 void GlobalTimer::Freeze()
 {
-	tick_t thisTime = GetMilliseconds();
+	tick_t thisTime = core->GetUpdateTime();
 
 	if (UpdateViewport(thisTime) == false) {
 		return;
@@ -124,7 +124,7 @@ bool GlobalTimer::Update()
 	Map* map;
 	Game* game;
 	const GameControl* gc;
-	tick_t thisTime = GetMilliseconds();
+	tick_t thisTime = core->GetUpdateTime();
 
 	if (!startTime) {
 		goto end;

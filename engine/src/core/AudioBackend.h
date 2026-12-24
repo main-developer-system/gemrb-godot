@@ -5,6 +5,8 @@
 #ifndef H_AUDIO_BACKEND
 #define H_AUDIO_BACKEND
 
+#include <functional>
+#include <string>
 #include "Holder.h"
 #include "MapReverb.h"
 #include "PlaybackConfig.h"
@@ -39,6 +41,19 @@ public:
 	virtual bool Disposable() = 0;
 };
 
+// Not in GemRB: what the mixer tells the bug recorder about each sound. Called with the mixer
+// locked, from the game's or the audio thread, so whoever listens must be quick.
+struct SoundEvent {
+	enum class Kind { Started, Ended, Cut };
+	Kind kind = Kind::Started;
+	unsigned voice = 0;
+	std::string name;
+	float volume = 0.0f; // 0 to 1, before distance
+	bool spatial = false, loop = false, occluded = false;
+	AudioPoint position, listener;
+};
+inline std::function<void(const SoundEvent&)> soundWatcher;
+
 class SoundSourceHandle {
 public:
 	virtual ~SoundSourceHandle() = default;
@@ -56,6 +71,7 @@ public:
 	virtual void SetPitch(int pitch) = 0;
 	virtual void SetPosition(const AudioPoint&) = 0;
 	virtual void SetVolume(int volume) = 0;
+	virtual void SetLabel(const std::string&) {} // the sound's name, for soundWatcher
 };
 
 class SoundStreamSourceHandle {
@@ -70,6 +86,7 @@ public:
 	virtual void Stop() = 0;
 
 	virtual void SetVolume(int volume) = 0;
+	virtual void SetLabel(const std::string&) {} // the sound's name, for soundWatcher
 };
 
 class AudioBackend : public Plugin {

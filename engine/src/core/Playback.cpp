@@ -112,6 +112,7 @@ Holder<PlaybackHandle> AudioPlayback::Play(StringView resource, const AudioPlayb
 	if (!source) {
 		return {};
 	}
+	source->SetLabel(std::string(resource));
 	source->Enqueue(std::move(cacheEntry.handle));
 
 	activeSources.insert(source);
@@ -148,6 +149,7 @@ Holder<PlaybackHandle> AudioPlayback::PlayDefaultSound(size_t index, const Audio
 	if (!source) {
 		return {};
 	}
+	source->SetLabel(resource.c_str());
 	source->Enqueue(std::move(cacheEntry.handle));
 
 	activeSources.insert(source);
@@ -176,6 +178,7 @@ time_t AudioPlayback::PlaySpeech(StringView resource, const AudioPlaybackConfig&
 	}
 
 	speech->Reconfigure(config);
+	speech->SetLabel(std::string(resource));
 	speech->Enqueue(std::move(cacheEntry.handle));
 
 	return cacheEntry.length;
