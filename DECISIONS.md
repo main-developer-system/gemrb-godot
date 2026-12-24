@@ -212,3 +212,4 @@
 - Pictures are read back two frames after they are drawn, so the game need not wait for the graphics card; JPEG and file writing happen on the recorder's own thread. A thread that falls behind loses pictures, not memory.
 - Rule for using reports: the log first, then at most two sheets of pictures for a bug unless the user agrees to more. Automatic scanning is not built; it waits until reports have proved useful.
 - Clock change made during the play test, still to be verified beside the original: updates keep a fixed schedule instead of drifting by up to a frame each, and the global timer reads the schedule's time.
+- Measured in a window on the user's Mac (2026-12-24, 30 s of menu, travel and a fight): 0.12 ms a frame on average on the game's thread, over 3 ms in 2 of 3167 frames, 7 ms once; a report is about 21 MB. Not compared with a run without the recorder.

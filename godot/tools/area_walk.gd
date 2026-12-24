@@ -2,7 +2,7 @@
 # Mouse and keyboard go to the game, as in GemRB (area.gemrb_mouse, gemrb_key_event): the
 #        wheel zooms, the middle button drags the view, the window's edges and the arrow keys
 #        scroll, Space pauses, keymap.ini's letters open the windows.
-# The viewer's own keys, with Alt: R toggles running, P shows paths, S prints the search map
+# The viewer's own keys, with Alt: B saves a bug report (the last half minute, to bugs/), R toggles running, P shows paths, S prints the search map
 #       under the cursor, W shows wall polygons, O shows door/container/region outlines, F fog,
 #       H/Shift+H moves the clock an hour, PgUp/PgDn change area.
 # Args after "--": area=AR0602 hour=12 shot=path.png demo=1 ticks=N tps=N (walk everyone to a spot,
@@ -71,6 +71,10 @@ func _ready() -> void:
 	overlay.z_index = 1
 	overlay.draw.connect(_draw_overlay)
 	add_child(cam)
+	# the bug recorder is on whenever a person plays, off in scripted runs unless asked for
+	var args := Array(OS.get_cmdline_user_args())
+	var record := args.has("recorder=1") or not args.any(func(a): return a == "recorder=0" or a.begins_with("steps=") or a.begins_with("click="))
+	if record: area.start_recorder()
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	ui.add_child(label)
@@ -322,6 +326,12 @@ func _file_step() -> void:
 			for i in absi(int(w[3])):
 				_step_mouse(Vector2(int(w[1]), int(w[2])), 4 if int(w[3]) > 0 else 5, true)
 				_step_mouse(Vector2(int(w[1]), int(w[2])), 4 if int(w[3]) > 0 else 5, false)
+		"bug": # the bug key itself
+			var b := InputEventKey.new()
+			b.keycode = KEY_B
+			b.alt_pressed = true
+			b.pressed = true
+			Input.parse_input_event(b)
 		"do": area.run_action(line.substr(3), 1) # a game script action, by the first party member
 		"act": # SCRIPTNAME or partyN [BUTTON, 0 to only point]: a creature, wherever it stands
 			var all := area.describe_screen()
@@ -837,6 +847,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.alt_pressed and e.keycode != KEY_ALT:
 		if not e.pressed or e.echo: return
 		match e.keycode:
+			KEY_B: _report_bug()
 			KEY_R: running = not running
 			KEY_W: area.show_walls = not area.show_walls
 			KEY_O: area.show_objects = not area.show_objects
@@ -855,6 +866,30 @@ func _unhandled_input(e: InputEvent) -> void:
 		area.gemrb_key_event(e)
 		_sync_selection()
 		_update_label()
+
+# Alt+B, the bug key: the last half minute goes to bugs/ in the workspace (Recorder.h)
+var bug_note: Label
+func _report_bug() -> void:
+	var name := area.save_bug_report(ProjectSettings.globalize_path("res://").path_join("../bugs").simplify_path())
+	if bug_note == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 50 # above GemRB's screen
+		add_child(layer)
+		bug_note = Label.new()
+		bug_note.add_theme_color_override("font_outline_color", Color.BLACK)
+		bug_note.add_theme_constant_override("outline_size", 6)
+		bug_note.position = Vector2(80, 20)
+		layer.add_child(bug_note)
+	if name == "":
+		bug_note.text = "Bug report: still saving the last one" if area.is_saving_report() else "Bug report: the recorder is off"
+	else:
+		bug_note.text = "Bug report: saving the last 30 seconds..."
+		while area.is_saving_report(): await get_tree().process_frame
+		bug_note.text = "Bug report saved: " + name
+		print("bug report saved: ", name)
+	var shown := bug_note.text
+	await get_tree().create_timer(4.0).timeout
+	if bug_note.text == shown: bug_note.text = ""
 
 func _record(path: String, seconds: float) -> void:
 	var effect := AudioEffectRecord.new()
