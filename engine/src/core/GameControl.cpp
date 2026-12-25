@@ -2386,21 +2386,7 @@ void GameControl::PerformSelectedAction(const Point& p)
 	} else if (!overMe) {
 		return;
 	} else if (overMe->Type == ST_DOOR) {
-		Door* door = Scriptable::As<Door>(overMe);
-		// Not in GemRB: friends standing at the door leave the leader no spot within reach, and the
-		// order was silently dropped. Someone selected who can already reach it opens it instead.
-		unsigned int distance;
-		door->GetClosestApproach(selectedActor, distance);
-		if (targetMode == TargetMode::None && distance > MAX_OPERATING_DISTANCE) {
-			for (Actor* helper : game->selected) {
-				door->GetClosestApproach(helper, distance);
-				if (distance <= MAX_OPERATING_DISTANCE && helper->ValidTarget(GA_NO_DEAD)) {
-					selectedActor = helper;
-					break;
-				}
-			}
-		}
-		HandleDoor(door, selectedActor);
+		HandleDoor(Scriptable::As<Door>(overMe), selectedActor);
 	} else if (overMe->Type == ST_CONTAINER) {
 		HandleContainer(Scriptable::As<Container>(overMe), selectedActor);
 	} else if (overMe->Type == ST_TRAVEL && targetMode == TargetMode::None) {

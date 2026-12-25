@@ -2653,6 +2653,19 @@ void GameScript::ToggleDoor(Scriptable* Sender, Holder<Action> parameters)
 		door->SetDoorOpen(!door->IsOpen(), true, actor->GetGlobalID());
 	} else {
 		MoveNearerTo(Sender, *p, MAX_OPERATING_DISTANCE, MNT::None);
+		// Not in GemRB: friends standing at the door leave the leader no spot within reach, and the
+		// order is dropped here. A selected companion who can already reach it opens it instead.
+		if (!Sender->GetCurrentAction() && actor->InParty) {
+			for (Actor* helper : core->GetGame()->selected) {
+				if (helper == actor || !helper->ValidTarget(GA_NO_DEAD)) continue;
+				door->GetClosestApproach(helper, distance);
+				if (distance > MAX_OPERATING_DISTANCE) continue;
+				auto toggle = GenerateAction("NIDSpecial9()");
+				toggle->int0Parameter = door->GetGlobalID();
+				helper->CommandActor(std::move(toggle));
+				break;
+			}
+		}
 		return;
 	}
 	Sender->SetWait(1);
