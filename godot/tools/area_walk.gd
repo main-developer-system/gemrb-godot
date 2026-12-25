@@ -388,10 +388,13 @@ var perf_end: PerfEnd
 func _perf(what: String) -> void:
 	if perf_end == null:
 		perf_end = PerfEnd.new()
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 		add_child(perf_end)
 	var c := perf_end.costs.duplicate()
 	perf_end.costs.clear()
 	if what == "start" or c.is_empty(): return
+	var vp := get_viewport().get_viewport_rid()
+	print("drawing: cpu %.2f gpu %.2f ms, setup %.2f ms, %d draw calls, video memory %.0f MB" % [RenderingServer.viewport_get_measured_render_time_cpu(vp), RenderingServer.viewport_get_measured_render_time_gpu(vp), RenderingServer.get_frame_setup_time_cpu(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 	c.sort()
 	var sum := 0.0
 	for x in c: sum += x

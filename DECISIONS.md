@@ -308,4 +308,15 @@
 - A selection circle's shape is worked out once per size; brightness and contrast go to the graphics server only when they
   change; setting a palette color to what it already is does not hash the palette again.
 - Checked by comparing with the old way at every draw of a fight: 50000 creature pictures and 10000 circles, none wrong.
-  Not yet seen on the screen. What is left is spread over many small parts, so the next step is measuring the drawing.
+  Seen on the screen since: creatures, bodies and circles look right. What is left is spread over many small parts, so the next step is measuring the drawing.
+
+## On the screen (2026-12-25)
+- The fight with 16 skeletons in a window: 95% of frames under 1.6 to 2.4 ms of game code, so 5 to 7 ms on the 2015 laptop, inside
+  the 10 ms target. The same fight without a window took about 4 ms; the likely reason, not checked, is that macOS gives a
+  background program slower cores. The window numbers count.
+- Without a frame limit the fight ran at about 145 frames a second, probably the display's own limit, so a whole frame with drawing takes
+  at most 7 ms on the M2. Up to 462 draw calls, 98 MB of video memory. The graphics time itself reads 0 in this mode on the
+  Mac, so how built-in graphics from 2015 cope is not known; that needs such a computer.
+- Subtitled BIK movies, filmed by the bug recorder: text at the same place, size and color as in the original's pictures;
+  each picture compared matches one frame decoded by ffmpeg, ours as closely as the original's, and in order.
+  The recorder films movies too.
