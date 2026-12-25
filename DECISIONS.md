@@ -323,10 +323,15 @@
 
 ## Screen size (2026-12-25)
 - godot/GemRB.cfg holds Width and Height as in GemRB's own configuration file (before, 1280x800 was fixed in the project);
-  size=WxH after "--" overrides it for tests. The window opens at that size in points, as SDL's does; not yet seen on the screen.
+  size=WxH after "--" overrides it for tests. The window opens at that size in points, as SDL's does.
 - Compared with GemRB on nine screens (start, game, inventory, record, map, journal, mage book, options, store) without a window:
   all windows and controls, 208 lines, have the same position and size at 1280x800, 1024x768, 800x600 and 640x480.
 - The gaps the user reported are GemRB's: this demo has whole interface artwork only up to 800x600. At 1024x768 and
   above the side bars stop short, the bottom bar is narrower than the screen and the windows stay 512x480. The user
   chose 800x600, enlarged to the screen, as the default (2026-12-25): complete artwork and a larger interface, for less
   map at once and black strips left and right on a wide screen. A new widescreen interface is left for the user's own game.
+- Seen on the screen at 800x600 on the 2940x1846 full screen: both games' windows are 800x632 points with the title bar.
+  Resized wide and tall, full screen and back, ours keeps its shape, enlarged and smooth, with bars only where the window's shape differs
+  (240 of 2940 pixels on each side in full screen). Resizing was done by a test step, not by dragging.
+- The first start menu (new game or Throne of Bhaal) has empty buttons, one over the title: the original draws the same with this demo.
+- area_walk steps for this: winshot FILE (the whole window), winsize W H (pixels), full on|off.
