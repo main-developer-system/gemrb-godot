@@ -14,6 +14,9 @@
 #include "../src/core/Log.h"
 #include "../src/core/Map.h"
 #include "../src/core/MapMgr.h"
+#include "../src/core/PathFinder.h"
+#include "../src/core/ie_stats.h"
+#include "../src/core/TraversabilityCache.h"
 #include "../src/core/ResourceManager.h"
 #include "../src/core/SClassID.h"
 #include "../src/core/TileMap.h"
@@ -21,6 +24,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <set>
 
 using namespace ie;
 
@@ -48,7 +52,7 @@ int main(int argc, char** argv)
 
 	int files = 0, failed = 0, noWed = 0, problems = 0;
 	long regions = 0, containers = 0, items = 0, doors = 0, actors = 0, anims = 0, animsBad = 0,
-	     ambients = 0, entrances = 0, doorToggles = 0;
+	     ambients = 0, entrances = 0, doorToggles = 0, doorStands = 0, standsTried = 0, standsTrapped = 0, standsRefused = 0, farthest = 0;
 	auto problem = [&](const ResRef& are, const std::string& what) {
 		if (++problems <= 40) std::printf("  %s: %s\n", are.c_str(), what.c_str());
 	};
@@ -128,6 +132,78 @@ int main(int argc, char** argv)
 			}
 			if (!door.tiles.empty() && tileState[0] == tileState[1]) problem(k.ref, "door " + name + " tiles do not switch");
 		}
+		// whoever stands at a door when it opens or closes is not covered by it, can still get away
+		// (walk, or use the door again), and is not put on the other side of a closed door
+		std::unique_ptr<Actor> openerCre(gd.GetCreature(ResRef("ddguard1")));
+		if (openerCre && tm->GetDoorCount()) {
+			Actor& opener = *openerCre;
+			opener.Modified[IE_EA] = 2;
+			opener.InParty = 1;
+			opener.SetPos(Point(8, 6));
+			map->AddActor(&opener, true);
+			const int r = std::max(2, opener.circleSize) - 2;
+			const TraversabilityCache::Data_t nobody(size_t(map->tileProps.GetSize().Area()) + 1, 0);
+			ActorPathContext ctx;
+			ctx.circleSize = opener.circleSize;
+			auto fits = [&](const SearchmapPoint& t) {
+				return bool(map->GetBlockedInRadius(t.ToNavmapCenter(), opener.circleSize) & (PathMapFlags::PASSABLE | PathMapFlags::ACTOR));
+			};
+			auto reach = [&](const Point& a, const Point& b, int circle) {
+				ctx.circleSize = circle;
+				return bool(PathFinder::FindPath(nobody, map->tileProps, a, b, ctx, 0, 0));
+			};
+			for (size_t i = 0; i < tm->GetDoorCount(); ++i) {
+				Door& door = *tm->GetDoor(i);
+				const std::string name = door.GetScriptName().c_str();
+				for (bool open : { true, false }) {
+					std::set<std::pair<int, int>> spots;
+					for (const auto& cells : { door.open_ib, door.closed_ib })
+						for (const auto& c : cells)
+							for (int dx = -r - 1; dx <= r + 1; ++dx)
+								for (int dy = -r - 1; dy <= r + 1; ++dy) spots.insert({ c.x + dx, c.y + dy });
+					int tried = 0, trapped = 0, crossed = 0, refused = 0;
+					Point example;
+					for (const auto& [x, y] : spots) {
+						door.SetDoorOpen(!open, false, 0);
+						const SearchmapPoint from(x, y);
+						map->ClearSearchMapFor(&opener);
+						if (x < 0 || y < 0 || !fits(from)) continue;
+						const Point start = from.ToNavmapCenter();
+						// only places one can walk to or from: a sealed corner was no way out before either
+						bool cameFrom = false;
+						for (const Point& use : { door.toOpen[0], door.toOpen[1] }) cameFrom = cameFrom || Distance(use, start) < 24 || reach(start, use, opener.circleSize);
+						if (!cameFrom) continue;
+						opener.MoveTo(start);
+						unsigned int before = 0;
+						door.GetClosestApproach(&opener, before);
+						const bool usable = before <= 40;
+						door.SetDoorOpen(open, true, opener.GetGlobalID());
+						if (bool(door.IsOpen()) != open) { ++refused; continue; } // someone in the way keeps it open
+						++tried;
+						map->ClearSearchMapFor(&opener);
+						const bool stands = fits(opener.SMPos);
+						// and is not shut in a corner behind the door: one of the two places to use it from can be reached
+						bool out = false;
+						for (const Point& use : { door.toOpen[0], door.toOpen[1] }) out = out || Distance(use, opener.Pos) < 24 || reach(opener.Pos, use, opener.circleSize);
+						// within 40 pixels (MAX_OPERATING_DISTANCE) the door can be used again. Whoever stood
+						// too far away to use it was shut in by someone else, as in a prison cell
+						unsigned int hand = 0;
+						door.GetClosestApproach(&opener, hand);
+						if (!stands || (!out && usable && hand > 40)) { ++trapped; example = start; }
+						farthest = std::max(farthest, long(Distance(start, opener.Pos)));
+						if (opener.Pos != start && !open && !reach(start, opener.Pos, 2)) { ++crossed; example = start; }
+					}
+					++doorStands;
+					standsTried += tried; standsTrapped += trapped; standsRefused += refused;
+					if (trapped || crossed) {
+						problem(k.ref, "door " + name + (open ? " opening" : " closing") + ": of " + std::to_string(tried) + " places, trapped at " + std::to_string(trapped)
+							+ ", put on the other side at " + std::to_string(crossed) + ", such as " + std::to_string(example.x) + "," + std::to_string(example.y));
+					}
+				}
+				door.SetDoorOpen(false, false, 0);
+			}
+			map->RemoveActor(&opener);
+		}
 		// the importer's own actors belong to the map; only the area goes (Map::~Map
 		// deletes them in GemRB)
 	}
@@ -136,6 +212,7 @@ int main(int argc, char** argv)
 		    regions, containers, items, doors, actors, anims, animsBad);
 	std::printf("ambients %ld, entrances %ld\n", ambients, entrances);
 	std::printf("door toggles checked on the search map: %ld\n", doorToggles);
+	std::printf("standing at a door while it moves: %ld door moves, %ld places, trapped at %ld; door kept as it was for %ld; farthest step aside %ld pixels\n", doorStands, standsTried, standsTrapped, standsRefused, farthest);
 	std::printf("problems: %d\n", problems);
 	return failed || problems ? 1 : 0;
 }

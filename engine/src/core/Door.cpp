@@ -17,6 +17,12 @@
 #include "Actor.h"
 #include "InfoPoint.h"
 
+#include <algorithm>
+#include <climits>
+#include <set>
+#include <utility>
+#include <vector>
+
 namespace ie {
 
 DoorTrigger::DoorTrigger(std::shared_ptr<Gem_Polygon> openTrigger, WallPolygonGroup&& openWalls,
@@ -228,6 +234,68 @@ bool Door::BlockedOpen(int Open, int ForceOpen) const
 	return blocked;
 }
 
+// Not in GemRB: there people are pushed aside before the door covers its new cells, so nobody
+// moves, and whoever the door then covers cannot take a step until it moves again. Here
+// those who no longer fit where they stand step to the nearest spot where they do. The search
+// spreads from their feet over open ground, so it never puts anyone behind a wall.
+void Door::StepAside() const
+{
+	const std::vector<SearchmapPoint>& cells = (Flags & DOOR_OPEN) ? open_ib : closed_ib;
+	constexpr PathMapFlags walkable = PathMapFlags::PASSABLE | PathMapFlags::ACTOR;
+	constexpr int maxSteps = 12;
+
+	for (Actor* actor : area->GetAllActors()) {
+		if (!actor->ValidTarget(GA_NO_DEAD | GA_NO_UNSCHEDULED) || actor->GetStat(IE_DONOTJUMP)) continue;
+		const int reach = std::max(2, actor->circleSize) - 2;
+		const SearchmapPoint start = actor->SMPos;
+		const bool touched = std::any_of(cells.begin(), cells.end(), [&](const SearchmapPoint& c) {
+			return std::abs(c.x - start.x) <= reach && std::abs(c.y - start.y) <= reach;
+		});
+		if (!touched) continue;
+
+		area->ClearSearchMapFor(actor);
+		const auto fits = [&](const SearchmapPoint& p) {
+			return bool(area->GetBlockedInRadius(p.ToNavmapCenter(), actor->circleSize) & PathMapFlags::PASSABLE);
+		};
+		const auto covered = [&](const SearchmapPoint& p) {
+			return std::find(cells.begin(), cells.end(), p) != cells.end();
+		};
+		SearchmapPoint best = start;
+		if (!fits(start)) {
+			// someone under the door may step out from under it, but nobody walks through it
+			const bool under = covered(start);
+			std::set<std::pair<int, int>> seen { { start.x, start.y } };
+			std::vector<SearchmapPoint> ring { start };
+			for (int step = 0; step < maxSteps && best == start && !ring.empty(); ++step) {
+				std::vector<SearchmapPoint> next;
+				unsigned int nearest = UINT_MAX;
+				for (const SearchmapPoint& from : ring) {
+					for (int dy = -1; dy <= 1; ++dy) {
+						for (int dx = -1; dx <= 1; ++dx) {
+							const SearchmapPoint p(from.x + dx, from.y + dy);
+							if (!seen.insert({ p.x, p.y }).second) continue;
+							const bool open = bool(area->GetBlockedTile(p) & walkable);
+							if (!open && !(under && covered(from) && covered(p))) continue;
+							next.push_back(p);
+							const unsigned int range = SquaredDistance(p.ToNavmapCenter(), actor->Pos);
+							if (open && range < nearest && fits(p)) {
+								nearest = range;
+								best = p;
+							}
+						}
+					}
+				}
+				ring = std::move(next);
+			}
+		}
+		if (best != start) {
+			actor->SetPosition(best.ToNavmapCenter(), false);
+		} else if (actor->BlocksSearchMap()) {
+			area->BlockSearchMapFor(actor);
+		}
+	}
+}
+
 void Door::SetDoorOpen(int Open, int playsound, ieDword openerID, bool addTrigger)
 {
 	if (playsound) {
@@ -267,6 +335,7 @@ void Door::SetDoorOpen(int Open, int playsound, ieDword openerID, bool addTrigge
 	ToggleTiles(Open, playsound);
 	//synchronising other data with the door state
 	UpdateDoor();
+	if (playsound) StepAside();
 
 	core->SetEventFlag(EF_TARGETMODE);
 }

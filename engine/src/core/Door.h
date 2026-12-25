@@ -88,6 +88,7 @@ public:
 private:
 	void ImpedeBlocks(const std::vector<SearchmapPoint>& points, PathMapFlags value) const;
 	bool BlockedOpen(int Open, int ForceOpen) const;
+	void StepAside() const;
 
 public:
 	void UpdateDoor();

@@ -236,3 +236,11 @@
 - The original GemRB crashes at the exit, because the area's tile map is missing from the demo; ours stays in the old area and shows the story text. It also crashes after Esc outside a talk (fixed in ours on purpose).
 - Neither game saves while enemies are near, hidden ones included.
 - The shared test description now prints each creature's allegiance, target, last heard and id.
+
+## 2026-12-25: doors no longer trap people (deliberate difference from GemRB)
+
+- Decided by the user ("what you recommend"): fix the doors, and keep hidden enemies attacking (the difference of 2026-12-23).
+- Cause: `Door::SetDoorOpen` moves people aside (`JumpActors`) before `UpdateDoor` blocks the door's new cells. The spot under their feet still counts as free, so nobody moves, and then the door covers them. No path starts from a covered spot until the door moves again.
+- Fix: `Door::StepAside`, after `UpdateDoor`: whoever no longer fits steps to the nearest spot where they do. The search spreads from their feet over open ground, so it never crosses a wall or a closed door. Only for doors used by hand (`playsound`); script doors stay as in GemRB.
+- Test (`are_tests`): at the demo's 29 doors, from every nearby standing place a guard could have walked to (1112 places), trapped at 80 before the fix and at 0 after; farthest step 40 pixels; nobody put on the other side of a closed door.
+- Not trapped, and left alone: someone shut in a prison cell by somebody else. Their door is opened from outside.
