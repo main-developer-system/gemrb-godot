@@ -125,6 +125,7 @@ int Interface::PlayMovie(const ResRef& movieRef)
 					--it;
 				}
 				cachedSub = core->GetString(it->second);
+				Log(LogLevel::Message, "Interface", "Subtitle from picture {}: {}", frameNum, fmt::WideToChar { cachedSub });
 			}
 
 			return cachedSub;

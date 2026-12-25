@@ -269,3 +269,13 @@
 - Colors: BT.601 up to a height of 576, BT.709 above, video range. This is what SDL's automatic mode does as far as I know;
   it was compared with ffmpeg, not with the original's screen. ffmpeg wraps very bright values to 0, ours stops at 255.
 - ffmpeg was already on the Mac and is only used by the test, never by the game.
+
+## Last comparisons, without a window (2026-12-25)
+- Compared through screen descriptions and saves, with stand-ins in the test copies: movie subtitles, dual class (fighter to
+  mage, mage to thief), a sling until its bullets run out, travel by clicking the world map (with and without an ambush),
+  resting outdoors (quiet and interrupted), screen shake, the close button (in the game and on the start menu). All match.
+- Not a difference: when a talk starts, GemRB grows the text window one frame later. In an area smaller than the screen the
+  view ends up lower or not, depending on whether a game tick falls into that frame (seen: 69 pixels after a rest).
+- Not a difference: a screen shake lasts a little longer at a low frame rate, because GemRB drops the rest of a late tick.
+- Dual class to thief stops in the original with the demo's own snare ability (SPCL412 has level 0). Ours goes on.
+- Subtitles are written to the log as they change, so that they can be compared without a window.

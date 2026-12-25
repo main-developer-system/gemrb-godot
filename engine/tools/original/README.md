@@ -43,3 +43,9 @@ own code is changed; `test-hook.patch` redirects that build step and adds a hook
 - Without a window: `tob_both.sh TAG "steps" SECONDS` runs both games at once (SDL's dummy screen, Godot headless) on clones
   of the test games in `engine/build/tob`; `tob_sc.sh tob|imp|soa` upgrades a save in both, `tob_show.sh NAME` compares.
   Copy the `tob_*.sh` files there without the `tob_` in front. When the Mac is busy, lengthen the waits.
+- `close` presses the window's close button, in both games.
+- More `tob_` helpers: `prep.py` puts the quick save back with a changed hero (class, item swaps, item counts), `place.py AREA X Y`
+  puts the party in another area, `restare.py [CREATURE]` makes AR0607 an outdoor area (whose rests that creature interrupts),
+  `wmap2.py [AREA]` puts the demo's areas on the world map (with an ambush in that area; travelling also needs exit cells, color 14,
+  in the area's search map), `nd.sh TAG` lists differences between two runs, `last.sh LOG` prints the last screen, `cmpsave.sh TAG`
+  and `casecheck.py` compare the saves. If an autosave exists, the quick save is the second entry of the load screen.

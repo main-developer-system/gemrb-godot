@@ -1,0 +1,1 @@
+diff <(grep -a "^window \|^  .*@\|^step.*describe" $1.orig.log | sed 's/^step [0-9]*/step/;s/AI Script: [Nn]one//') <(grep -a "^window \|^  .*@\|^step.*describe" $1.ours.log| sed 's/^step [0-9]*/step/;s/AI Script: [Nn]one//') | cut -c1-240
