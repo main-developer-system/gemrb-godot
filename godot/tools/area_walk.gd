@@ -368,6 +368,7 @@ func _file_step() -> void:
 			RenderingServer.force_draw() # a covered window draws nothing by itself: the first shows the frame before
 			RenderingServer.force_draw() # a window opened just now (an item's page) needs one more
 			get_viewport().get_texture().get_image().save_png(line.substr(5).get_basename() + ".png")
+		"heal": keep_healed = w[1] == "on" # heals the party every frame, so that a fight lasts
 		"perf": _perf(w[1]) # perf start, later perf NAME: what the frames in between cost
 		"close": get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST) # the window's close button
 		"quit": get_tree().quit()

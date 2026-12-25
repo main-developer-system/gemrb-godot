@@ -50,3 +50,4 @@ own code is changed; `test-hook.patch` redirects that build step and adds a hook
   in the area's search map), `nd.sh TAG` lists differences between two runs, `last.sh LOG` prints the last screen, `cmpsave.sh TAG`
   and `casecheck.py` compare the saves. If an autosave exists, the quick save is the second entry of the load screen.
 - `perf start`, later `perf NAME` (ours only): what the frames in between cost; `tob_perf.sh TAG "steps"` runs ours alone for it.
+- `tob_prof.sh TAG` profiles a fight with 16 skeletons; `tob_incl.py TAG.sample` lists the time per function.

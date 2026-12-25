@@ -55,6 +55,9 @@ Palette::Colors::const_reference Palette::operator[](size_t pos) const
 
 void Palette::SetColor(size_t index, const Color& c)
 {
+	// every creature sets its shadow color again at each draw; the same color keeps the same hash
+	// (0: not hashed yet)
+	if (version.value != 0 && colors[index].Packed() == c.Packed()) return;
 	colors[index] = c;
 	updateVersion();
 }

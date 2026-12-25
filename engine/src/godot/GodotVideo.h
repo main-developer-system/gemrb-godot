@@ -86,6 +86,7 @@ private:
 
 	void DrawRectImp(const ie::Region&, const ie::Color&, bool, ie::BlitFlags) override;
 	void DrawPointImp(const ie::BasePoint&, const ie::Color&, ie::BlitFlags) override;
+	void FillRects(const std::vector<ie::Region>& rects, const ie::Point& at, const ie::Color& color, ie::BlitFlags flags);
 	void DrawPointsImp(const std::vector<ie::BasePoint>&, const ie::Color&, ie::BlitFlags) override;
 	void DrawCircleImp(const ie::Point&, uint16_t, const ie::Color&, ie::BlitFlags) override;
 	void DrawEllipseImp(const ie::Region&, const ie::Color&, ie::BlitFlags) override;

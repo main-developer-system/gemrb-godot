@@ -289,7 +289,7 @@
 | What | Measured here | Estimated there | Proposed target there |
 | --- | --- | --- | --- |
 | Frame in ordinary play (95% under) | 3.1 ms | 9 ms | 10 ms of game code, 16.7 ms with drawing |
-| Frame in a fight with 16 enemies (95% under) | 7 to 8 ms | 21 to 24 ms | 10 ms: missed |
+| Frame in a fight with 16 enemies (95% under) | about 4 ms (5.3 to 5.6 before the changes below; 7 to 8 in the first seconds, when they all set off) | 12 ms | 10 ms: just missed |
 | Longest hitch while playing (inventory or map opening) | 22 to 28 ms | 67 to 85 ms | 100 ms |
 | Changing areas, longest frame | 77 to 127 ms | 0.2 to 0.4 s | 1 s |
 | Quick save | 105 ms | 0.3 s | 0.5 s |
@@ -299,3 +299,13 @@
 
 - Not measured: drawing on built-in graphics, heat, start-up time, areas after the first dungeon.
 - Movies hold the game's frames while they play, so a frame of 23.6 s in these logs is the death movie, not a hang.
+
+## Faster fights (2026-12-25)
+- Same fight, 16 skeletons, 60 frames a second, no drawing, on the M2: average frame 3.2 to 3.5 ms before, 1.9 to 2.2 after;
+  peak memory 661 MB before, 276 MB after.
+- Creature pictures are shared between creatures whose colors are equal (by the palette's hash, which GemRB also compares
+  by). Before, each creature uploaded its own copy. Pictures of colors that just pulsed by are dropped after 60 frames.
+- A selection circle's shape is worked out once per size; brightness and contrast go to the graphics server only when they
+  change; setting a palette color to what it already is does not hash the palette again.
+- Checked by comparing with the old way at every draw of a fight: 50000 creature pictures and 10000 circles, none wrong.
+  Not yet seen on the screen. What is left is spread over many small parts, so the next step is measuring the drawing.

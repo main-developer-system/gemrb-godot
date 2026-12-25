@@ -157,15 +157,20 @@ RID ShaderFor(Blend blend, int greyMode, bool stencil)
 
 RID Material(Blend blend, int greyMode, float brightness, float contrast)
 {
-	static std::map<std::pair<Blend, int>, RID> cache;
-	RID& material = cache[{ blend, greyMode }];
-	if (!material.is_valid()) {
-		material = RS()->material_create();
-		RS()->material_set_shader(material, ShaderFor(blend, greyMode, false));
+	struct Entry {
+		RID material;
+		float brightness = 1, contrast = 1; // the shader's defaults
+	};
+	static std::map<std::pair<Blend, int>, Entry> cache;
+	Entry& e = cache[{ blend, greyMode }];
+	if (!e.material.is_valid()) {
+		e.material = RS()->material_create();
+		RS()->material_set_shader(e.material, ShaderFor(blend, greyMode, false));
 	}
-	RS()->material_set_param(material, "brightness", brightness);
-	RS()->material_set_param(material, "contrast", contrast);
-	return material;
+	// this runs for every draw, so the server is told only what changed
+	if (e.brightness != brightness) RS()->material_set_param(e.material, "brightness", e.brightness = brightness);
+	if (e.contrast != contrast) RS()->material_set_param(e.material, "contrast", e.contrast = contrast);
+	return e.material;
 }
 
 // ---------------------------------------------------------------- sprites
@@ -286,11 +291,13 @@ std::vector<uint8_t> BamFrameRGBA(const ie::Sprite& spr)
 
 struct BamTexture {
 	ExitSafe<godot::Ref<godot::ImageTexture>> texture;
-	ie::MurmurHash version;
 	uint32_t used = 0; // the frame that drew it last
 };
-// one texture per BAM frame and palette; never destroyed: textures outlive no rendering server
-using BamCache = std::map<std::pair<const ie::AnimationFactory*, uint32_t>, std::map<const ie::Palette*, BamTexture>>;
+// one texture per BAM frame and set of colors, whichever creatures' palettes hold them (GemRB
+// compares palettes by this hash too); no palette is a key of its own. Never destroyed:
+// textures outlive no rendering server
+using PaletteKey = std::pair<bool, uint32_t>;
+using BamCache = std::map<std::pair<const ie::AnimationFactory*, uint32_t>, std::map<PaletteKey, BamTexture>>;
 BamCache& gBamTextures = *new BamCache;
 uint32_t gFrame = 0;
 
@@ -332,12 +339,14 @@ RID SpriteTexture(const ie::Holder<ie::Sprite2D>& spr, std::vector<godot::Ref<go
 		}
 		const ie::Palette* pal = bs->Format().palette ? bs->Format().palette.get() : bs->GetPalette().get();
 		const ie::MurmurHash version = pal ? pal->GetVersion() : ie::MurmurHash();
-		BamTexture& t = gBamTextures[{ bs->factory, bs->frame }][pal];
+		auto& colorings = gBamTextures[{ bs->factory, bs->frame }];
+		BamTexture& t = colorings[{ pal != nullptr, version.value }];
 		t.used = gFrame;
-		if (t.texture.get().is_null() || t.version != version) {
+		if (t.texture.get().is_null()) {
+			// colors that pulse make a new texture at every step: those just passed go soon
+			if (colorings.size() > 16) std::erase_if(colorings, [](const auto& e) { return gFrame - e.second.used > 60; });
 			const ie::Image& img = bs->factory->FrameImage(bs->frame);
 			t.texture.get() = MakeTexture(img.width, img.height, BamFrameRGBA(*bs));
-			t.version = version;
 		}
 		keep.push_back(t.texture.get());
 		return t.texture.get()->get_rid();
@@ -1162,15 +1171,16 @@ void GodotVideo::DrawPointImp(const ie::BasePoint& p, const ie::Color& color, ie
 	DrawRectImp(ie::Region(p.x, p.y, 1, 1), color, true, flags);
 }
 
-void GodotVideo::DrawPointsImp(const std::vector<ie::BasePoint>& points, const ie::Color& color, ie::BlitFlags flags)
+// neighbouring points become one rectangle: the area map's fog is up to 170000 of them a
+// frame. The pixels are the same, each covered as often as before
+static std::vector<ie::Region> JoinPoints(const std::vector<ie::BasePoint>& points)
 {
-	// neighbouring points become one rectangle: the area map's fog is up to 170000 of them a
-	// frame. The pixels are the same, each covered once
+	std::vector<ie::Region> out;
 	std::vector<ie::Region> open; // rectangles that reach down to the row above
 	std::vector<ie::Region> row; // those of the row being read
 	size_t next = 0;
 	auto endRow = [&]() {
-		for (; next < open.size(); ++next) DrawRectImp(open[next], color, true, flags);
+		for (; next < open.size(); ++next) out.push_back(open[next]);
 		open.swap(row);
 		row.clear();
 		next = 0;
@@ -1182,7 +1192,7 @@ void GodotVideo::DrawPointsImp(const std::vector<ie::BasePoint>& points, const i
 		if (i > 0 && points[i - 1].y != first.y) endRow();
 		ie::Region run(first.x, first.y, int(end - i), 1);
 		while (next < open.size() && (open[next].y + open[next].h != run.y || open[next].x < run.x)) {
-			DrawRectImp(open[next++], color, true, flags);
+			out.push_back(open[next++]);
 		}
 		if (next < open.size() && open[next].x == run.x && open[next].w == run.w) {
 			run = open[next++];
@@ -1193,6 +1203,29 @@ void GodotVideo::DrawPointsImp(const std::vector<ie::BasePoint>& points, const i
 	}
 	endRow();
 	endRow();
+	return out;
+}
+
+void GodotVideo::FillRects(const std::vector<ie::Region>& rects, const ie::Point& at, const ie::Color& color, ie::BlitFlags flags)
+{
+	if (!drawingBuffer || rects.empty()) return;
+	auto& cmds = static_cast<DrawTarget*>(drawingBuffer)->cmds;
+	const ie::Region clip = CurrentRenderClip();
+	DrawCmd c;
+	c.kind = DrawCmd::Rect;
+	c.material = ShapeMaterial(flags, brightness, contrast);
+	c.color = ToGodot(color);
+	for (const ie::Region& r : rects) {
+		const ie::Region v = ie::Region(r.x + at.x, r.y + at.y, r.w, r.h).Intersect(clip);
+		if (v.w <= 0 || v.h <= 0) continue;
+		c.dst = godot::Rect2(v.x, v.y, v.w, v.h);
+		cmds.push_back(c);
+	}
+}
+
+void GodotVideo::DrawPointsImp(const std::vector<ie::BasePoint>& points, const ie::Color& color, ie::BlitFlags flags)
+{
+	FillRects(JoinPoints(points), ie::Point(), color, flags);
 }
 
 void GodotVideo::DrawCircleImp(const ie::Point& origin, uint16_t r, const ie::Color& color, ie::BlitFlags flags)
@@ -1203,8 +1236,13 @@ void GodotVideo::DrawCircleImp(const ie::Point& origin, uint16_t r, const ie::Co
 
 void GodotVideo::DrawEllipseImp(const ie::Region& rect, const ie::Color& color, ie::BlitFlags flags)
 {
-	// SDLVideoDriver::DrawEllipseImp
-	DrawPointsImp(ie::PlotEllipse(rect), color, flags);
+	// SDLVideoDriver::DrawEllipseImp. Every creature's circle, every frame: the shape depends on
+	// the size only
+	static std::map<std::pair<int, int>, std::vector<ie::Region>> shapes;
+	if (shapes.size() > 256) shapes.clear();
+	auto [shape, isNew] = shapes.try_emplace({ rect.w, rect.h });
+	if (isNew) shape->second = JoinPoints(ie::PlotEllipse(ie::Region(0, 0, rect.w, rect.h)));
+	FillRects(shape->second, rect.origin, color, flags);
 }
 
 void GodotVideo::DrawLineImp(const ie::BasePoint& p1, const ie::BasePoint& p2, const ie::Color& color, ie::BlitFlags flags)
