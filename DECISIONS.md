@@ -327,5 +327,6 @@
 - Compared with GemRB on nine screens (start, game, inventory, record, map, journal, mage book, options, store) without a window:
   all windows and controls, 208 lines, have the same position and size at 1280x800, 1024x768, 800x600 and 640x480.
 - The gaps the user reported are GemRB's: this demo has whole interface artwork only up to 800x600. At 1024x768 and
-  above the side bars stop short, the bottom bar is narrower than the screen and the windows stay 512x480. Asked the
-  user whether 800x600 should be the default; until then it stays 1280x800.
+  above the side bars stop short, the bottom bar is narrower than the screen and the windows stay 512x480. The user
+  chose 800x600, enlarged to the screen, as the default (2026-12-25): complete artwork and a larger interface, for less
+  map at once and black strips left and right on a wide screen. A new widescreen interface is left for the user's own game.
