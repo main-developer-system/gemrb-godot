@@ -226,3 +226,13 @@
 - Mirrored creatures: many monsters have pictures for one side only, and GemRB flips them for the other. Ours moved the picture but did not flip it, so the genie Aataqah faced the wrong way beside his ring. Three causes: the sprite type of BAM frames had its own copy of the flip flag, hiding the one the drawing reads; `BlitGameSprite` did not apply a sprite's own flip and blend flags as SDLVideo.cpp does; and our drawing moved a flipped picture by its width, though Godot flips it in place. Checked beside GemRB on the genie, zoomed in. Party members have separate pictures for each side, so they were never affected.
 - Second run from a new game, by hand, accepting Jaheira: both talks, the cage key, handing items over by portrait, equipping and freeing her match GemRB. Minsc's break-out is avoided in the original, because it crashes on an area the demo lacks.
 - Script commands were used to reach rooms sooner, to remove the duergar and to hand over the exit key. Those parts were therefore not played by hand.
+
+## 2026-12-25: play test, second level (AR0602, AR0601, AR0603) to the exit
+
+- Result: talks, traps, chests, keys, portals, wand pedestals, potions, resting and healing, rewards and arrival places match the original GemRB. No new bug found.
+- Seen in play: the assassin leader's two hidden helpers attack in ours and stand idle in GemRB. Same code, only `Myself` differs: this is the deliberate difference of 2026-12-23 (an invisible creature can see itself). It makes fights with hidden enemies harder in ours than in GemRB.
+- Script commands were used where a fight was lost to the dice or the party was worn out: the AR0601 mephits, two golems, the four mephit portals and their mephits, the clone and her assassin, the mephit ambush in the corridor, two duergar and two wand traps in the wand hall, and the assassin leader with his helpers for the walk on. The leader's fight was also fought by hand in both.
+- Not compared: the genie's flask trade (declined), and anything after the exit.
+- The original GemRB crashes at the exit, because the area's tile map is missing from the demo; ours stays in the old area and shows the story text. It also crashes after Esc outside a talk (fixed in ours on purpose).
+- Neither game saves while enemies are near, hidden ones included.
+- The shared test description now prints each creature's allegiance, target, last heard and id.

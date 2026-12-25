@@ -38,9 +38,9 @@ static std::string DescribeScreen()
 	const Region v = gc ? gc->Viewport() : Region();
 	add("area %s time %u view %d,%d %dx%d gold %u\n", area->GetScriptRef().c_str(), unsigned(game->GameTime), v.x, v.y, v.w, v.h, unsigned(game->PartyGold));
 	for (const Actor* a : area->GetAllActors()) {
-		add(" actor %s party %d at %d,%d hp %d/%d state %x stance %d face %d sel %d action %d\n", a->GetScriptName().c_str(), int(a->InParty), a->Pos.x, a->Pos.y,
+		add(" actor %s party %d at %d,%d hp %d/%d state %x stance %d face %d sel %d action %d ea %d target %u heard %u id %u\n", a->GetScriptName().c_str(), int(a->InParty), a->Pos.x, a->Pos.y,
 		    int(a->GetStat(IE_HITPOINTS)), int(a->GetStat(IE_MAXHITPOINTS)), unsigned(a->GetStat(IE_STATE_ID)), int(a->GetStance()), int(a->GetOrientation()), int(a->IsSelected()),
-		    a->GetCurrentAction() ? int(a->GetCurrentAction()->actionID) : 0);
+		    a->GetCurrentAction() ? int(a->GetCurrentAction()->actionID) : 0, int(a->GetStat(IE_EA)), unsigned(a->objects.LastTarget), unsigned(a->objects.LastHeard), unsigned(a->GetGlobalID()));
 	}
 	return out;
 }
