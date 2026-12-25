@@ -1431,7 +1431,7 @@ PackedStringArray IEArea::describe_windows() const
 // for tests: the whole screen and area as text, printed the same way by the original GemRB
 namespace ie {
 static unsigned DescribedFrames = 0;
-static const char* const DescribedPacks[] = { "GAMEWIN", "START", "GUICG", "GUIW", "GUIWORLD", "GUIINV", "GUIREC", "GUIMG", "GUIPR", "GUIJRNL", "GUIMAP", "GUIWMAP", "GUIOPT", "GUISAVE", "GUILOAD", "GUISTORE", "GUISTOR", "GUIID", "GUICHAP", "GUIMOVIE", "GUICONN", "GUISP", "GUIMP", "GUILSCR", "GUIBROWS", "GUISPL", "GUIERR", "GUISONGS", "GUICORE", "GUIKEYS", "GUIW08", "GUIW10", "WIN", "HIDDEN" };
+static const char* const DescribedPacks[] = { "GAMEWIN", "START", "DEMOEND", "GUICG", "GUIW", "GUIWORLD", "GUIINV", "GUIREC", "GUIMG", "GUIPR", "GUIJRNL", "GUIMAP", "GUIWMAP", "GUIOPT", "GUISAVE", "GUILOAD", "GUISTORE", "GUISTOR", "GUIID", "GUICHAP", "GUIMOVIE", "GUICONN", "GUISP", "GUIMP", "GUILSCR", "GUIBROWS", "GUISPL", "GUIERR", "GUISONGS", "GUICORE", "GUIKEYS", "GUIW08", "GUIW10", "WIN", "HIDDEN" };
 #include "../../tools/original/describe.inc"
 }
 

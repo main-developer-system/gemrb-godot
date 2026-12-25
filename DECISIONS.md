@@ -244,3 +244,18 @@
 - Fix: `Door::StepAside`, after `UpdateDoor`: whoever no longer fits steps to the nearest spot where they do. The search spreads from their feet over open ground, so it never crosses a wall or a closed door. Only for doors used by hand (`playsound`); script doors stay as in GemRB.
 - Test (`are_tests`): at the demo's 29 doors, from every nearby standing place a guard could have walked to (1112 places), trapped at 80 before the fix and at 0 after; farthest step 40 pixels; nobody put on the other side of a closed door.
 - Not trapped, and left alone: someone shut in a prison cell by somebody else. Their door is opened from outside.
+
+## Throne of Bhaal upgrade, Movies menu and the check of stages 7 to 10 (2026-12-25)
+- The demo has no Throne of Bhaal files. `engine/tools/original/tob_standins.py` writes small stand-ins (copies of demo
+  files under the missing names, and short tables) into clones of the test games, so the original and ours can both run the
+  upgrade. The upgraded saves are compared with `upgdiff.py`: identical for a Throne of Bhaal save, one with an imported
+  hero, and a Shadows of Amn save that gains a new area. This proves the code, not the real game's data.
+- Deliberate difference: if the starting equipment table names an item that does not exist, GemRB's GetItem raises an error
+  and the rest of the upgrade is lost, although its script plainly means to skip that item. Ours skips it.
+- Kept as in GemRB: learning the improved Bhaal powers stops at the first one ("Severe spellbook problems"), because the
+  script asks for level 3 where the spell sits on another level. Both games end with the same powers (stand-in spells).
+- AddNewArea reads each link's encounter areas from the row of the area, not of the link. That is GemRB's slip; kept.
+- Found by comparing names by machine and fixed: items dropped onto a bag in the inventory were not put inside, and the
+  QuitGame and DemoEnd script actions led nowhere.
+- The demo's splashsc table ends in blank rows, so the end pictures need about 30 clicks, in both games. Left alone.
+- GemRB's console (Ctrl+Space) runs Python. There is no Python here, so it has no counterpart; the user decides.

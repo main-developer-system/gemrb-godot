@@ -40,3 +40,6 @@ own code is changed; `test-hook.patch` redirects that build step and adds a hook
 - Also not differences: the action bar sometimes stays visible behind a book, in both; a spell just
   memorised shows only after reopening the book in the original, because the demo lacks FLASHBR; the
   party window hides every unused slot in ours, GemRB stops at the first.
+- Without a window: `tob_both.sh TAG "steps" SECONDS` runs both games at once (SDL's dummy screen, Godot headless) on clones
+  of the test games in `engine/build/tob`; `tob_sc.sh tob|imp|soa` upgrades a save in both, `tob_show.sh NAME` compares.
+  Copy the `tob_*.sh` files there without the `tob_` in front. When the Mac is busy, lengthen the waits.

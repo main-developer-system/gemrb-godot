@@ -660,10 +660,27 @@ void OnDragItem(Control* btn)
 				const std::optional<GemRB::ItemInfo> item = GemRB::GetItem(slotItem->ItemResRef);
 				//drag items into a bag
 				if (item && item->Function & ITM_F_CONTAINER) {
-					// GemRB first swaps them, then stuffs the dragged item into the bag
-					// through the store calls (EnterStore, IsValidStoreItem,
-					// ChangeStoreItem, LeaveStore), which come with the store window
-					RunPending("InventoryCommon", "OnDragItem (into a bag)");
+					//first swap them
+					GemRB::DropDraggedItem(pc, slot);
+					//enter the store
+					GemRB::EnterStore(slotItem->ItemResRef);
+					//if it is possible to add, then do it
+					const int ret = GemRB::IsValidStoreItem(pc, slot, 0);
+					if (ret & SHOP_SELL) {
+						GemRB::ChangeStoreItem(pc, slot, SHOP_SELL);
+					} else {
+						int msg = 9375;
+						if (ret & SHOP_FULL) {
+							if (GameCheck::IsIWD1() || GameCheck::IsIWD2()) {
+								msg = 24893;
+							} else if (GameCheck::HasTOB()) {
+								msg = 54692;
+							}
+						}
+						GemRB::DisplayString(ieStrRef(msg), ColorWhite);
+					}
+					//leave (save) store
+					GemRB::LeaveStore();
 				}
 			}
 

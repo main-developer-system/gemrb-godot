@@ -159,6 +159,9 @@ constexpr int GE_DIM_SPOKEN_CHOICES = 128;
 // ie_slots.py
 constexpr int TYPE_OFFHAND = 6; //offhand (shield/weapon)
 
+constexpr int SHOP_SELL = 2;
+constexpr int SHOP_FULL = 0x10000; // StoreActionFlags::CAPACITY
+
 // ie_spells.py: LearnSpell results
 constexpr int LSR_OK = 0;
 constexpr int LSR_KNOWN = 1; //already knows

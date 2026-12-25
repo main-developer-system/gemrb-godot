@@ -54,6 +54,7 @@ const std::map<std::string, Function>& Functions()
 		{ "Main.Init", Call<gs::Main::Init> },
 		{ "Start2.OnLoad", Call<gs::Start2::OnLoad> },
 		{ "StartOpt.OnLoad", Call<gs::StartOpt::OnLoad> },
+		{ "QuitGame.OnLoad", Call<gs::QuitGame::OnLoad> },
 		{ "DemoEnd.OnLoad", Call<gs::DemoEnd::OnLoad> },
 		{ "TextScreen.StartTextScreen", Call<gs::TextScreen::StartTextScreen> },
 		{ "LoadScreen.StartLoadScreen", Call<gs::LoadScreen::StartLoadScreen> },
@@ -213,10 +214,11 @@ const std::map<std::string, Function>& Functions()
 		{ "MenuWindow.UpdateMenuWindowControls", Call<gs::MenuWindow::UpdateMenuWindowControls> },
 		{ "Game.GameExpansion", [](const auto&) { // GUIScripts/bg2/Game.py
 			 if (!gs::GameCheck::IsBG2OrEE()) return gs::RunPending("Game", "GameExpansion");
-			 if (core->GetGame()->Expansion < 3) gs::GemRB::GameSetReputation(100);
-			 if (!gs::GameCheck::HasTOB()) return Parameter();
-			 return gs::RunPending("Game", "GameExpansion (to Throne of Bhaal)");
+			 gs::Game::GameExpansion();
+			 return Parameter();
 		 } },
+		{ "GUIMOVIE.OnLoad", Call<gs::GUIMOVIE::OnLoad> },
+		{ "GUISONGS.OnLoad", Call<gs::GUISONGS::OnLoad> },
 		{ "GUICommonWindows.UpdateAnimation", [](const auto&) { // only does something in pst
 			 return gs::GemRB::HasResource("ANIMS", IE_2DA_CLASS_ID, true) ? gs::RunPending("GUICommonWindows", "UpdateAnimation") : Parameter();
 		 } },

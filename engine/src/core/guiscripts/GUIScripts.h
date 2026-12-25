@@ -682,6 +682,9 @@ void OnLoad();
 namespace LoadScreen {
 void StartLoadScreen();
 }
+namespace QuitGame { // bg2's QuitGame.py
+void OnLoad();
+}
 namespace DemoEnd {
 void OnLoad();
 }
@@ -783,6 +786,14 @@ void DeathWindow();
 namespace Game {
 // GUIScripts/<game>/Game.py: BG2's
 void EnterGame();
+void GameExpansion();
+}
+
+namespace GUIMOVIE {
+void OnLoad();
+}
+namespace GUISONGS {
+void OnLoad();
 }
 
 }

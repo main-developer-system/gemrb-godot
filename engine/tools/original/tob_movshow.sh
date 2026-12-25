@@ -1,0 +1,1 @@
+for s in orig ours; do echo "== $s"; grep -a "ctl START 0 2" -A2000 mov.$s.log | grep -a "^  0 @550\|^window START\|NO SUCH\|ctl GUI\|Traceb\|RuntimeE\|Movie\|MUSImp\|MVE\|down\|\.mve" | cut -c1-120 | sed 's#/Users.*music/#..#;s/^step [0-9]*/step/' ; done

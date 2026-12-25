@@ -530,6 +530,21 @@ void StartLoadScreen()
 
 }
 
+// ---- QuitGame.py ----
+namespace QuitGame {
+
+void OnLoad()
+{
+	GemRB::QuitGame();
+	if (int(GemRB::GetVar("QuitGame3")) == -1) {
+		core->SetNextScript("DemoEnd");
+	} else {
+		core->SetNextScript("Start");
+	}
+}
+
+}
+
 // ---- DemoEnd.py ----
 namespace DemoEnd {
 

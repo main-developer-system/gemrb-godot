@@ -43,7 +43,6 @@ constexpr int DEF_DONATE2 = 29;
 
 // GUIDefines.py
 constexpr int SHOP_BUY = 1;
-constexpr int SHOP_SELL = 2;
 constexpr int SHOP_ID = 4;
 constexpr int SHOP_STEAL = 8;
 constexpr int SHOP_NOREPADJ = 0x2000;
