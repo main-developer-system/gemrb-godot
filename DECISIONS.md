@@ -320,3 +320,12 @@
 - Subtitled BIK movies, filmed by the bug recorder: text at the same place, size and color as in the original's pictures;
   each picture compared matches one frame decoded by ffmpeg, ours as closely as the original's, and in order.
   The recorder films movies too.
+
+## Screen size (2026-12-25)
+- godot/GemRB.cfg holds Width and Height as in GemRB's own configuration file (before, 1280x800 was fixed in the project);
+  size=WxH after "--" overrides it for tests. The window opens at that size in points, as SDL's does; not yet seen on the screen.
+- Compared with GemRB on nine screens (start, game, inventory, record, map, journal, mage book, options, store) without a window:
+  all windows and controls, 208 lines, have the same position and size at 1280x800, 1024x768, 800x600 and 640x480.
+- The gaps the user reported are GemRB's: this demo has whole interface artwork only up to 800x600. At 1024x768 and
+  above the side bars stop short, the bottom bar is narrower than the screen and the windows stay 512x480. Asked the
+  user whether 800x600 should be the default; until then it stays 1280x800.

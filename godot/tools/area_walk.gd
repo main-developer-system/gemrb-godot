@@ -5,7 +5,7 @@
 # The viewer's own keys, with Alt: B saves a bug report (the last half minute, to bugs/), R toggles running, P shows paths, S prints the search map
 #       under the cursor, W shows wall polygons, O shows door/container/region outlines, F fog,
 #       H/Shift+H moves the clock an hour, PgUp/PgDn change area.
-# Args after "--": area=AR0602 hour=12 shot=path.png demo=1 ticks=N tps=N (walk everyone to a spot,
+# Args after "--": size=800x600 (the game's screen, else GemRB.cfg) area=AR0602 hour=12 shot=path.png demo=1 ticks=N tps=N (walk everyone to a spot,
 #       then screenshot) at=X,Y (centre the camera there for the screenshot)
 #       place=X,Y (where the party starts) walls=1 objects=1 toggle=DOORNAME
 #       click=X,Y;X,Y... (area points GemRB's GameControl gets left clicks on, one each
@@ -61,7 +61,28 @@ var last_click_frame := 0
 var shooting := false
 var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 
+# GemRB's Width and Height (GemRB.cfg), or size=WxH after "--"
+func _set_screen_size() -> void:
+	var size := get_window().content_scale_size
+	var cfg := FileAccess.open("res://GemRB.cfg", FileAccess.READ)
+	while cfg and not cfg.eof_reached():
+		var line := cfg.get_line().strip_edges()
+		if line.begins_with("#") or not line.contains("="): continue
+		var value := line.get_slice("=", 1).strip_edges()
+		match line.get_slice("=", 0).strip_edges().to_lower():
+			"width": if int(value) > 0: size.x = int(value)
+			"height": if int(value) > 0: size.y = int(value)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("size="): size = Vector2i(int(a.substr(5).get_slice("x", 0)), int(a.substr(5).get_slice("x", 1)))
+	var win := get_window()
+	win.content_scale_size = size
+	if DisplayServer.get_name() == "headless": return
+	# SDL counts a window in points: on a Retina screen it is that many times larger in pixels
+	win.size = Vector2i(size * DisplayServer.screen_get_scale(win.current_screen))
+	win.move_to_center()
+
 func _ready() -> void:
+	_set_screen_size()
 	var root := ProjectSettings.globalize_path("res://").path_join("..")
 	res.open(root.path_join("external/bg2demo-game"), root.path_join("gemrb/gemrb"), "bg2")
 	add_child(area)
