@@ -279,3 +279,23 @@
 - Not a difference: a screen shake lasts a little longer at a low frame rate, because GemRB drops the rest of a late tick.
 - Dual class to thief stops in the original with the demo's own snare ability (SPCL412 has level 0). Ours goes on.
 - Subtitles are written to the log as they change, so that they can be compared without a window.
+
+## Speed targets (2026-12-25)
+- Weakest computer, agreed by the user: a laptop from about 2015 with 8 GB and built-in graphics. Taken as an Intel i5-5200U:
+  about 845 in Geekbench 6 on one core, this Mac's M2 about 2596 (cpu-monkey.com), so times here count three times there.
+  This is an estimate; nothing has run on such a laptop.
+- Measured on the M2 with Godot headless at 60 frames a second (`tob_perf.sh`): game code only, no drawing.
+
+| What | Measured here | Estimated there | Proposed target there |
+| --- | --- | --- | --- |
+| Frame in ordinary play (95% under) | 3.1 ms | 9 ms | 10 ms of game code, 16.7 ms with drawing |
+| Frame in a fight with 16 enemies (95% under) | 7 to 8 ms | 21 to 24 ms | 10 ms: missed |
+| Longest hitch while playing (inventory or map opening) | 22 to 28 ms | 67 to 85 ms | 100 ms |
+| Changing areas, longest frame | 77 to 127 ms | 0.2 to 0.4 s | 1 s |
+| Quick save | 105 ms | 0.3 s | 0.5 s |
+| Loading a game, longest frame | 414 ms | 1.2 s | 3 s |
+| Memory, peak, without the graphics memory | 375 to 480 MB | same | 1 GB |
+| Storage, engine library without Godot and game data | 8 MB | same | 50 MB |
+
+- Not measured: drawing on built-in graphics, heat, start-up time, areas after the first dungeon.
+- Movies hold the game's frames while they play, so a frame of 23.6 s in these logs is the death movie, not a hang.

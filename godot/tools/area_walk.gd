@@ -368,9 +368,33 @@ func _file_step() -> void:
 			RenderingServer.force_draw() # a covered window draws nothing by itself: the first shows the frame before
 			RenderingServer.force_draw() # a window opened just now (an item's page) needs one more
 			get_viewport().get_texture().get_image().save_png(line.substr(5).get_basename() + ".png")
+		"perf": _perf(w[1]) # perf start, later perf NAME: what the frames in between cost
 		"close": get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST) # the window's close button
 		"quit": get_tree().quit()
 	print("step ", Time.get_ticks_msec(), " ", line)
+
+# the work of each frame between "perf start" and "perf NAME": from the frame's start to after the
+# last node, without the drawing itself and without waiting for the next frame
+class PerfEnd extends Node:
+	var begin := 0
+	var costs := PackedFloat32Array()
+	func _ready() -> void:
+		process_priority = 1000000
+		get_tree().process_frame.connect(func(): begin = Time.get_ticks_usec())
+	func _process(_d: float) -> void:
+		if begin > 0: costs.append((Time.get_ticks_usec() - begin) / 1000.0)
+var perf_end: PerfEnd
+func _perf(what: String) -> void:
+	if perf_end == null:
+		perf_end = PerfEnd.new()
+		add_child(perf_end)
+	var c := perf_end.costs.duplicate()
+	perf_end.costs.clear()
+	if what == "start" or c.is_empty(): return
+	c.sort()
+	var sum := 0.0
+	for x in c: sum += x
+	print("perf %s: %d frames, ms average %.2f, middle %.2f, 95%% under %.2f, 99%% under %.2f, worst %.2f" % [what, c.size(), sum / c.size(), c[c.size() / 2], c[int(c.size() * 0.95)], c[int(c.size() * 0.99)], c[-1]])
 
 func _step_mouse(at: Vector2, button: int, down: bool) -> void:
 	var e: InputEventMouse
