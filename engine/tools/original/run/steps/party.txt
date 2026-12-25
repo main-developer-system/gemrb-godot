@@ -1,0 +1,36 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+key 114
+wait 800
+ctl GUIREC 2 51
+wait 900
+check reform
+key 27
+wait 600
+check back
+move 640 400
+wait 300
+wheel 640 400 3
+wait 900
+check up
+wheel 640 400 -6
+wait 900
+check down
+move 500 738
+wait 300
+wheel 500 738 2
+wait 600
+check log

@@ -1,0 +1,38 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 3 8
+wait 300
+check form1
+move 700 400
+down 700 400 3
+wait 300
+check rpress
+move 740 440
+wait 300
+check rdrag
+up 740 440 3
+wait 1500
+check rmoved
+ctl GUIW10 3 8 3
+wait 400
+check formmenu
+move 30 50
+wait 1600
+check tip1
+move 1240 60
+wait 1600
+check tip2
+key 9
+wait 300
+check tab

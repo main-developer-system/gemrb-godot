@@ -1,0 +1,32 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+wait 200
+describe
+do GiveItemCreate("STAF01",Myself,1,0,0)
+wait 700
+wait 200
+describe
+do GiveItemCreate("POTN08",Myself,3,0,0)
+wait 900
+wait 200
+describe
+do GiveItemCreate("RING06",Myself,1,0,0)
+wait 900
+wait 200
+describe
+key 105
+wait 900
+describe

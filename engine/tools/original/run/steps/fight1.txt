@@ -1,0 +1,45 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2500
+move 1100 640
+wait 100
+down 1100 640 1
+wait 60
+up 1100 640 1
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+wait 1000
+describe
+check walked

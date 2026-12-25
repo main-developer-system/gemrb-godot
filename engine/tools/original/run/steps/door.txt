@@ -1,0 +1,37 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+move 802 397
+wait 300
+check hover
+down 802 397 1
+wait 80
+up 802 397 1
+wait 3500
+check opened
+move 804 504
+wait 300
+check chover
+down 804 504 1
+wait 80
+up 804 504 1
+wait 4000
+check cont
+ctl GUIW10 8 0
+wait 500
+check take
+key 27
+wait 600
+check done

@@ -1,0 +1,36 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+do GiveGoldForce(5000)
+wait 1000
+do StartStore("INN2616",Myself)
+wait 2000
+ctl GUISTORE 7 0
+wait 300
+ctl GUISTORE 7 11
+wait 600
+check ask1
+move 900 700
+wait 700
+check ask2
+move 640 465
+wait 400
+check ask3
+ctl GUISTORE 11 1
+wait 700
+check cancelled
+ctl GUISTORE 7 11
+wait 600
+ctl GUISTORE 11 0
+wait 18000
+check rested

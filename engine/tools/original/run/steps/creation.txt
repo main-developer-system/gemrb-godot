@@ -1,0 +1,202 @@
+wait 10000
+move 5 5
+wait 300
+ctl START 0 0
+wait 60
+move 5 5
+wait 500
+ctl START 0 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 1 2
+wait 60
+move 5 5
+wait 500
+ctl GUICG 1 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 11 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 1
+wait 60
+move 5 5
+wait 500
+ctl GUICG 8 2
+wait 60
+move 5 5
+wait 500
+ctl GUICG 8 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 2
+wait 60
+move 5 5
+wait 500
+ctl GUICG 2 2
+wait 60
+move 5 5
+wait 500
+ctl GUICG 22 7
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 3
+wait 60
+move 5 5
+wait 500
+ctl GUICG 3 2
+wait 60
+move 5 5
+wait 500
+ctl GUICG 3 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 4
+wait 60
+move 5 5
+wait 500
+ctl GUICG 4 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 5
+wait 60
+move 5 5
+wait 500
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+move 5 5
+wait 500
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+move 5 5
+wait 500
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+move 5 5
+wait 500
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+move 5 5
+wait 500
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+move 5 5
+wait 500
+ctl GUICG 9 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 6
+wait 60
+move 5 5
+wait 500
+ctl GUICG 13 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 19 0
+wait 60
+move 5 5
+wait 500
+ctl GUICG 0 7
+wait 60
+move 5 5
+wait 500
+text Aldric
+move 5 5
+wait 500
+ctl GUICG 5 0
+wait 60
+move 5 5
+wait 500

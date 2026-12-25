@@ -1,0 +1,95 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+do GiveItemCreate("STAF01",Myself,1,0,0)
+wait 700
+do GiveItemCreate("POTN08",Myself,3,0,0)
+wait 900
+do GiveItemCreate("RING06",Myself,1,0,0)
+wait 900
+key 105
+wait 900
+check open
+move 481 573
+wait 150
+down 481 573 1
+wait 80
+up 481 573 1
+wait 400
+check held
+move 422 374
+wait 150
+down 422 374 1
+wait 80
+up 422 374 1
+wait 400
+check weapon
+move 481 615
+wait 150
+down 481 615 1
+wait 80
+up 481 615 1
+wait 400
+move 424 455
+wait 150
+down 424 455 1
+wait 80
+up 424 455 1
+wait 400
+check quick
+move 523 573
+wait 150
+down 523 573 1
+wait 80
+up 523 573 1
+wait 400
+move 576 426
+wait 150
+down 576 426 1
+wait 80
+up 576 426 1
+wait 400
+check ring
+move 481 573
+wait 150
+down 481 573 3
+wait 80
+up 481 573 3
+wait 800
+move 422 374
+wait 150
+down 422 374 3
+wait 80
+up 422 374 3
+wait 800
+check info
+key 27
+wait 500
+move 422 374
+wait 150
+down 422 374 1
+wait 80
+up 422 374 1
+wait 400
+move 835 451
+wait 150
+down 835 451 1
+wait 80
+up 835 451 1
+wait 400
+check ground
+key 27
+wait 600
+check game

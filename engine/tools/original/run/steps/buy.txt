@@ -1,0 +1,41 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+do GiveGoldForce(5000)
+wait 1000
+do StartStore("RIBALD",Myself)
+wait 2000
+ctl GUISTORE 3 1
+wait 300
+ctl GUISTORE 2 5
+wait 300
+check pick
+ctl GUISTORE 2 2
+wait 600
+check bought
+ctl GUISTORE 2 13
+wait 300
+check pick2
+ctl GUISTORE 2 3
+wait 600
+check sold
+ctl GUISTORE 2 5
+wait 300
+ctl GUISTORE 2 6
+wait 300
+ctl GUISTORE 2 7
+wait 300
+check pick3
+ctl GUISTORE 2 2
+wait 600
+check bought3

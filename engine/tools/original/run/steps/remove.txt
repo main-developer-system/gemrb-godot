@@ -1,0 +1,38 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+key 109
+wait 600
+down 800 380 1
+wait 80
+up 800 380 1
+wait 400
+key 27
+wait 400
+move 760 380
+wait 200
+ctrl j
+wait 1500
+ctl GUIW10 1 0
+wait 300
+do ActionOverride("duergar1",JoinParty())
+wait 1500
+check joined
+key 114
+wait 800
+check record
+key 27
+wait 500
+do ActionOverride("duergar1",LeaveParty())
+wait 1500
+check left

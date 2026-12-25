@@ -1,0 +1,40 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2500
+key 111
+wait 500
+ctl GUIOPT 2 6
+wait 600
+check a_save
+ctl GUISAVE 0 28
+wait 400
+check b_name
+text Cmp
+wait 300
+check c_typed
+ctl GUISAVE 1 7
+wait 1500
+check d_saved
+key 111
+wait 500
+ctl GUIOPT 2 5
+wait 700
+check e_load
+ctl GUILOAD 0 28
+wait 600
+check f_ask
+ctl GUIOPT 4 0
+wait 6000
+check f_loaded
+key 113
+wait 1200
+check g_quick
+quit

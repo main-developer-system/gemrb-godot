@@ -1,0 +1,27 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2600
+move 660 320
+wait 300
+move 650 310
+wait 500
+check before
+do ActionOverride("Yoshimo",JumpToPoint([2230.1330]))
+wait 1500
+do ActionOverride("Yoshimo",StartDialogueNoSet(Player1))
+wait 2500
+check y1
+move 645 305
+wait 500
+check moved
+move 800 200
+wait 500
+check moved2

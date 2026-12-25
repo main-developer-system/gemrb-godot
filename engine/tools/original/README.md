@@ -51,3 +51,6 @@ own code is changed; `test-hook.patch` redirects that build step and adds a hook
   and `casecheck.py` compare the saves. If an autosave exists, the quick save is the second entry of the load screen.
 - `perf start`, later `perf NAME` (ours only): what the frames in between cost; `tob_perf.sh TAG "steps"` runs ours alone for it.
 - `tob_prof.sh TAG` profiles a fight with 16 skeletons; `tob_incl.py TAG.sample` lists the time per function.
+- `run/` and the other `tob_*` files (2026-12-25): the scripts and settings that lived only in `engine/build/original` and
+  `engine/build/tob`, saved before those folders were cleaned up. To compare again, rebuild the original as above and copy
+  `run/` to `engine/build/original` and `tob_NAME` to `engine/build/tob/NAME`, each with its own copy of the demo.

@@ -1,0 +1,39 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+do GiveItemCreate("SW1H01",Myself,1,0,0)
+wait 700
+do GiveItemCreate("POTN08",Myself,3,0,0)
+wait 900
+do GiveItemCreate("LEAT01",Myself,1,0,0)
+wait 900
+key 105
+wait 900
+check open
+ctl GUIINV 2 11
+wait 400
+check i11
+ctl GUIINV 2 12
+wait 400
+check i12
+ctl GUIINV 2 13
+wait 400
+check i13
+ctl GUIINV 2 12 3
+wait 700
+check info
+key 27
+wait 400
+check back

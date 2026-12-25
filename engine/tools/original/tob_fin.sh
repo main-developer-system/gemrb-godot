@@ -1,0 +1,2 @@
+# fin.sh TAG "steps" [LIMIT]: runs both, then shows every difference on the screen and in the saves
+zsh both.sh $1 "$2" ${3:-58}; echo "-- screens"; zsh nd.sh $1 | grep -v "@208,718\|percentage points\|proficiencies to start\|^---\|^[0-9,]*[acd]" | head -${4:-14}; echo "-- saves"; zsh cmpsave.sh $1 1 | head -20; python3 casecheck.py; grep -a "NO SUCH\|SCRIPT ERR\|Traceb" $1.ours.log $1.orig.log | sort | uniq -c | head

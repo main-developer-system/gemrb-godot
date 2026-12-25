@@ -1,0 +1,75 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+do AddSpecialAbility("SPWI112")
+wait 500
+do AddSpecialAbility("SPWI304")
+wait 500
+do AddSpecialAbility("SPPR101")
+wait 500
+do AddXPObject(Myself,900000)
+wait 1000
+check xp
+key 114
+wait 900
+check record
+ctl GUIREC 2 37
+wait 900
+check levelup
+ctl GUIREC 3 0
+wait 700
+check accepted
+key 27
+wait 500
+key 119
+wait 900
+check book
+ctl GUIMG 2 27
+wait 600
+check memo
+wait 1200
+check memo2
+key 27
+wait 500
+do RestParty()
+wait 16000
+check rested
+key 119
+wait 900
+check ready
+key 27
+wait 500
+ctl GUIW10 3 6
+wait 600
+check list
+ctl GUIW10 3 0
+wait 400
+act party3 0
+wait 250
+check aim
+act party3
+wait 700
+check casting
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+check hit

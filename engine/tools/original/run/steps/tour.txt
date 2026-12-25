@@ -1,0 +1,75 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 5000
+check b0_game
+key 105
+wait 1200
+check c_inv
+key 27
+wait 700
+key 114
+wait 1200
+check c_rec
+key 27
+wait 700
+key 106
+wait 1200
+check c_jrnl
+key 27
+wait 700
+key 109
+wait 1200
+check c_map
+key 27
+wait 700
+key 119
+wait 1200
+check c_mage
+key 27
+wait 700
+key 112
+wait 1200
+check c_priest
+key 27
+wait 700
+key 111
+wait 1200
+check c_opt
+key 27
+wait 700
+check d_back
+key 32
+wait 700
+check e_pause
+key 32
+wait 400
+move 700 420
+wait 100
+down 700 420 1
+wait 60
+up 700 420 1
+wait 2500
+check f_walk
+move 1278 400
+wait 1500
+move 640 400
+wait 300
+check g_edge
+down 300 200 1
+wait 60
+move 500 300
+wait 60
+move 900 600
+wait 300
+check h_drag
+up 900 600 1
+wait 300
+check i_select

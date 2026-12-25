@@ -1,0 +1,2 @@
+L=$(cat L2); zsh both.sh $1 "$L;ctl GUIW10 1 0;wait 300;describe;ctl GUIW10 0 11;wait 12000;describe;wait 4000;describe;key 113;wait 3500" 55
+zsh nd.sh $1 | grep -v "^---\|^[0-9,]*[acd][0-9,]*$" | cut -c1-300 | head -24; for s in orig ours; do echo "== $s"; grep -a "^area A\|^area ar" $1.$s.log | sed 's/ 1280.*//' | paste -sd'|' -; grep -a "NO SUCH\|Traceback\|Movie \|Cutscene\|weather" -i $1.$s.log | cut -c1-140| tail -4; grep -a "^ actor" $1.$s.log | tail -8 | cut -c1-110;  done

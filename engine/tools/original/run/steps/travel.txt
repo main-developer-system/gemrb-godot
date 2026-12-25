@@ -1,0 +1,45 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+do LeaveAreaLUA("AR0602","",[900.900],0)
+wait 700
+describe
+wait 700
+describe
+wait 700
+describe
+wait 700
+describe
+check t1
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+check t2
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+wait 900
+describe
+check t3

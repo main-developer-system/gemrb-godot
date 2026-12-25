@@ -1,0 +1,240 @@
+wait 10000
+move 5 5
+wait 300
+check 00_menu
+ctl START 0 0
+wait 60
+move 5 5
+wait 500
+check 01_START_0_0
+ctl START 0 0
+wait 60
+move 5 5
+wait 500
+check 02_START_0_0
+ctl GUICG 0 0
+wait 60
+move 5 5
+wait 500
+check 03_GUICG_0_0
+ctl GUICG 1 2
+wait 60
+move 5 5
+wait 500
+check 04_GUICG_1_2
+ctl GUICG 1 0
+wait 60
+move 5 5
+wait 500
+check 05_GUICG_1_0
+ctl GUICG 11 0
+wait 60
+move 5 5
+wait 500
+check 06_GUICG_11_0
+ctl GUICG 0 1
+wait 60
+move 5 5
+wait 500
+check 07_GUICG_0_1
+ctl GUICG 8 2
+wait 60
+move 5 5
+wait 500
+check 08_GUICG_8_2
+ctl GUICG 8 0
+wait 60
+move 5 5
+wait 500
+check 09_GUICG_8_0
+ctl GUICG 0 2
+wait 60
+move 5 5
+wait 500
+check 10_GUICG_0_2
+ctl GUICG 2 2
+wait 60
+move 5 5
+wait 500
+check 11_GUICG_2_2
+ctl GUICG 22 7
+wait 60
+move 5 5
+wait 500
+check 12_GUICG_22_7
+ctl GUICG 0 3
+wait 60
+move 5 5
+wait 500
+check 13_GUICG_0_3
+ctl GUICG 3 2
+wait 60
+move 5 5
+wait 500
+check 14_GUICG_3_2
+ctl GUICG 3 0
+wait 60
+move 5 5
+wait 500
+check 15_GUICG_3_0
+ctl GUICG 0 4
+wait 60
+move 5 5
+wait 500
+check 16_GUICG_0_4
+ctl GUICG 4 0
+wait 60
+move 5 5
+wait 500
+check 17_GUICG_4_0
+ctl GUICG 0 5
+wait 60
+move 5 5
+wait 500
+check 18_GUICG_0_5
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+ctl GUICG 9 11
+wait 60
+move 5 5
+wait 500
+check 19_GUICG_9_11
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+ctl GUICG 9 13
+wait 60
+move 5 5
+wait 500
+check 20_GUICG_9_13
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+ctl GUICG 9 15
+wait 60
+move 5 5
+wait 500
+check 21_GUICG_9_15
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+ctl GUICG 9 17
+wait 60
+move 5 5
+wait 500
+check 22_GUICG_9_17
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+ctl GUICG 9 19
+wait 60
+move 5 5
+wait 500
+check 23_GUICG_9_19
+ctl GUICG 9 0
+wait 60
+move 5 5
+wait 500
+check 24_GUICG_9_0
+ctl GUICG 0 6
+wait 60
+move 5 5
+wait 500
+check 25_GUICG_0_6
+ctl GUICG 13 0
+wait 60
+move 5 5
+wait 500
+check 26_GUICG_13_0
+ctl GUICG 19 0
+wait 60
+move 5 5
+wait 500
+check 27_GUICG_19_0
+ctl GUICG 0 7
+wait 60
+move 5 5
+wait 500
+check 28_GUICG_0_7
+text Aldric
+move 5 5
+wait 500
+check 29_name
+ctl GUICG 5 0
+wait 60
+move 5 5
+wait 500
+check 30_GUICG_5_0
+ctl GUICG 0 8
+wait 60
+move 5 5
+wait 6000
+check 31_start
+wait 4000
+check 32_scene

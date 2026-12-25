@@ -1,0 +1,96 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 3000
+key 111
+wait 500
+ctl GUIOPT 2 7
+wait 400
+check a_gfx
+ctl GUIOPT 6 9
+wait 250
+check a_gfx_full
+ctl GUIOPT 6 9
+wait 250
+ctl GUIOPT 6 41
+wait 250
+ctl GUIOPT 6 51
+wait 250
+check a_gfx_tick
+ctl GUIOPT 6 41
+wait 250
+ctl GUIOPT 6 51
+wait 250
+ctl GUIOPT 6 21
+wait 250
+ctl GUIOPT 2 8
+wait 400
+check b_snd
+ctl GUIOPT 7 13
+wait 400
+check b_chars
+ctl GUIOPT 12 5
+wait 250
+ctl GUIOPT 12 7
+wait 250
+check b_chars_tick
+ctl GUIOPT 12 5
+wait 250
+ctl GUIOPT 12 7
+wait 250
+ctl GUIOPT 12 24
+wait 250
+ctl GUIOPT 7 24
+wait 250
+ctl GUIOPT 2 9
+wait 400
+check c_game
+ctl GUIOPT 8 14
+wait 250
+ctl GUIOPT 8 47
+wait 250
+check c_game_tick
+ctl GUIOPT 8 14
+wait 250
+ctl GUIOPT 8 47
+wait 250
+down 640 260 1
+up 640 260 1
+wait 200
+ctl GUIOPT 8 5
+wait 400
+check d_feed
+ctl GUIOPT 9 10
+wait 250
+check d_feed_tick
+ctl GUIOPT 9 10
+wait 250
+ctl GUIOPT 9 26
+wait 250
+ctl GUIOPT 8 6
+wait 400
+check e_auto
+ctl GUIOPT 10 1
+wait 250
+check e_auto_tick
+ctl GUIOPT 10 1
+wait 250
+ctl GUIOPT 10 11
+wait 250
+ctl GUIOPT 8 7
+wait 250
+check f_back
+ctl GUIOPT 2 10
+wait 400
+check g_quit
+key 27
+wait 400
+check h_esc
+quit

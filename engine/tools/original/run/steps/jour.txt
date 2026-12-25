@@ -1,0 +1,21 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+do AddJournalEntry(7175,QUEST)
+wait 900
+key 106
+wait 900
+check open
+key 27
+wait 500
+check closed

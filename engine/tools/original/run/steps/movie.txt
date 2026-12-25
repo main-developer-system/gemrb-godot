@@ -1,0 +1,50 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 2300
+move 660 320
+wait 1500
+ctl GUIW10 1 0
+wait 300
+do StartMovie("RESTINN")
+wait 600
+check a0
+wait 600
+check a1
+wait 600
+check a2
+wait 600
+check a3
+wait 600
+check a4
+wait 600
+check a5
+wait 600
+check a6
+wait 600
+check a7
+wait 2500
+do StartMovie("BG2INTRO")
+wait 600
+check c0
+wait 600
+check c1
+wait 600
+check c2
+wait 600
+check c3
+wait 600
+check c4
+wait 600
+check c5
+wait 600
+check c6
+wait 600
+check c7
