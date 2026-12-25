@@ -1,11 +1,11 @@
-gemrb/
-.claude/settings.local.json
-external/
-engine/build/
-godot/.godot/
-godot/bin/
-thirdparty/godot-cpp/
+.DS_Store
+.claude/
+/GemRB-Godot/ENGINE SOURCE/
+/GemRB-Godot/port-source/build/
+/GemRB-Godot/godot/.godot/
+/GemRB-Godot/godot/bin/
+/GemRB-Godot/godot/Cache2/
+/GemRB-Godot/thirdparty/godot-cpp/
+/external/
+/bugs/
 *.uid
-docs/screens/
-godot/Cache2/
-bugs/

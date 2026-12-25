@@ -1,0 +1,55 @@
+wait 9000
+ctl START 0 0
+wait 700
+move 803 356
+wait 200
+down 803 356 1
+up 803 356 1
+wait 1500
+ctl GUILOAD 0 27
+move 640 300
+wait 3000
+key 111
+wait 500
+ctl GUIOPT 2 7
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s01.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s02.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s03.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s04.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s05.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s06.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s07.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s08.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s09.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s10.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s11.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s12.bmp
+ctl GUIOPT 6 9
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s13.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s14.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s15.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s16.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s17.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s18.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s19.bmp
+wait 60
+shot /Users/main/Custom/AI-Projects/GemRB/GemRB-Godot/port-source/build/original/runs/lag/s20.bmp

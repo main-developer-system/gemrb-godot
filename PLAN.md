@@ -49,7 +49,19 @@ Parked (2026-12-23, agreed with the user): other game types (BG1, IWD, IWD2, PST
 
 ## Workspace clean-up (2026-12-25, approved by the user)
 - Deleted: engine/build, untracked test output in godot/tests, external/bg2demo, docs/screens. 15 GB became 951 MB.
-- The built engine is godot/bin/libgemrb.dylib. The next engine change needs a full configure and compile in engine/build; the test
-  build of the original GemRB is rebuilt as in engine/tools/original/README.md.
+- The next engine change needs a full configure and compile in port-source/build; the test
+  build of the original GemRB is rebuilt as in port-source/tools/original/README.md.
 - The BG2 demo (806 MB) stays only until the user's own game runs in the engine.
 - Keep it small: remove test copies, pictures and logs when a task is finished.
+
+## Folders (2026-12-25, as the user asked: everything the engine needs in one folder)
+- GemRB-Godot/ holds the whole engine:
+  - "Start Engine.command": double-click to start it
+  - godot/: the Godot project, with the built engine in godot/bin/libgemrb.dylib and the screen size in GemRB.cfg
+  - "ENGINE SOURCE/": the original GemRB source, unchanged (upstream 009a634); the engine reads its override, unhardcoded and
+    other data files while running
+  - port-source/: our C++ code, tests and tools (called engine/ in older notes)
+  - thirdparty/godot-cpp: needed to compile
+- external/bg2demo-game: the game data for testing, not part of the engine.
+- Godot itself is not in the folder; it is expected in /Applications.
+- Older notes write godot/, gemrb/ and engine/ for the folders that are now godot/, "ENGINE SOURCE/" and port-source/ in GemRB-Godot/.
