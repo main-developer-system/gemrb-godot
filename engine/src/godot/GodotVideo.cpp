@@ -2,6 +2,7 @@
 #include <cmath>
 #include <bit>
 #include "GodotVideo.h"
+#include "bik/YUV.h"
 
 #include "Animation.h"
 #include "Images.h"
@@ -683,6 +684,19 @@ public:
 			va_end(args);
 		}
 		uint8_t* out = rgba.ptrw();
+		if (format == ie::Video::BufferFormat::YV12) {
+			// three planes with their pitches; Bink stores V before U, and GemRB swaps them here too
+			va_list args;
+			va_start(args, pitch);
+			const uint8_t* v = va_arg(args, const uint8_t*);
+			const int vPitch = *va_arg(args, const int*);
+			const uint8_t* u = va_arg(args, const uint8_t*);
+			const int uPitch = *va_arg(args, const int*);
+			va_end(args);
+			ie::CopyYUV(out, rect.size, dest, static_cast<const uint8_t*>(pixels), *pitch, u, uPitch, v, vPitch);
+			Show();
+			return;
+		}
 		for (int y = 0; y < dest.h; ++y) {
 			if (dest.y + y < 0 || dest.y + y >= rect.h) continue;
 			for (int x = 0; x < dest.w; ++x) {
@@ -703,6 +717,11 @@ public:
 				}
 			}
 		}
+		Show();
+	}
+
+	void Show()
+	{
 		godot::Ref<godot::Image> img = godot::Image::create_from_data(rect.w, rect.h, false, godot::Image::FORMAT_RGBA8, rgba);
 		if (picture.is_valid()) picture->update(img);
 		else picture = godot::ImageTexture::create_from_image(img);
@@ -840,11 +859,8 @@ void GodotVideo::SetGamma(int newBrightness, int newContrast)
 
 ie::VideoBuffer* GodotVideo::NewVideoBuffer(const ie::Region& r, BufferFormat fmt)
 {
-	if (fmt == BufferFormat::RGBPAL8 || fmt == BufferFormat::RGB555) {
+	if (fmt == BufferFormat::RGBPAL8 || fmt == BufferFormat::RGB555 || fmt == BufferFormat::YV12) {
 		return new MovieBuffer(r, mainViewport, fmt);
-	}
-	if (fmt == BufferFormat::YV12) {
-		ReportOnce("the BIK movies' buffer format");
 	}
 	return new GodotVideoBuffer(r, mainViewport);
 }

@@ -259,3 +259,13 @@
   QuitGame and DemoEnd script actions led nowhere.
 - The demo's splashsc table ends in blank rows, so the end pictures need about 30 clicks, in both games. Left alone.
 - GemRB's console (Ctrl+Space) runs Python. There is no Python here, so it has no counterpart; the user decides.
+
+## BIK movies (2026-12-25)
+- GemRB's BIK decoder (old FFmpeg code, GPL 2 or later) is ported in `engine/src/core/bik`. No outside library.
+- As in GemRB, a BIK movie is found under the name of an MVE movie and known by its first bytes.
+- Deliberate differences, all faults in GemRB's decoder: mono sound got 0 channels (no sound, or a crash); a movie without
+  sound had the first four bytes of each picture read as the size of its sound; pictures whose size is no multiple of 16
+  were written past the end of their memory.
+- Colors: BT.601 up to a height of 576, BT.709 above, video range. This is what SDL's automatic mode does as far as I know;
+  it was compared with ffmpeg, not with the original's screen. ffmpeg wraps very bright values to 0, ours stops at 255.
+- ffmpeg was already on the Mac and is only used by the test, never by the game.

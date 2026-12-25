@@ -7,6 +7,7 @@
 #include "Interface.h"
 #include "Log.h"
 #include "MVEPlayer.h"
+#include "bik/BIKPlayer.h"
 #include "MusicMgr.h"
 #include "Playback.h"
 #include "SClassID.h"
@@ -37,14 +38,13 @@ std::shared_ptr<MoviePlayer> GameData::MovieHolder(const ResRef& name) const
 	if (auto stream = rm.Get(name, IE_MVE_CLASS_ID)) {
 		auto player = std::make_shared<MVEPlayer>();
 		if (player->Open(std::move(stream))) return player;
+		// a BIK movie under an MVE movie's name, as the later games have them
+		auto bik = std::make_shared<BIKPlayer>();
+		if (bik->Open(rm.Get(name, IE_MVE_CLASS_ID))) return bik;
 		Log(LogLevel::Error, "Interface", "Movie {} cannot be read", name);
 		return nullptr;
 	}
-	if (rm.Exists(name, IE_BIK_CLASS_ID)) {
-		Log(LogLevel::Warning, "Interface", "Movie {} is a BIK file, which cannot be played yet", name);
-	} else {
-		Log(LogLevel::Warning, "Interface", "Movie {} is not in the game's data", name);
-	}
+	Log(LogLevel::Warning, "Interface", "Movie {} is not in the game's data", name);
 	return nullptr;
 }
 
