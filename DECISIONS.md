@@ -333,5 +333,6 @@
 - Seen on the screen at 800x600 on the 2940x1846 full screen: both games' windows are 800x632 points with the title bar.
   Resized wide and tall, full screen and back, ours keeps its shape, enlarged and smooth, with bars only where the window's shape differs
   (240 of 2940 pixels on each side in full screen). Resizing was done by a test step, not by dragging.
-- The first start menu (new game or Throne of Bhaal) has empty buttons, one over the title: the original draws the same with this demo.
+- A first start menu with empty buttons, one over the title, showed only in the test copies: a stand-in worldm25.wmp left there made
+  GemRB offer Throne of Bhaal, whose texts and pictures the demo lacks. Removed. The real demo starts with the main menu, same in both games.
 - area_walk steps for this: winshot FILE (the whole window), winsize W H (pixels), full on|off.
