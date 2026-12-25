@@ -163,11 +163,11 @@ void Animation::MirrorAnimation(BlitFlags bf)
 		if (!sprite) continue;
 		sprite = std::static_pointer_cast<Sprite>(sprite->copy());
 		if (b & uint32_t(BlitFlags::MIRRORX)) {
-			sprite->renderFlags ^= uint32_t(BlitFlags::MIRRORX);
+			sprite->renderFlags ^= BlitFlags::MIRRORX;
 			sprite->Frame.x = sprite->Frame.w - sprite->Frame.x;
 		}
 		if (b & uint32_t(BlitFlags::MIRRORY)) {
-			sprite->renderFlags ^= uint32_t(BlitFlags::MIRRORY);
+			sprite->renderFlags ^= BlitFlags::MIRRORY;
 			sprite->Frame.y = sprite->Frame.h - sprite->Frame.y;
 		}
 	}

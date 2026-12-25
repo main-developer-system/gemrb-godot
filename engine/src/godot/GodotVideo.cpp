@@ -404,7 +404,7 @@ protected:
 				RS()->canvas_item_set_draw_index(current, int(used));
 				RS()->canvas_item_set_material(current, c.material);
 				RS()->canvas_item_set_visible(current, true);
-				RS()->canvas_item_set_copy_to_backbuffer(current, c.readsTarget, c.dst.abs());
+				RS()->canvas_item_set_copy_to_backbuffer(current, c.readsTarget, godot::Rect2(c.dst.position, c.dst.size.abs()));
 				currentMaterial = c.material;
 				++used;
 			}
@@ -967,14 +967,9 @@ void GodotVideo::BlitTexture(RID tex, const ie::Region& srcIn, const ie::Region&
 	const float offT = float(d.y - dst.y), offB = float((dst.y + dst.h) - (d.y + d.h));
 	godot::Rect2 src(srcIn.x + (mx ? offR : offL) * sx, srcIn.y + (my ? offB : offT) * sy, d.w * sx, d.h * sy);
 	godot::Rect2 out(d.x, d.y, d.w, d.h);
-	if (mx) {
-		out.position.x += out.size.x;
-		out.size.x = -out.size.x;
-	}
-	if (my) {
-		out.position.y += out.size.y;
-		out.size.y = -out.size.y;
-	}
+	// Godot flips a texture rect with a negative size where it is: the position stays the top left
+	if (mx) out.size.x = -out.size.x;
+	if (my) out.size.y = -out.size.y;
 
 	// RenderCopyShaded: alpha from ALPHA_MOD, halved by HALFTRANS; color from COLOR_MOD
 	uint8_t alpha = 255;
@@ -1026,6 +1021,9 @@ void GodotVideo::BlitGameSprite(const ie::Holder<ie::Sprite2D>& spr, const ie::P
 	// SDLVideoDriver::BlitGameSprite
 	ie::Region srect(ie::Point(0, 0), spr->Frame.size);
 	ie::Region drect(p - spr->Frame.origin, spr->Frame.size);
+	// the sprite's own flags: creatures facing east are often the mirrored west pictures
+	flags ^= spr->renderFlags & (ie::BlitFlags::MIRRORX | ie::BlitFlags::MIRRORY);
+	flags |= spr->renderFlags & ie::BlitFlags::BLEND_MASK;
 	RID tex = SpriteTexture(spr, static_cast<DrawTarget*>(drawingBuffer)->keep);
 	BlitTexture(tex, srect, drect, flags, &tint);
 }

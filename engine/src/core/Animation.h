@@ -28,7 +28,6 @@ class AnimationFactory;
 struct Sprite : Sprite2D {
 	const AnimationFactory* factory = nullptr; // kept alive by Animation::owner
 	uint16_t frame = 0;                         // index into the BAM frame table
-	uint32_t renderFlags = 0;                   // BlitFlags bits
 	ResRef source; // a tile: the TIS it is from (BAM frames name theirs through factory)
 	Holder<Sprite2D> copy() const override { return std::make_shared<Sprite>(*this); }
 	const std::shared_ptr<const Palette>& GetPalette() const;

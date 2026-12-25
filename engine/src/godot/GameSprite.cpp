@@ -188,9 +188,9 @@ void GameSprite::Draw(const ie::Sprite& frame, const std::shared_ptr<const ie::P
 		material->set_shader_parameter("key", key);
 	}
 	const ie::Region& fr = frame.Frame;
-	const bool mirror = frame.renderFlags & uint32_t(ie::BlitFlags::MIRRORX);
+	const bool mirror = bool(frame.renderFlags & ie::BlitFlags::MIRRORX);
 	Rect2 r(offset + Vector2(-fr.x, -fr.y), Vector2(fr.w, fr.h));
-	if (mirror) r = Rect2(offset + Vector2(-fr.x + fr.w, -fr.y), Vector2(-fr.w, fr.h));
+	if (mirror) r.size.x = -r.size.x; // Godot flips it in place
 	RenderingServer::get_singleton()->canvas_item_add_texture_rect(item, r, tex->get_rid(), false, tint);
 }
 
