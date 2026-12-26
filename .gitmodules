@@ -1,0 +1,6 @@
+[submodule "GemRB-Godot/ENGINE SOURCE"]
+	path = GemRB-Godot/ENGINE SOURCE
+	url = https://github.com/gemrb/gemrb.git
+[submodule "GemRB-Godot/thirdparty/godot-cpp"]
+	path = GemRB-Godot/thirdparty/godot-cpp
+	url = https://github.com/godotengine/godot-cpp.git
