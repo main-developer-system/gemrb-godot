@@ -338,3 +338,13 @@ Paths in older entries: engine/ is now GemRB-Godot/port-source/, godot/ is GemRB
 - A first start menu with empty buttons, one over the title, showed only in the test copies: a stand-in worldm25.wmp left there made
   GemRB offer Throne of Bhaal, whose texts and pictures the demo lacks. Removed. The real demo starts with the main menu, same in both games.
 - area_walk steps for this: winshot FILE (the whole window), winsize W H (pixels), full on|off.
+
+## Release packages (2026-12-26)
+- The first start asks for the game's folder (tools/choose_game.gd) and remembers it in user://settings.cfg. In the workspace the demo in
+  external/ is still used without asking. A folder counts as BG2 if it has dialog.tlk and chitin.key names four files that GemRB's
+  bg2/Autodetect.py looks for.
+- The cache is now in Godot's user folder: an app has no working folder of its own.
+- Godot 4.7.2 crashes while quitting after `--import` when it has just found a new extension; removing the extension stops it. Opening the
+  editor without a window for 200 frames does the same work and quit cleanly each time tried, so the start file and the release script use that.
+- The engine is compiled for macOS 13.3 and later (std::format needs it). v0.1.0 was compiled for macOS 26 only; v0.1.1 replaces it.
+- The app holds only the Apple-chip half of Godot's template, because our engine has no Intel version.

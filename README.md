@@ -37,7 +37,7 @@ GemRB step by step: positions, texts, dice rules, saved games and pictures.
 
 ## Download
 
-The [Releases page](https://github.com/main-developer-system/gemrb-godot/releases) has two packages for Macs with Apple chips:
+The [Releases page](https://github.com/main-developer-system/gemrb-godot/releases) has two packages for Macs with Apple chips and macOS 13.3 or later:
 
 - **mac-app**: the finished app, for playing. No Godot and no compiling needed. On the first start it asks for the folder of your
   *Baldur's Gate II* or its demo: the one with the file `chitin.key`.

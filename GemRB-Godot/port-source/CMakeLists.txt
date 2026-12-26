@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.20)
+# std::format needs macOS 13.3; without this the engine only runs on the version it was compiled on
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "oldest macOS")
 project(gemrb_godot LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
