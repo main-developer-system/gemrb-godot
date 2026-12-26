@@ -34,7 +34,7 @@ export_path=""
 custom_template/release="$O/macos.zip"
 custom_template/debug="$O/macos.zip"
 export/distribution_type=1
-binary_format/architecture="arm64"
+binary_format/architecture="universal"
 application/icon="res://icon.icns"
 application/bundle_identifier="org.gemrbgodot.engine"
 application/short_version="${V#v}"
@@ -54,6 +54,8 @@ A="$W/app/GemRB Godot.app"; D="$A/Contents/Resources/gemrb"; mkdir -p "$D"
 cp -R "$P/ENGINE SOURCE/gemrb/override" "$P/ENGINE SOURCE/gemrb/unhardcoded" "$D/"
 cp "$R/LICENSE" "$D/COPYING"; cp "$P/ENGINE SOURCE/AUTHORS" "$D/AUTHORS"
 cp "$P/thirdparty/godot-cpp/LICENSE.md" "$D/godot-cpp-LICENSE.md"
+# Godot's template is for both kinds of chip, our engine only for Apple's
+for b in "$A"/Contents/MacOS/*; do lipo -thin arm64 "$b" -output $W/thin && cat $W/thin > "$b"; done
 codesign -f --deep -s - "$A"; codesign --verify --deep --strict "$A" && echo "app signed (ad hoc)"
 (cd $W/app && ditto -c -k --norsrc --keepParent "GemRB Godot.app" $O/GemRB-Godot-$V-mac-app.zip)
 ls -la $O/*.zip
