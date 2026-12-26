@@ -65,3 +65,9 @@ Parked (2026-12-23, agreed with the user): other game types (BG1, IWD, IWD2, PST
 - external/bg2demo-game: the game data for testing, not part of the engine.
 - Godot itself is not in the folder; it is expected in /Applications.
 - Older notes write godot/, gemrb/ and engine/ for the folders that are now godot/, "ENGINE SOURCE/" and port-source/ in GemRB-Godot/.
+
+## GitHub (2026-12-25)
+- https://github.com/main-developer-system/gemrb-godot, private. "ENGINE SOURCE" and godot-cpp are submodules at their exact versions.
+- The uploaded history lacks external/ (two of the demo's game files were in early commits). The old history is kept only on this
+  Mac as refs/backup/before-github: never push it.
+- Checked on a fresh download by following the README: compiles, all 11 test programs pass, starts to the main menu (no window).

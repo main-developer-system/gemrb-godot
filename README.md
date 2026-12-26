@@ -70,9 +70,10 @@ You need Godot 4.7, CMake 3.20 or newer and a C++20 compiler (Xcode's command li
 3. Put the installed game (the folder with `chitin.key`, `dialog.tlk` and `data/`) at `external/bg2demo-game`, or make a
    link of that name to it. Saved games and `gem-baldur.ini` are written to that folder.
 
-4. Start it with `Start Engine.command`, or from `GemRB-Godot/`:
+4. Start it with `Start Engine.command`. Or, from `GemRB-Godot/`, let Godot find the extension once, then start:
 
    ```bash
+   /Applications/Godot_mono.app/Contents/MacOS/Godot --headless --path godot --import
    /Applications/Godot_mono.app/Contents/MacOS/Godot --path godot tools/area_walk.tscn -- menu=1
    ```
 
