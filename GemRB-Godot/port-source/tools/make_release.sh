@@ -14,6 +14,8 @@ mkdir -p $W/p $W/app
 # the project, as committed, with the engine
 git archive HEAD | tar -x -C $W/p
 for s in "ENGINE SOURCE" thirdparty/godot-cpp; do git -C "$E/$s" archive HEAD | tar -x -C "$W/p/GemRB-Godot/$s"; done
+# GemRB's demo stays out: the engine doesn't use it, and its music has a license of its own that is not checked
+rm -r "$W/p/GemRB-Godot/ENGINE SOURCE/demo"
 mkdir -p $W/p/GemRB-Godot/godot/bin; cp $E/godot/bin/libgemrb.dylib $W/p/GemRB-Godot/godot/bin/
 strip -x $W/p/GemRB-Godot/godot/bin/libgemrb.dylib 2>/dev/null; codesign -f -s - $W/p/GemRB-Godot/godot/bin/libgemrb.dylib
 mv $W/p $W/GemRB-Godot-$V

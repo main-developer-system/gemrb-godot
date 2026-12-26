@@ -67,7 +67,7 @@ Parked (2026-12-23, agreed with the user): other game types (BG1, IWD, IWD2, PST
 - Older notes write godot/, gemrb/ and engine/ for the folders that are now godot/, "ENGINE SOURCE/" and port-source/ in GemRB-Godot/.
 
 ## GitHub (2026-12-25)
-- https://github.com/main-developer-system/gemrb-godot, private. "ENGINE SOURCE" and godot-cpp are submodules at their exact versions.
+- https://github.com/main-developer-system/gemrb-godot, public since 2026-12-26. "ENGINE SOURCE" and godot-cpp are submodules at their exact versions.
 - The uploaded history lacks external/ (two of the demo's game files were in early commits). The old history is kept only on this
   Mac as refs/backup/before-github: never push it.
 - Checked on a fresh download by following the README: compiles, all 11 test programs pass, starts to the main menu (no window).
@@ -77,6 +77,7 @@ Parked (2026-12-23, agreed with the user): other game types (BG1, IWD, IWD2, PST
 - `GemRB-Godot/port-source/tools/make_release.sh VERSION` makes both. It needs release/macos.zip, taken from Godot's official export
   templates of the same version (1.2 GB download, deleted again after use).
 - No game files are included: no license was found that allows passing on the BG2 demo.
+- The project package leaves out GemRB's demo folder (music license not checked). The repository is public since 2026-12-26, as the user asked.
 - Proposed, not started: GemRB's own small demo inside the app, so it plays with no other files. Needs its game type, screens, PNG, PVRZ, fonts and
   OGG in the engine, and a check of its music license.
 - Not done: signing with an Apple developer account; a start by double-click after a real download; a test on a macOS older than 26.
