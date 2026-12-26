@@ -23,7 +23,7 @@ class IEResources : public RefCounted {
 
 public:
 	~IEResources() override;
-	bool open(const String& game_path, const String& gemrb_data_path, const String& game_type);
+	bool open(const String& game_path, const String& gemrb_data_path, const String& game_type, const String& cache_path = "");
 	bool exists(const String& resref, int type) const;
 	PackedByteArray get_bytes(const String& resref, int type) const;
 	String source_of(const String& resref, int type) const;

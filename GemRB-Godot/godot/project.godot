@@ -4,7 +4,9 @@ config_version=5
 [application]
 config/name="GemRB Godot"
 config/features=PackedStringArray("4.7")
-run/main_scene="res://tools/area_viewer.tscn"
+run/main_scene="res://tools/area_walk.tscn"
+config/icon="res://tools/logo.png"
+config/macos_native_icon="res://icon.icns"
 
 [display]
 window/size/viewport_width=1280

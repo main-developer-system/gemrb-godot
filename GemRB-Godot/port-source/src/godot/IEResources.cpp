@@ -30,7 +30,7 @@ IEResources::~IEResources()
 	if (gd && ie::core->gamedata == gd.get()) IEArea::release_shared();
 }
 
-bool IEResources::open(const String& game_path, const String& gemrb_data_path, const String& game_type)
+bool IEResources::open(const String& game_path, const String& gemrb_data_path, const String& game_type, const String& cache_path)
 {
 	ie::ResourceConfig cfg;
 	cfg.gamePath = Std(game_path);
@@ -38,6 +38,8 @@ bool IEResources::open(const String& game_path, const String& gemrb_data_path, c
 	cfg.gameType = Std(game_type);
 	// GemRB InterfaceConfig CachePath ("Cache2", relative to the working folder) and
 	// Interface::Init: the cache is emptied at start unless KeepCache
+	// an app has no working folder of its own, so it names one
+	if (!cache_path.is_empty()) ie::core->config.CachePath = Std(cache_path);
 	cfg.cachePath = std::filesystem::absolute(ie::core->config.CachePath).string();
 	if (!ie::core->config.KeepCache) {
 		std::error_code ec;
@@ -250,7 +252,7 @@ void IEResources::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_tis_tile", "resref", "tile"), &IEResources::get_tis_tile);
 	ClassDB::bind_method(D_METHOD("get_tis_count", "resref"), &IEResources::get_tis_count);
 	ClassDB::bind_method(D_METHOD("get_bmp", "resref"), &IEResources::get_bmp);
-	ClassDB::bind_method(D_METHOD("open", "game_path", "gemrb_data_path", "game_type"), &IEResources::open);
+	ClassDB::bind_method(D_METHOD("open", "game_path", "gemrb_data_path", "game_type", "cache_path"), &IEResources::open, DEFVAL(""));
 	ClassDB::bind_method(D_METHOD("exists", "resref", "type"), &IEResources::exists);
 	ClassDB::bind_method(D_METHOD("get_bytes", "resref", "type"), &IEResources::get_bytes);
 	ClassDB::bind_method(D_METHOD("source_of", "resref", "type"), &IEResources::source_of);

@@ -64,7 +64,8 @@ var force_type := ""  # areatype=TYPE[,FLAGS]: debug override of the ARE header
 # GemRB's Width and Height (GemRB.cfg), or size=WxH after "--"
 func _set_screen_size() -> void:
 	var size := get_window().content_scale_size
-	var cfg := FileAccess.open("res://GemRB.cfg", FileAccess.READ)
+	# a GemRB.cfg in the user folder goes before the project's own: the app can't be edited
+	var cfg := FileAccess.open("user://GemRB.cfg" if FileAccess.file_exists("user://GemRB.cfg") else "res://GemRB.cfg", FileAccess.READ)
 	while cfg and not cfg.eof_reached():
 		var line := cfg.get_line().strip_edges()
 		if line.begins_with("#") or not line.contains("="): continue
@@ -81,10 +82,60 @@ func _set_screen_size() -> void:
 	win.size = Vector2i(size * DisplayServer.screen_get_scale(win.current_screen))
 	win.move_to_center()
 
+# in the finished app the project is packed: GemRB's data files lie in the app's Resources folder
+var packed := OS.has_feature("template")
+
+# what is wrong with a game folder, or "" for Baldur's Gate II: the files GemRB's bg2/Autodetect.py looks for
+func _folder_fault(folder: String) -> String:
+	var dir := DirAccess.open(folder)
+	if dir == null: return "This folder can't be opened."
+	var files := {}
+	for f in dir.get_files(): files[f.to_lower()] = folder.path_join(f)
+	if not files.has("chitin.key"): return "There is no game in this folder: the file chitin.key is missing."
+	if not files.has("dialog.tlk"): return "This looks like an Enhanced Edition or an incomplete game: the file dialog.tlk is missing next to chitin.key."
+	var key := FileAccess.get_file_as_bytes(files["chitin.key"])
+	for name in ["STARTPOS", "STARTARE", "KITLIST", "SONGLIST"]:
+		if not _holds(key, name.to_ascii_buffer()): return "This is another game. Only Baldur's Gate II and its demo work so far."
+	return ""
+
+func _holds(bytes: PackedByteArray, name: PackedByteArray) -> bool:
+	var at := bytes.find(name[0])
+	while at >= 0:
+		if bytes.slice(at, at + name.size()) == name: return true
+		at = bytes.find(name[0], at + 1)
+	return false
+
+# the game's folder: game=PATH, the one chosen before, the workspace's demo, or the person's choice
+func _game_folder() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("game="): return a.substr(5)
+	var saved := ConfigFile.new()
+	saved.load("user://settings.cfg")
+	var folder: String = saved.get_value("game", "folder", "")
+	if folder != "" and _folder_fault(folder) == "": return folder
+	if not packed:
+		folder = ProjectSettings.globalize_path("res://").path_join("../../external/bg2demo-game").simplify_path()
+		if DirAccess.dir_exists_absolute(folder): return folder
+	set_process(false)
+	set_process_unhandled_input(false)
+	var ask := preload("res://tools/choose_game.gd").new()
+	ask.fault = _folder_fault
+	add_child(ask)
+	folder = await ask.chosen
+	ask.queue_free()
+	saved.set_value("game", "folder", folder)
+	saved.save("user://settings.cfg")
+	set_process(true)
+	set_process_unhandled_input(true)
+	return folder
+
 func _ready() -> void:
 	_set_screen_size()
-	var root := ProjectSettings.globalize_path("res://").path_join("..")
-	res.open(root.path_join("../external/bg2demo-game"), root.path_join("ENGINE SOURCE/gemrb"), "bg2")
+	var game := await _game_folder()
+	var data := OS.get_executable_path().get_base_dir().path_join("../Resources/gemrb").simplify_path() if packed else ProjectSettings.globalize_path("res://").path_join("../ENGINE SOURCE/gemrb").simplify_path()
+	var cache := ProjectSettings.globalize_path("user://Cache2")
+	DirAccess.make_dir_recursive_absolute(cache)
+	if not res.open(game, data, "bg2", cache): OS.alert("The game in " + game + " could not be opened.", "GemRB Godot")
 	add_child(area)
 	area.area_changed.connect(_on_area_changed)
 	area.game_reset.connect(_on_game_reset)
@@ -191,7 +242,7 @@ func _ready() -> void:
 			if party_refs.size() >= 4: break
 			if not party_refs.has(c) and probe.load_creature(res, c) and probe.get_speed() > 0: party_refs.append(c)
 	probe.free()
-	if menu: # nothing of the viewer shows around GemRB's windows
+	if menu or packed or OS.get_cmdline_user_args().is_empty(): # nothing of the viewer shows around GemRB's windows
 		label.visible = false
 		RenderingServer.set_default_clear_color(Color.BLACK)
 		print("menu started ", area.start_menu(res))
@@ -925,7 +976,7 @@ func _unhandled_input(e: InputEvent) -> void:
 # Alt+B, the bug key: the last half minute goes to bugs/ in the workspace (Recorder.h)
 var bug_note: Label
 func _report_bug() -> void:
-	var name := area.save_bug_report(ProjectSettings.globalize_path("res://").path_join("../../bugs").simplify_path())
+	var name := area.save_bug_report(ProjectSettings.globalize_path("user://bugs") if packed else ProjectSettings.globalize_path("res://").path_join("../../bugs").simplify_path())
 	if bug_note == null:
 		var layer := CanvasLayer.new()
 		layer.layer = 50 # above GemRB's screen
