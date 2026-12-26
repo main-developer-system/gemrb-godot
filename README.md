@@ -35,6 +35,25 @@ GemRB step by step: positions, texts, dice rules, saved games and pictures.
   ported, but their screens are not.
 - Built and run only on macOS with Apple silicon. Other systems need entries in `gemrb.gdextension` and have not been tried.
 
+## Download
+
+The [Releases page](https://github.com/main-developer-system/gemrb-godot/releases) has two packages for Macs with Apple chips:
+
+- **mac-app**: the finished app, for playing. No Godot and no compiling needed. On the first start it asks for the folder of your
+  *Baldur's Gate II* or its demo: the one with the file `chitin.key`.
+- **project**: this repository with the engine already compiled, for Godot 4.7. Open `GemRB-Godot/godot` in Godot and press Play.
+
+No game files are included, neither the game's nor the demo's. The packages are not signed with an Apple developer
+account, so macOS refuses the first start. Open *System Settings, Privacy & Security* and choose *Open Anyway*. For the
+project package, this command in its folder does the same:
+
+```bash
+xattr -dr com.apple.quarantine .
+```
+
+To choose another game folder later, delete `settings.cfg` in
+`~/Library/Application Support/Godot/app_userdata/GemRB Godot/`. A `GemRB.cfg` put there sets the app's screen size.
+
 ## Folders
 
 | Path | Content |
@@ -47,7 +66,7 @@ GemRB step by step: positions, texts, dice rules, saved games and pictures.
 | `external/bg2demo-game/` | your game data; not in this repository |
 | `docs/`, `PLAN.md`, `DECISIONS.md` | documentation, see below |
 
-## Set up
+## Build it yourself
 
 You need Godot 4.7, CMake 3.20 or newer and a C++20 compiler (Xcode's command line tools on a Mac).
 
@@ -68,7 +87,7 @@ You need Godot 4.7, CMake 3.20 or newer and a C++20 compiler (Xcode's command li
    This writes `GemRB-Godot/godot/bin/libgemrb.dylib`.
 
 3. Put the installed game (the folder with `chitin.key`, `dialog.tlk` and `data/`) at `external/bg2demo-game`, or make a
-   link of that name to it. Saved games and `gem-baldur.ini` are written to that folder.
+   link of that name to it; otherwise the first start asks for the folder. Saved games and `gem-baldur.ini` are written to that folder.
 
 4. Start it with `Start Engine.command`. Or, from `GemRB-Godot/`, let Godot find the extension once, then start:
 
@@ -98,6 +117,7 @@ for t in resource image anim script are wed cre matching movie path sound; do
 done
 ```
 
+`godot/tests/choose_game_test.gd` checks the question for the game folder; `tools/make_release.sh VERSION` builds the two packages.
 `tools/bik_check.sh` makes small BIK movies and compares the decoder with ffmpeg. How the port was compared with the running
 original is described in [tools/original/README.md](GemRB-Godot/port-source/tools/original/README.md); those scripts contain
 folder names of the development computer and need adjusting.
