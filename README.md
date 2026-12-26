@@ -73,7 +73,7 @@ You need Godot 4.7, CMake 3.20 or newer and a C++20 compiler (Xcode's command li
 4. Start it with `Start Engine.command`. Or, from `GemRB-Godot/`, let Godot find the extension once, then start:
 
    ```bash
-   /Applications/Godot_mono.app/Contents/MacOS/Godot --headless --path godot --import
+   /Applications/Godot_mono.app/Contents/MacOS/Godot --headless --editor --path godot --quit-after 200
    /Applications/Godot_mono.app/Contents/MacOS/Godot --path godot tools/area_walk.tscn -- menu=1
    ```
 

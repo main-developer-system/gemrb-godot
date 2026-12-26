@@ -47,7 +47,8 @@ privacy/downloads_folder_usage_description="To read your game and write its save
 privacy/desktop_folder_usage_description="To read your game and write its saved games."
 privacy/removable_volumes_usage_description="To read your game and write its saved games."
 X
-$godot --headless --path $P/godot --import > $W/import.log 2>&1
+# not --import: Godot 4.7.2 crashes while quitting after it, when it has just found a new extension
+$godot --headless --editor --path $P/godot --quit-after 200 > $W/import.log 2>&1
 $godot --headless --path $P/godot --export-release macOS "$W/app/GemRB Godot.app" > $W/export.log 2>&1 || { tail -20 $W/export.log; exit 1 }
 A="$W/app/GemRB Godot.app"; D="$A/Contents/Resources/gemrb"; mkdir -p "$D"
 cp -R "$P/ENGINE SOURCE/gemrb/override" "$P/ENGINE SOURCE/gemrb/unhardcoded" "$D/"
